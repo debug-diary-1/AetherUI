@@ -19745,5 +19745,119 @@
       "issuePaths": ["$.root.props.columns[0].rowSpan"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "reject-grid-export-option-in-pagination",
+    "prompt": "Page the orders 25 to a page and let a PDF export have at most 12 pages.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "amount",
+              "type": "number"
+            }
+          ],
+          "pagination": {
+            "pageSize": 25,
+            "maxPages": 12
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.pagination.maxPages"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-export-file-name-in-view",
+    "prompt": "Save a view that names the file an export is downloaded as.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "amount",
+              "type": "number"
+            }
+          ],
+          "view": {
+            "downloadFileName": "orders.pdf",
+            "tagged": true
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.view.downloadFileName", "$.root.props.view.tagged"],
+      "issueCount": 2
+    }
+  },
+  {
+    "id": "reject-grid-sparkline-keys-on-column",
+    "prompt": "Give the trend column an x key and a y key for its sparkline.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "trend",
+              "xKey": "day",
+              "yKey": "value"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.columns[1].xKey", "$.root.props.columns[1].yKey"],
+      "issueCount": 2
+    }
   }
 ]

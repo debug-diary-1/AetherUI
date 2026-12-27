@@ -239,7 +239,10 @@ export interface AgentUiComponentContract {
   /**
    * Names that are not properties of the element but that a document may try as one (a name
    * of an earlier version, a method or an option of one), each with what to say. Refused as
-   * `unknown-property`, and the issue gives the text.
+   * `unknown-property`, and the issue gives the text. The names here and under `hostOnly`
+   * mean the same wherever they are written, so a key of that name inside a property (an
+   * option of a method written into `pagination`, say) is refused with the same text, unless
+   * the object knows the key or has a reason of its own for it (`x-refusedKeys`).
    */
   notProperties?: { readonly [name: string]: string };
   /**

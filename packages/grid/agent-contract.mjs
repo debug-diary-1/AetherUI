@@ -211,6 +211,17 @@ const notExposed = {
 
 const sparklineX =
   'It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text ("3, 5, 4"), which are drawn evenly spaced.';
+/** The keys of a sparkline with an x, refused wherever a document may write them. */
+const sparklineXKeys = Object.fromEntries(
+  ['xKey', 'yKey', 'xAxis', 'timeZone'].map((key) => [key, sparklineX]),
+);
+/** The same on the column, where a time zone is no sparkline key: it belongs to `format`. */
+const sparklineXOnColumn = Object.fromEntries(
+  ['xKey', 'yKey', 'xAxis'].map((key) => [
+    key,
+    `A key of a sparkline cell (\`cell: { kind: "sparkline" }\`), not of the column. ${sparklineX}`,
+  ]),
+);
 const exportOption = (what) =>
   `An option of \`exportPdf()\`, ${what}; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.`;
 
@@ -231,6 +242,13 @@ const variant = (kind, required, properties, refusedKeys) => ({
   ...(refusedKeys ? { 'x-refusedKeys': refusedKeys } : {}),
   properties: { kind: { const: kind }, ...properties },
 });
+/** Adds reasons for keys a variant does not have; a key the variant has stays its own. */
+const refusing = (schema, reasons) => {
+  const missing = Object.fromEntries(
+    Object.entries(reasons).filter(([key]) => !Object.hasOwn(schema.properties, key)),
+  );
+  return { ...schema, 'x-refusedKeys': { ...missing, ...schema['x-refusedKeys'] } };
+};
 
 /** A column id or row field. Names that reach into an object's prototype are refused. */
 const fieldName = {
@@ -629,7 +647,7 @@ const conditional = {
  * `hrefTemplate`; an `image` reads it from `srcField` (default: the cell's value). What those
  * addresses may be is checked against the rows: see `columnRules`.
  */
-const cell = {
+const cellOfAnyKind = {
   ...oneOfKind(
     variant('text', [], {}),
     variant('link', [], {
@@ -673,7 +691,7 @@ const cell = {
       },
       // Points with an x are lists of pairs or objects in the cell, which a document's rows
       // cannot hold: its sparkline cells are numbers in text ("3, 5, 4"), drawn evenly spaced.
-      Object.fromEntries(['xKey', 'yKey', 'xAxis', 'timeZone'].map((key) => [key, sparklineX])),
+      sparklineXKeys,
     ),
     variant('button', [], {
       label: text(limits.maxButtonLabelLength),
@@ -684,6 +702,11 @@ const cell = {
     custom:
       'A custom cell is drawn by a renderer that code in the page registered, and a grid runs one only after the page set `allowCustomCells` on it. A document is data and has the built-in cell kinds.',
   },
+};
+/** A sparkline key in a cell of another kind is refused with the reason a sparkline gives. */
+const cell = {
+  ...cellOfAnyKind,
+  oneOf: cellOfAnyKind.oneOf.map((kind) => refusing(kind, sparklineXKeys)),
 };
 
 /**
@@ -732,7 +755,7 @@ const column = {
   type: 'object',
   additionalProperties: false,
   required: ['id'],
-  'x-refusedKeys': notExposed.AeGridColumn,
+  'x-refusedKeys': { ...sparklineXOnColumn, ...notExposed.AeGridColumn },
   // The grid lets `colSpan` win and says so on the console, where no document reads it.
   'x-notTogether': [
     {
@@ -1018,6 +1041,8 @@ const columnGroupAt = (level) => ({
     collapsible: boolean,
     collapsedShows: { type: 'array', maxItems: limits.maxColumnGroupEntries, items: columnId },
   },
+  // A header drawn by a component of the page, as on a column.
+  'x-refusedKeys': { headerCell: notExposed.AeGridColumn.headerCell },
 });
 /**
  * The totals are the grid's: 500 groups, and 6,000 entries (groups, column ids and

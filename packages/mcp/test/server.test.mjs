@@ -1137,3 +1137,41 @@ test('returns the range of a numeric property and refuses a number outside it', 
     );
   });
 });
+
+test('explains an export option written inside a property of the grid', async () => {
+  await withClient(async (client) => {
+    const validation = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: {
+          version: '1',
+          root: {
+            component: 'ae-grid',
+            props: {
+              ariaLabel: 'Orders',
+              columns: [{ id: 'id' }],
+              data: [{ id: 'o-1' }],
+              pagination: { pageSize: 25, maxPages: 12 },
+            },
+          },
+        },
+      },
+    });
+    assert.equal(validation.structuredContent.ok, false);
+    const [issue] = validation.structuredContent.issues;
+    assert.equal(issue.code, 'unknown-property');
+    assert.equal(issue.path, '$.root.props.pagination.maxPages');
+    assert.match(
+      issue.message,
+      /^The key "maxPages" cannot be set by a document\. An option of `exportPdf\(\)`/,
+    );
+
+    const component = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-grid' },
+    });
+    // The reason is the one the contract gives for the name at the top of the element.
+    const reason = component.structuredContent.component.agent.notProperties.maxPages;
+    assert.ok(issue.message.endsWith(reason));
+  });
+});
