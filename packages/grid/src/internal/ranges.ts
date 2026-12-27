@@ -66,7 +66,7 @@ import {
   PdfWriter,
 } from './pdf.js';
 import { PdfFont } from './pdf-font.js';
-import { warn } from './warn.js';
+import { describe as shownValue, warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
 const MAX_RANGES = 64;
@@ -78,6 +78,10 @@ const MAX_HTML_CELLS = 200_000;
 const MAX_PASTE_CELLS = 200_000;
 const MAX_PASTE_CHARS = 16_000_000;
 const MAX_EXPORT_CELLS = 50_000_000;
+/** Column ids an export's `columns` option is read for. */
+const MAX_EXPORT_COLUMN_IDS = 2000;
+/** Characters of the `title` of a PDF. */
+const PDF_MAX_TITLE = 200;
 /** Distance from an edge of the body, in CSS pixels, at which a drag starts to scroll. */
 const EDGE = 12;
 /** How far outside the viewport an overlay is drawn, so its clipped edges are never visible. */
@@ -1684,7 +1688,12 @@ export function rangesLayer(): GridLayer & RangesApi {
       let cols = h.layout.cols.filter((laid) => !laid.col.special).map((laid) => laid.col);
       if (Array.isArray(raw.columns)) {
         const wanted: typeof cols = [];
-        for (const id of raw.columns.slice(0, 2000)) {
+        if (raw.columns.length > MAX_EXPORT_COLUMN_IDS) {
+          warn(
+            `${what}.columns holds ${raw.columns.length} ids; the first ${MAX_EXPORT_COLUMN_IDS} are used`,
+          );
+        }
+        for (const id of raw.columns.slice(0, MAX_EXPORT_COLUMN_IDS)) {
           const laid = typeof id === 'string' ? h.layout.byId.get(id) : undefined;
           if (!laid || laid.col.special) {
             warn(
@@ -1709,7 +1718,23 @@ export function rangesLayer(): GridLayer & RangesApi {
             ? [{ top: page.first, bottom: page.last, cols }]
             : [{ top: 0, bottom: view.rowCount - 1, cols }];
     }
-    const signal = raw.signal;
+    // Aborting is listened for, so what stops an export must be a signal, not something with
+    // an `aborted` of its own; anything else is refused aloud, because the caller counts on it.
+    let signal: AbortSignal | undefined;
+    const stops = raw.signal;
+    if (
+      stops !== null &&
+      typeof stops === 'object' &&
+      'aborted' in stops &&
+      typeof (stops as AbortSignal).addEventListener === 'function' &&
+      typeof (stops as AbortSignal).removeEventListener === 'function'
+    ) {
+      signal = stops as AbortSignal;
+    } else if (stops !== undefined && stops !== null) {
+      warn(
+        `${what}.signal must be an AbortSignal, got ${given(stops)}; the export cannot be stopped`,
+      );
+    }
     let name: string | null = null;
     if (typeof raw.downloadFileName === 'string') name = raw.downloadFileName;
     else if (raw.downloadFileName !== undefined) warn(`${what}.downloadFileName must be a string`);
@@ -1741,10 +1766,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       outline: groupRows ? outlineDepth(view) : 0,
       headers: flag(raw, 'headers', true, what),
       raw: values === 'raw',
-      signal:
-        signal !== null && typeof signal === 'object' && 'aborted' in signal
-          ? (signal as AbortSignal)
-          : undefined,
+      signal,
       downloadFileName: name,
       columns: widest(blocks),
       rows: rowTotal(blocks),
@@ -1887,7 +1909,18 @@ export function rangesLayer(): GridLayer & RangesApi {
 
   // ---------------------------------------------------------------- PDF export slice
 
-  /** A number option within its limits; the fallback (with a warning) when it is not a number. */
+  /** A value of an option as a warning shows it: a number as written, text in quotes. */
+  function given(value: unknown): string {
+    if (typeof value === 'number') return String(value);
+    return typeof value === 'string' ? JSON.stringify(shownValue(value)) : shownValue(value);
+  }
+
+  /**
+   * A number option of an export. Nothing is taken silently: a value that is not a number (text,
+   * `null`, `NaN`) gives the default, a number outside the limits the nearer limit (an infinite
+   * one too), a fraction where a count is wanted (`whole`) the whole number below it; each with
+   * one warning that names the option, the value given and the value used.
+   */
   function measureOption(
     raw: Record<string, unknown>,
     key: string,
@@ -1895,14 +1928,30 @@ export function rangesLayer(): GridLayer & RangesApi {
     min: number,
     max: number,
     what: string,
+    whole = false,
   ): number {
     const value = raw[key];
     if (value === undefined) return fallback;
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      warn(`${what}.${key} must be a number; using ${fallback}`);
+    const name = `${what}.${key}`;
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      warn(`${name} must be a number, got ${given(value)}; using ${fallback}`);
       return fallback;
     }
-    return Math.min(max, Math.max(min, value));
+    // A limit that is computed (a quarter of a side) is shown to the hundredth.
+    const shown = (limit: number): number => Math.round(limit * 100) / 100;
+    if (value < min || value > max) {
+      const used = value < min ? min : max;
+      warn(
+        `${name} must be between ${shown(min)} and ${shown(max)}, got ${value}; using ${shown(used)}`,
+      );
+      return used;
+    }
+    if (whole && !Number.isInteger(value)) {
+      const used = Math.max(min, Math.floor(value));
+      warn(`${name} must be a whole number, got ${value}; using ${used}`);
+      return used;
+    }
+    return value;
   }
 
   async function exportPdf(input?: AeGridPdfExportOptions): Promise<Blob> {
@@ -1947,12 +1996,24 @@ export function rangesLayer(): GridLayer & RangesApi {
     }
     const direction = pick(raw, 'direction', ['auto', 'ltr', 'rtl'] as const, 'auto', what);
     let title = '';
-    if (typeof raw.title === 'string') title = raw.title.slice(0, 200);
-    else if (raw.title !== undefined) warn(`${what}.title must be a string`);
+    if (typeof raw.title === 'string') {
+      title = raw.title.slice(0, PDF_MAX_TITLE);
+      if (raw.title.length > PDF_MAX_TITLE) {
+        warn(
+          `${what}.title is longer than ${PDF_MAX_TITLE} characters; the first ${PDF_MAX_TITLE} are used`,
+        );
+      }
+    } else if (raw.title !== undefined) warn(`${what}.title must be a string`);
     const groupBreaks = flag(raw, 'groupPageBreaks', false, what);
     // A file holds 2,000 pages unless more are asked for; the format's own limit is 50,000.
-    const maxPages = Math.floor(
-      measureOption(raw, 'maxPages', PDF_DEFAULT_MAX_PAGES, 1, PDF_MAX_PAGES, what),
+    const maxPages = measureOption(
+      raw,
+      'maxPages',
+      PDF_DEFAULT_MAX_PAGES,
+      1,
+      PDF_MAX_PAGES,
+      what,
+      true,
     );
     // Fonts of the page: read as hostile input; one that cannot be used is left out with a
     // warning, and the text is then written in the standard fonts.
@@ -1985,7 +2046,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       pageNumbers: flag(raw, 'pageNumbers', true, what),
       fit: pick(raw, 'fit', ['width', 'split'] as const, 'width', what),
       wrap: flag(raw, 'wrap', false, what),
-      maxLines: Math.floor(measureOption(raw, 'maxLines', 4, 1, 20, what)),
+      maxLines: measureOption(raw, 'maxLines', 4, 1, 20, what, true),
       rtl: direction === 'auto' ? rtl() : direction === 'rtl',
       raw: plan.raw,
       compress: flag(raw, 'compress', true, what),

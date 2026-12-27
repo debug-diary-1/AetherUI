@@ -6,6 +6,7 @@
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridExportEventDetail, AeGridExportStartEventDetail } from '../src/index';
 import { SCHEMES, contrast, resetScheme, scan, useScheme } from './accessibility';
+import { readPdf } from './files';
 import { mount, press, root } from './helpers';
 import { keyPress, mouseClick as mouse, viewport } from './input';
 
@@ -20,6 +21,9 @@ const columns = [
   { id: 'id', header: 'Id', type: 'number' as const, width: 90 },
   { id: 'city', header: 'City', width: 160 },
 ];
+const plain = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: i + 1, city: `City ${i % 7}` }));
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
@@ -164,6 +168,21 @@ async function fromMenu(grid: AeGrid, format: Format): Promise<void> {
   // The submenu opens towards the inline end.
   press(grid, grid.getAttribute('dir') === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
   item(MENU[format]).click();
+}
+
+/** Collect console warnings while `task` runs. */
+async function warnings(task: () => Promise<unknown>): Promise<string[]> {
+  const seen: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => {
+    seen.push(args.map(String).join(' '));
+  };
+  try {
+    await task();
+  } finally {
+    console.warn = original;
+  }
+  return seen;
 }
 
 describe('<ae-grid> export: Cancel while a part of the file is compressed', () => {
@@ -496,5 +515,167 @@ describe('<ae-grid> export: the notice stays inside the grid', () => {
       files.restore();
       await resetScheme(grid);
     }
+  });
+});
+
+describe('<ae-grid> export: number options outside their range', () => {
+  // A small sheet of paper: a few rows a page.
+  const paper = { pageSize: { width: 144, height: 144 } };
+
+  async function exported(grid: AeGrid, options: Record<string, unknown>) {
+    let detail: AeGridExportEventDetail | undefined;
+    const listener = (event: Event) => {
+      detail = (event as CustomEvent<AeGridExportEventDetail>).detail;
+    };
+    grid.addEventListener('ae-grid-export', listener);
+    let blob: Blob | undefined;
+    const seen = await warnings(async () => {
+      blob = await grid.exportPdf(options);
+    });
+    grid.removeEventListener('ae-grid-export', listener);
+    return { blob: blob as Blob, detail: detail as AeGridExportEventDetail, seen };
+  }
+
+  it('uses the nearest allowed number of pages and says which', async () => {
+    const grid = await mount({ columns: [columns[0]], data: plain(60), rowId: 'id' });
+    const whole = await exported(grid, { ...paper, maxPages: 41 });
+    expect(whole.seen).to.deep.equal([]);
+    const pages = whole.detail.pageCount as number;
+    expect(pages).to.be.within(5, 40);
+    expect(whole.detail.truncated).to.equal(false);
+
+    const cases: Array<[unknown, number, string]> = [
+      [0, 1, 'exportPdf options.maxPages must be between 1 and 50000, got 0; using 1'],
+      [-3, 1, 'exportPdf options.maxPages must be between 1 and 50000, got -3; using 1'],
+      [0.4, 1, 'exportPdf options.maxPages must be between 1 and 50000, got 0.4; using 1'],
+      [2.7, 2, 'exportPdf options.maxPages must be a whole number, got 2.7; using 2'],
+      [
+        7e9,
+        pages,
+        'exportPdf options.maxPages must be between 1 and 50000, got 7000000000; using 50000',
+      ],
+      [
+        Infinity,
+        pages,
+        'exportPdf options.maxPages must be between 1 and 50000, got Infinity; using 50000',
+      ],
+      [
+        -Infinity,
+        1,
+        'exportPdf options.maxPages must be between 1 and 50000, got -Infinity; using 1',
+      ],
+      [NaN, pages, 'exportPdf options.maxPages must be a number, got NaN; using 2000'],
+      ['3', pages, 'exportPdf options.maxPages must be a number, got "3"; using 2000'],
+      [null, pages, 'exportPdf options.maxPages must be a number, got null; using 2000'],
+      [[4], pages, 'exportPdf options.maxPages must be a number, got [4]; using 2000'],
+    ];
+    for (const [given, held, said] of cases) {
+      const result = await exported(grid, { ...paper, maxPages: given });
+      expect(result.detail.pageCount, String(given)).to.equal(held);
+      expect(result.detail.truncated, String(given)).to.equal(held < pages);
+      expect(
+        result.seen.filter((text) => text.includes('maxPages')),
+        String(given),
+      ).to.deep.equal([`[ae-grid] ${said}`]);
+    }
+    // Inside the range nothing is said, at either end of it.
+    for (const given of [1, 2, 50_000]) {
+      const result = await exported(grid, { ...paper, maxPages: given });
+      expect(result.seen.filter((text) => text.includes('options.maxPages'))).to.deep.equal([]);
+    }
+  });
+
+  it('does the same for the paper, the margin, the size of the text and the lines of a cell', async () => {
+    const grid = await mount({ columns, data: plain(12), rowId: 'id' });
+    const at = async (options: Record<string, unknown>) => {
+      const result = await exported(grid, { compress: false, tagged: false, ...options });
+      const pdf = await readPdf(result.blob);
+      return {
+        seen: result.seen,
+        page: [pdf.pages[0].width, pdf.pages[0].height],
+        size: pdf.pages[0].texts.find((text) => text.text === 'City 3')?.size,
+        left: Math.min(...pdf.pages[0].texts.map((text) => text.x)),
+      };
+    };
+    const usual = await at({});
+    expect(usual.seen).to.deep.equal([]);
+    expect([usual.page.join(), usual.size]).to.deep.equal(['595.28,841.89', 9]);
+
+    const small = await at({ pageSize: { width: 10, height: 1e6 }, fit: 'split' });
+    expect(small.page).to.deep.equal([144, 14400]);
+    expect(small.seen).to.deep.equal([
+      '[ae-grid] exportPdf options.pageSize.width must be between 144 and 14400, got 10; using 144',
+      '[ae-grid] exportPdf options.pageSize.height must be between 144 and 14400, got 1000000; using 14400',
+    ]);
+
+    const text = await at({ fontSize: 100 });
+    expect(text.size).to.equal(24);
+    expect(text.seen).to.deep.equal([
+      '[ae-grid] exportPdf options.fontSize must be between 4 and 24, got 100; using 24',
+    ]);
+    expect((await at({ fontSize: 1.5 })).seen).to.deep.equal([
+      '[ae-grid] exportPdf options.fontSize must be between 4 and 24, got 1.5; using 4',
+    ]);
+    // A size between whole numbers is a size.
+    expect((await at({ fontSize: 9.5 })).seen).to.deep.equal([]);
+
+    const wide = await at({ margin: 5000 });
+    expect(wide.seen).to.deep.equal([
+      '[ae-grid] exportPdf options.margin must be between 0 and 148.82, got 5000; using 148.82',
+    ]);
+    expect(wide.left).to.be.greaterThan(148);
+    expect((await at({ margin: -1 })).seen).to.deep.equal([
+      '[ae-grid] exportPdf options.margin must be between 0 and 148.82, got -1; using 0',
+    ]);
+    expect((await at({ margin: 0 })).seen).to.deep.equal([]);
+
+    expect((await at({ wrap: true, maxLines: 0 })).seen).to.deep.equal([
+      '[ae-grid] exportPdf options.maxLines must be between 1 and 20, got 0; using 1',
+    ]);
+    expect((await at({ wrap: true, maxLines: 3.5 })).seen).to.deep.equal([
+      '[ae-grid] exportPdf options.maxLines must be a whole number, got 3.5; using 3',
+    ]);
+    expect((await at({ wrap: true, maxLines: 99 })).seen).to.deep.equal([
+      '[ae-grid] exportPdf options.maxLines must be between 1 and 20, got 99; using 20',
+    ]);
+  });
+
+  it('says when a signal is not one, and when a title is cut', async () => {
+    const grid = await mount({ columns, data: plain(3), rowId: 'id' });
+    for (const format of FORMATS) {
+      const seen = await warnings(() => run(grid, format, { signal: 'stop' }));
+      const name = `export${format[0].toUpperCase()}${format.slice(1)} options`;
+      expect(seen, format).to.deep.equal([
+        `[ae-grid] ${name}.signal must be an AbortSignal, got "stop"; the export cannot be stopped`,
+      ]);
+    }
+    const titled = await exported(grid, { title: 'x'.repeat(201) });
+    expect(titled.seen).to.deep.equal([
+      '[ae-grid] exportPdf options.title is longer than 200 characters; the first 200 are used',
+    ]);
+    expect((await exported(grid, { title: 'y'.repeat(200) })).seen).to.deep.equal([]);
+    const many = await warnings(() =>
+      grid.exportCsv({ columns: Array.from({ length: 2001 }, () => 'city') }),
+    );
+    expect(many).to.deep.equal([
+      '[ae-grid] exportCsv options.columns holds 2001 ids; the first 2000 are used',
+    ]);
+    // No signal, said either way, is no signal.
+    expect(await warnings(() => grid.exportCsv({ signal: undefined }))).to.deep.equal([]);
+    expect(
+      await warnings(() => grid.exportCsv({ signal: null as unknown as AbortSignal })),
+    ).to.deep.equal([]);
+  });
+
+  it('refuses something that only looks like a signal, and still writes the file', async () => {
+    const grid = await mount({ columns, data: plain(3), rowId: 'id' });
+    let blob: Blob | undefined;
+    const seen = await warnings(async () => {
+      blob = await grid.exportPdf({ signal: { aborted: true } as unknown as AbortSignal });
+    });
+    expect(seen).to.deep.equal([
+      '[ae-grid] exportPdf options.signal must be an AbortSignal, got {"aborted":true}; the export cannot be stopped',
+    ]);
+    expect((await readPdf(blob as Blob)).pages.length).to.equal(1);
   });
 });

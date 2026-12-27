@@ -1871,12 +1871,12 @@ Options common to all three (plain data except `signal`):
 | --- | --- | --- |
 | `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other, each cell once as in a [copy](#copy) (the active cell when there is none); the header row comes from the first range. `'page'`: the data rows of the page on display, with [`pagination`](#pagination) on (all rows without it). |
 | `groupRows` | `false` | Also write the group rows and the total row; the file then holds the rows as displayed (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
-| `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` and `'page'`). Hidden and unknown ids are ignored. |
+| `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` and `'page'`). Hidden and unknown ids are ignored with a warning; of more than 2,000 ids the first 2,000 are read, with a warning. |
 | `headers` | `true` | Write the header row. |
 | `values` | `'raw'` (PDF: `'formatted'`) | `'raw'`: values (typed cells in XLSX). `'formatted'`: the text the grid shows. |
 | `notes` | `false` | Write the [cell notes](#cell-notes). XLSX: every note is a comment on its cell, with the note's author (at most 100,000; a note's time is not written, a comment has none). CSV and PDF: one added last column, headed "Notes", with one line per note of the row's written cells, `Column: text`, with the author in brackets when the note has one. In CSV that cell goes through the formula guard and the quoting like every text cell. Only the notes of cells that are written are written: not those of hidden columns or of rows that are filtered out. |
 | `downloadFileName` | – | Also save the file through the browser under this name. Unsafe characters are removed and the extension is added if missing. |
-| `signal` | – | An `AbortSignal`; aborting rejects the promise with an `AbortError` right away, also while a part of the file is being compressed, and nothing is saved or reported after that. |
+| `signal` | – | An `AbortSignal`; aborting rejects the promise with an `AbortError` right away, also while a part of the file is being compressed, and nothing is saved or reported after that. Anything else than an `AbortSignal` (`undefined` and `null` aside) is refused with a warning, and the export then runs without a way to stop it. |
 
 CSV (`exportCsv`), following RFC 4180: records end with CRLF, a field is quoted when it contains the delimiter, a double quote or a line break (or starts or ends with a space), quotes are doubled, the encoding is UTF-8.
 
@@ -1909,15 +1909,15 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 | --- | --- | --- |
 | `pageSize` | `'a4'` | `'a3'`, `'a4'`, `'a5'`, `'letter'`, `'legal'`, `'tabloid'`, or `{ width, height }` in points (1/72 inch; each side between 144 and 14,400). |
 | `orientation` | `'portrait'` | `'landscape'` turns a named paper size. |
-| `margin` | `36` | Space around the table in points, at most a quarter of the shorter side. |
+| `margin` | `36` | Space around the table in points, from 0 to a quarter of the shorter side. |
 | `fontSize` | `9` | Between 4 and 24. |
-| `title` | – | A heading on the first page and the document's title (at most 200 characters). |
+| `title` | – | A heading on the first page and the document's title (at most 200 characters; a longer one is cut there, with a warning). |
 | `pageNumbers` | `true` | "Page 1 of 9" under every page (the `pdfPage` message). |
 | `repeatHeaders` | `true` | The header row (and the column group rows with `groupHeaders`) at the top of every page. |
 | `fit` | `'width'` | How the columns meet the page. `'width'`: a table wider than the page is made smaller, text included, down to half its size; if it is still too wide, the columns that do not fit continue on the following pages. `'split'`: the table keeps its size and the columns that do not fit continue on the following pages (rows first: all pages of the first rows, then the next rows). Column widths are those of the grid, 1 CSS pixel = 0.75 points. |
-| `maxPages` | `2000` | Pages the file holds at most, 1 to 50,000. Rows that would need more pages are left out and the export says so (`truncated`). `ae-grid-export-start` tells beforehand how many pages the rows take. |
+| `maxPages` | `2000` | Pages the file holds at most, a whole number from 1 to 50,000. Rows that would need more pages are left out and the export says so (`truncated`). `ae-grid-export-start` tells beforehand how many pages the rows take. |
 | `wrap` | `false` | Break long text into lines. Without it text is cut with an ellipsis and line breaks are spaces. |
-| `maxLines` | `4` | With `wrap`: lines per cell, 1 to 20; the last one is cut with an ellipsis. |
+| `maxLines` | `4` | With `wrap`: lines per cell, a whole number from 1 to 20; the last one is cut with an ellipsis. |
 | `direction` | `'auto'` | `'rtl'`: the first column stands on the right and `start` is the right side. `'auto'`: the direction of the grid. |
 | `groupPageBreaks` | `false` | With `groupRows`: every outermost group starts a new page. |
 | `spans` | `true` | Draw [spanning cells](#cell-spanning) as one box. |
@@ -1926,6 +1926,7 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 | `boldFont` | `font`, drawn thicker | With `font`: the font of headers, group rows and the title. |
 | `tagged` | `true` up to 200,000 cells | Write the structure of the file. See [Tagged PDF](#tagged-pdf). |
 
+- **Numbers outside their range** (`maxPages`, `maxLines`, `fontSize`, `margin`, the sides of a custom `pageSize`) are never taken silently, and never refuse the export. A number below or above the range becomes the nearer end of it, `Infinity` included (`maxPages: 0` is 1, `maxPages: 1e9` is 50,000); a fraction where a count is wanted becomes the whole number below it (`maxPages: 2.7` is 2); anything that is not a number (text such as `"3"`, `null`, `NaN`) gives the default. Each case logs one `console.warn` that names the option, the value given and the value used, such as `exportPdf options.maxPages must be between 1 and 50000, got 0; using 1`. The value used is also what the export reports: `pageCount` and `truncated` in `ae-grid-export`.
 - **Pages.** Rows are never cut: a row that does not fit starts the next page. Group rows and the total row (`groupRows: true`) are bold on a grey band, with the rows of a group indented under it; the aggregates stand in their columns. With `scope: 'range'` every range is a table of its own, starting on a new page.
 - **Text is text.** Cell text is written as it is; markup in the data is shown as characters, and nothing in a cell can become part of the file's structure. A formula guard is not needed: a PDF evaluates nothing.
 - **Which characters.** Without `font` the file uses the two fonts every PDF reader has, Helvetica and Helvetica-Bold, and no font is embedded. They hold the characters of **Windows-1252**: ASCII, the Latin-1 letters (`é ü ñ ø ß å ç …`), and `€ ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – — ˜ ™ š › œ ž Ÿ`. That covers English and the Western European languages. What number and date formats emit is mapped: every Unicode space (no-break, narrow no-break, thin, figure space, …) is written as a space, the minus sign U+2212 and the hyphens U+2010 to U+2012 as `-`, the fraction slash as `/`; a letter followed by a combining accent becomes the one character when there is one. Characters that are not shown anyway are left out (direction marks, zero-width characters, the soft hyphen, control characters). **Every other character is written as `?`**: Greek, Cyrillic, Central European letters such as `ł` or `ő`, Arabic, Hebrew, Chinese, Japanese, Korean, Indic scripts, symbols such as `✓` and emoji. This is never silent: `ae-grid-export` reports the count as `replacedCharacters`, the grid announces it ("Exported to PDF; 12 characters are not in its fonts and were written as ?") and logs one console warning. For such data give the export [a font of your own](#a-font-of-your-own), or use XLSX or CSV, which are Unicode.
