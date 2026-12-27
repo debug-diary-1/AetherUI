@@ -14,10 +14,18 @@ const ROWS = 60_000;
 const LENGTH = 2000;
 const BOUND_MS = 100;
 
-function texts(unit: string, other: string): { rows: string[]; query: string; expected: number } {
-  const usual = unit.repeat(LENGTH);
+function texts(
+  unit: string,
+  other: string,
+  inside: boolean,
+): { rows: string[]; query: string; expected: number } {
+  // `inside`: every cell has the other character too, at its end, and the query has it in its
+  // middle, so no cell is ruled out by a character it lacks and every position compares far.
+  const usual = inside ? `${unit.repeat(LENGTH - 1)}${other}` : unit.repeat(LENGTH);
   const hit = `${unit.repeat(1200)}${other}${unit.repeat(LENGTH - 1201)}`;
-  const query = `${unit.repeat(999)}${other}`;
+  const query = inside
+    ? `${unit.repeat(500)}${other}${unit.repeat(499)}`
+    : `${unit.repeat(999)}${other}`;
   const rows: string[] = [];
   let expected = 0;
   for (let i = 0; i < ROWS; i++) {
@@ -64,14 +72,16 @@ function found(grid: AeGrid, find: object & { query: string }): Promise<AeGridFi
 }
 
 describe('find: a query of one character many times over cells of that character', () => {
-  for (const [name, unit, other] of [
-    ['text of one byte a character', 'a', 'b'],
-    ['text of two bytes a character', 'я', 'ж'],
-  ]) {
+  for (const [name, unit, other, inside] of [
+    ['text of one byte a character', 'a', 'b', false],
+    ['text of two bytes a character', 'я', 'ж', false],
+    ['one byte, the other character in every cell and inside the query', 'a', 'b', true],
+    ['two bytes, the other character in every cell and inside the query', 'я', 'ж', true],
+  ] as const) {
     for (const matchCase of [false, true]) {
       it(`${name}${matchCase ? ', case matched' : ''}: the plain count, and no task or late timer of ${BOUND_MS} ms`, async function () {
         this.timeout(300000);
-        const { rows, query, expected } = texts(unit, other);
+        const { rows, query, expected } = texts(unit, other, inside);
         const grid = document.createElement('ae-grid') as AeGrid;
         grid.setAttribute('aria-label', 'Test grid');
         grid.style.cssText = 'width:600px;height:300px';

@@ -22,6 +22,11 @@ function textOf(i: number): string {
   // Queries that begin again inside themselves, narrow and wide.
   if (i === 78) return 'aaaab abab ababac';
   if (i === 94) return 'жжжжя жяжя жяжяжю';
+  // A query that compares much and moves little, in a cell without it and in one with it.
+  if (i === 110) return `${'a'.repeat(300)}b`;
+  if (i === 126) return `${'a'.repeat(200)}b${'a'.repeat(100)}`;
+  if (i === 142) return `${'ж'.repeat(300)}я`;
+  if (i === 158) return `${'ж'.repeat(200)}я${'ж'.repeat(100)}`;
   if (i === 62) return `${MANY} tail`;
   if (i === 46) return `${'Ж'.repeat(2100)} tailneedle`;
   switch (i % 16) {
@@ -191,6 +196,8 @@ describe('readers of calculated text kept in buffers', () => {
     ['\u0085\u009f', {}],
     ['"hi", 59', {}],
     ['is nowhere', {}],
+    [`${'a'.repeat(40)}b${'a'.repeat(39)}`, {}],
+    [`${'ж'.repeat(40)}я${'ж'.repeat(39)}`, {}],
     ['AAAB', {}],
     ['ababac', { matchCase: true }],
     ['жжжя', {}],
@@ -351,5 +358,94 @@ describe('readers of calculated text kept in buffers', () => {
     grid.sort = [];
     await grid.whenIdle();
     await sameCounts();
+  });
+});
+
+/**
+ * Find over buffered text rules rows out by the bytes of the rarest unit of the query and
+ * compares the others by moving through a cell in steps: both must find what the plain search
+ * finds whatever the text and the query. Texts and queries of few different characters, made
+ * from a seed, so that queries begin again inside themselves, lie at the ends of cells, and
+ * are in most cells or in none.
+ */
+describe('find over buffered text, texts and queries of few characters', () => {
+  const COUNT = 50_000;
+  let seed = 20240611;
+  const random = (below: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % below;
+  };
+  const NARROW = ['a', 'b', 'A', ' ', '.', 'ab', 'é'];
+  const WIDE = ['ж', 'я', 'Ж', ' ', 'a', 'жя', '€'];
+  const rows: string[] = [];
+  for (let i = 0; i < COUNT; i++) {
+    const letters = random(3) === 0 ? WIDE : NARROW;
+    let text = '';
+    for (let k = random(25); k > 0; k--) text += letters[random(letters.length)];
+    rows.push(text);
+  }
+  const queries: Array<[string, { matchCase?: boolean; wholeCell?: boolean }]> = [];
+  for (let k = 0; k < 60; k++) {
+    const row = rows[random(COUNT)];
+    const length = 1 + random(8);
+    let query = row.slice(random(Math.max(1, row.length - length)), row.length).slice(0, length);
+    if (query === '') query = 'ab';
+    if (random(4) === 0) query = query.toUpperCase();
+    if (random(5) === 0) query += NARROW[random(NARROW.length)];
+    queries.push([query, { matchCase: random(3) === 0, wholeCell: random(6) === 0 }]);
+  }
+
+  let grid: AeGrid;
+  before(async function () {
+    this.timeout(60000);
+    grid = document.createElement('ae-grid') as AeGrid;
+    grid.setAttribute('aria-label', 'Test grid');
+    grid.style.cssText = 'width:600px;height:300px';
+    document.body.append(grid);
+    // The last row is one character that no other row has, and the row before it is longer
+    // by one character from column to column: wherever the buffers of a column end, in some
+    // column that character is among the last bytes, which fill no word of four.
+    rows[COUNT - 1] = 'Q';
+    const columns: AeGridColumn[] = [
+      { id: 't', width: 100 },
+      { id: 'same', type: 'text', formula: 'CONCAT([t], "")', width: 100 },
+    ];
+    const data: Record<string, string[]> = { t: rows };
+    for (let k = 0; k < 4; k++) {
+      const pad: string[] = Array.from({ length: COUNT }, () => '');
+      pad[COUNT - 2] = 'z'.repeat(k);
+      data[`pad${k}`] = pad;
+      columns.push({ id: `pad${k}`, width: 40 });
+      columns.push({ id: `end${k}`, type: 'text', formula: `CONCAT([t], [pad${k}])`, width: 60 });
+    }
+    grid.columns = columns;
+    grid.data = { columns: data, rowCount: COUNT } as never;
+    await grid.whenIdle();
+  });
+  after(() => grid.remove());
+
+  it('finds what find over the same text as data finds', async function () {
+    this.timeout(240000);
+    const wrong: string[] = [];
+    let some = 0;
+    for (const [query, options] of queries) {
+      const calculated = await found(grid, query, ['same'], options);
+      const plain = await found(grid, query, ['t'], options);
+      if (plain.matchCount > 0 && !plain.capped) some++;
+      if (calculated.matchCount !== plain.matchCount || calculated.capped !== plain.capped) {
+        wrong.push(
+          `${JSON.stringify(query)} ${JSON.stringify(options)}: ${calculated.matchCount} and ${plain.matchCount}`,
+        );
+      }
+    }
+    expect(wrong).to.deep.equal([]);
+    // The queries are not all in every cell or in none.
+    expect(some).to.be.greaterThan(20);
+  });
+
+  it('finds a character in the last bytes of a column', async () => {
+    const ends = ['end0', 'end1', 'end2', 'end3'];
+    expect((await found(grid, 'Q', ends, { matchCase: true })).matchCount).to.equal(4);
+    expect((await found(grid, 'q', ends)).matchCount).to.equal(4);
   });
 });
