@@ -119,7 +119,9 @@ export const chartCss = `
     min-height: 14rem;
     margin: 0;
     padding: 0;
-    overflow: hidden;
+    /* A panel made too small for what stands around its plot scrolls down to the rest. */
+    overflow-x: hidden;
+    overflow-y: auto;
     color: var(--_chart-fg);
     background: var(--_chart-bg);
     border: 1px solid var(--_border);
@@ -170,7 +172,8 @@ export const chartCss = `
   .chart-settings input,
   .chart-settings select,
   .chart-filter button,
-  .chart-legend button {
+  .chart-legend button,
+  .chart-legend-toggle {
     box-sizing: border-box;
     min-height: 1.625rem;
     margin: 0;
@@ -184,7 +187,8 @@ export const chartCss = `
 
   .chart-tools button,
   .chart-filter button,
-  .chart-legend button {
+  .chart-legend button,
+  .chart-legend-toggle {
     cursor: pointer;
   }
 
@@ -333,6 +337,34 @@ export const chartCss = `
     overflow: auto;
   }
 
+  /* Every entry is in sight where the plot can spare the room (decided where it is drawn). */
+  .chart-legend-all {
+    max-height: none;
+  }
+
+  /* All of the legend in the room of the plot, on request. */
+  .chart-legend-open > .chart-plot {
+    display: none;
+  }
+
+  .chart-legend-open > .chart-legend {
+    flex: 1 1 auto;
+    max-height: none;
+  }
+
+  .chart-legend-toggle {
+    flex: none;
+    align-self: center;
+    min-height: 1.5rem;
+    margin-block-start: 0.125rem;
+    padding-block: 0;
+    font-size: 0.75rem;
+  }
+
+  .chart-legend-toggle[hidden] {
+    display: none;
+  }
+
   .chart-legend[data-more] {
     mask-image: linear-gradient(to bottom, #000 calc(100% - 0.875rem), transparent);
   }
@@ -450,7 +482,8 @@ export const chartCss = `
     .chart-tools select,
     .chart-table-pages button,
     .chart-filter button,
-    .chart-legend button {
+    .chart-legend button,
+    .chart-legend-toggle {
       min-height: 2.25rem;
       padding-inline: 0.625rem;
     }
@@ -486,7 +519,8 @@ export const chartCss = `
     .chart-dialog,
     .chart-tools button,
     .chart-tools select,
-    .chart-legend button {
+    .chart-legend button,
+    .chart-legend-toggle {
       border-color: CanvasText;
     }
 
