@@ -338,9 +338,11 @@ export interface AgentUiColumnRules {
     readonly maxWork: number;
     readonly maxTests: number;
     /**
-     * Which columns the component lays out, so that only those count: a column is left out
-     * when it says so itself (`hiddenKey`) or, in a view (`viewKey`) that lists hidden columns
-     * (`viewHiddenKey`), when that list names it; and when a group of columns (`groupsKey`,
+     * Which columns the component lays out, so that only those count. A view (`viewKey`) that
+     * lists hidden columns (`viewHiddenKey`) decides alone which are hidden: a column the list
+     * names is left out, and a column's own flag (`hiddenKey`) is not read, so a flagged column
+     * the list leaves out counts. `hiddenKey` applies only when the view has no such list. A
+     * column is also left out when a group of columns (`groupsKey`,
      * nested under `childrenKey`) that can be folded (`foldableKey`) is listed as folded by
      * the view (`foldedKey`) and does not keep the column (`showsKey`, or else its first
      * column in the view's order, `orderKey`). Where one of `everyColumnWhen` is set the

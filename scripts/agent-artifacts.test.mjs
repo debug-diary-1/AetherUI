@@ -2307,3 +2307,27 @@ test('the merged-cells rule says that a list of hidden columns in the view repla
   const note = gridContract.notes.find((entry) => entry.startsWith('What merged cells cost'));
   assert.match(note, /replaces the columns' own `hidden`/);
 });
+
+test('the text-units rule says which text is not counted', async () => {
+  const { validatorOnlyRules } = await import('./agent-validator-only-rules.mjs');
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const rule = validatorOnlyRules.find((entry) => entry.id === 'text-units').rule;
+  const published = JSON.parse(await read('../packages/mcp/agent-ui.schema.json'))[
+    'x-validatorOnly'
+  ].find((entry) => entry.id === 'text-units').rule;
+  assert.equal(published, rule);
+  // A generated id is exempt (`overUnits` in packages/agent/src/value-schema.ts).
+  assert.match(rule, /"x-generatedPrefixes"[^.]*is not counted/);
+  assert.match(rule, /"x-generatedMaxLength"/);
+  const readme = await read('../packages/agent/README.md');
+  const row = readme.split('\n').find((line) => line.startsWith('| A column id, field name'));
+  assert.ok(row, 'the README has the row on the unit limit');
+  assert.match(row, /Not counted: a reference to a column the grid generates/);
+  assert.ok(
+    row.includes(`${gridContract.limits.maxGeneratedIdLength.toLocaleString('en-US')} characters`),
+  );
+  assert.ok(readme.includes(`| \`text-units\` | ${rule} |`));
+  // The types say that a view's list of hidden columns takes the place of the columns' flags.
+  const types = await read('../packages/agent/src/types.ts');
+  assert.match(types, /`hiddenKey` applies only when the view has no such list/);
+});
