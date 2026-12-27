@@ -1793,14 +1793,14 @@ export function rangesLayer(): GridLayer & RangesApi {
     format: 'csv' | 'xlsx' | 'pdf',
     plan: ExportPlan,
     maxRows: number,
-    pages?: { count: number; max: number },
+    pages?: { count: number; exact: boolean; max: number },
   ): void {
     const detail: AeGridExportStartEventDetail = {
       format,
       rowCount: plan.rows,
       columnCount: plan.columns,
       truncated: plan.rows > maxRows || (!!pages && pages.count > pages.max),
-      ...(pages ? { pageCount: pages.count } : {}),
+      ...(pages ? { pageCount: pages.count, pageCountExact: pages.exact } : {}),
     };
     if (!(host as GridHost).emit('ae-grid-export-start', detail, true)) throw abortError();
   }
@@ -1987,7 +1987,14 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const maxRows = Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns)));
     // The size is known before the first row is written: the page is laid out, the rows counted.
-    startExport('pdf', plan, maxRows, { count: writer.estimatePages(plan.rows), max: maxPages });
+    // The count is the one the writer arrives at when every row is one line on a table of its
+    // own; otherwise it is an estimate, and the event says so.
+    const wrap = flag(raw, 'wrap', false, what);
+    startExport('pdf', plan, maxRows, {
+      count: writer.estimatePages(plan.rows),
+      exact: !wrap && !groupBreaks && plan.shot.blocks.length <= 1 && plan.rows <= maxRows,
+      max: maxPages,
+    });
     const walked = await walkChunked(
       plan.shot,
       writer,

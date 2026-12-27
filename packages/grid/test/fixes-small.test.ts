@@ -3,7 +3,13 @@
  * crosses the public interface only.
  */
 import { expect } from '@open-wc/testing';
-import type { AeGrid } from '../src/index';
+import type {
+  AeGrid,
+  AeGridExportEventDetail,
+  AeGridExportStartEventDetail,
+  AeGridPdfExportOptions,
+} from '../src/index';
+import { readPdf } from './files';
 import { mount, press, root } from './helpers';
 
 describe('ae-grid small fixes', function () {
@@ -98,6 +104,178 @@ describe('ae-grid small fixes', function () {
       await grid.whenIdle();
       await filterBy(grid, 1);
       expect(shownIds(grid)).to.deep.equal([1, 4, 5]);
+    });
+  });
+
+  describe('the page count a PDF export announces before it starts', () => {
+    const columns = [
+      { id: 'id', type: 'number' as const, width: 90 },
+      { id: 'name', width: 160 },
+      { id: 'amount', type: 'number' as const, width: 120 },
+      { id: 'note', width: 220 },
+    ];
+    const records = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: i,
+        name: `name ${i % 7}`,
+        amount: i * 3,
+        note: `a note that is long enough to need a second line when lines wrap, row ${i}`,
+      }));
+
+    /** Export, and return what was announced before and reported after. */
+    async function exported(
+      grid: AeGrid,
+      options: AeGridPdfExportOptions,
+    ): Promise<{ start: AeGridExportStartEventDetail; done: AeGridExportEventDetail; blob: Blob }> {
+      let start: AeGridExportStartEventDetail | undefined;
+      let done: AeGridExportEventDetail | undefined;
+      const onStart = (event: Event) => {
+        start = (event as CustomEvent<AeGridExportStartEventDetail>).detail;
+      };
+      const onDone = (event: Event) => {
+        done = (event as CustomEvent<AeGridExportEventDetail>).detail;
+      };
+      grid.addEventListener('ae-grid-export-start', onStart);
+      grid.addEventListener('ae-grid-export', onDone);
+      const blob = await grid.exportPdf(options);
+      grid.removeEventListener('ae-grid-export-start', onStart);
+      grid.removeEventListener('ae-grid-export', onDone);
+      return {
+        start: start as AeGridExportStartEventDetail,
+        done: done as AeGridExportEventDetail,
+        blob,
+      };
+    }
+
+    // A small sheet, so that a sweep of row counts crosses many page ends: every count from
+    // one row to several pages, each end of a page with the count before and after it.
+    const SHEET = { width: 420, height: 260 };
+    const SHAPES: Array<[string, AeGridPdfExportOptions, object]> = [
+      ['a title, page numbers and repeated headers', { title: 'Orders' }, {}],
+      ['no title', {}, {}],
+      ['a title and headers on the first page only', { title: 'Orders', repeatHeaders: false }, {}],
+      ['no page numbers', { title: 'Orders', pageNumbers: false }, {}],
+      ['no headers at all', { title: 'Orders', headers: false }, {}],
+      ['a larger font', { title: 'Orders', fontSize: 13 }, {}],
+      ['a margin that is no whole number', { title: 'Orders', margin: 21.37, fontSize: 7.3 }, {}],
+      ['columns split over two sheets', { title: 'Orders', fit: 'split' }, {}],
+      [
+        'two lines of headers',
+        { title: 'Orders', groupHeaders: true },
+        { columnGroups: [{ id: 'both', header: 'Both', children: ['name', 'amount'] }] },
+      ],
+    ];
+
+    for (const [name, options, props] of SHAPES) {
+      it(`is the number of pages the file has: ${name}`, async () => {
+        const grid = await mount({ columns, data: records(90), rowId: 'id', ...props });
+        const wrong: string[] = [];
+        let most = 0;
+        for (let count = 1; count <= 90; count++) {
+          grid.rowFilter = { ids: Array.from({ length: count }, (_, i) => i), mode: 'include' };
+          await grid.whenIdle();
+          const { start, done } = await exported(grid, { pageSize: SHEET, ...options });
+          expect(start.rowCount).to.equal(count);
+          if (start.pageCount !== done.pageCount || start.pageCountExact !== true) {
+            wrong.push(`${count} rows: announced ${start.pageCount}, written ${done.pageCount}`);
+          }
+          most = Math.max(most, done.pageCount as number);
+        }
+        expect(wrong).to.deep.equal([]);
+        // The sweep did cross page ends.
+        expect(most).to.be.greaterThan(4);
+      });
+    }
+
+    it('is the number of pages a reader finds in the file', async () => {
+      const grid = await mount({ columns, data: records(70), rowId: 'id' });
+      const { start, done, blob } = await exported(grid, { pageSize: SHEET, title: 'Orders' });
+      const pdf = await readPdf(blob);
+      expect(start.pageCount).to.equal(pdf.pages.length);
+      expect(done.pageCount).to.equal(pdf.pages.length);
+      // The first page has the title above its rows, and so one row fewer than the next ones.
+      expect(pdf.pages.length).to.be.greaterThan(3);
+    });
+
+    it('says beforehand that the page limit cuts the file exactly when it does', async () => {
+      const grid = await mount({ columns, data: records(90), rowId: 'id' });
+      const wrong: string[] = [];
+      const cut: boolean[] = [];
+      for (let count = 20; count <= 60; count++) {
+        grid.rowFilter = { ids: Array.from({ length: count }, (_, i) => i), mode: 'include' };
+        await grid.whenIdle();
+        const { start, done } = await exported(grid, {
+          pageSize: SHEET,
+          title: 'Orders',
+          maxPages: 3,
+        });
+        cut.push(done.truncated);
+        if (start.truncated !== done.truncated) {
+          wrong.push(`${count} rows: announced ${start.truncated}, was ${done.truncated}`);
+        }
+      }
+      expect(wrong).to.deep.equal([]);
+      // Both sides of the limit were in the sweep.
+      expect(cut[0]).to.equal(false);
+      expect(cut[cut.length - 1]).to.equal(true);
+    });
+
+    it('is called an estimate where rows can take more than a line or a page of their own', async () => {
+      const grid = await mount({
+        columns,
+        data: records(60),
+        rowId: 'id',
+        cellSelection: 'range',
+      });
+      const plain = await exported(grid, { pageSize: SHEET });
+      expect(plain.start.pageCountExact).to.equal(true);
+      // Lines that wrap: more pages than rows of one line take.
+      const wrapped = await exported(grid, { pageSize: SHEET, wrap: true });
+      expect(wrapped.start.pageCountExact).to.equal(false);
+      expect(wrapped.start.pageCount).to.equal(plain.done.pageCount);
+      expect(wrapped.done.pageCount as number).to.be.greaterThan(wrapped.start.pageCount as number);
+      // Two ranges: each is a table that starts a page.
+      grid.ranges = [
+        { startRow: 0, endRow: 2, startColumn: 'id', endColumn: 'name' },
+        { startRow: 10, endRow: 12, startColumn: 'id', endColumn: 'name' },
+      ] as never;
+      await grid.whenIdle();
+      const ranges = await exported(grid, { pageSize: SHEET, scope: 'range' });
+      expect(ranges.start.pageCountExact).to.equal(false);
+      expect(ranges.done.pageCount).to.equal(2);
+      // A page break before every group: seven groups of three rows are seven pages.
+      grid.ranges = [];
+      grid.data = records(21);
+      grid.group = [{ column: 'name' }];
+      await grid.whenIdle();
+      grid.expandAll();
+      await grid.whenIdle();
+      const groups = await exported(grid, {
+        pageSize: SHEET,
+        groupRows: true,
+        groupPageBreaks: true,
+      });
+      expect(groups.start.pageCountExact).to.equal(false);
+      expect(groups.done.pageCount).to.equal(7);
+      expect(groups.start.pageCount as number).to.be.lessThan(7);
+      // Group rows without page breaks are rows of one line like the others.
+      const outlined = await exported(grid, { pageSize: SHEET, groupRows: true });
+      expect(outlined.start.pageCountExact).to.equal(true);
+      expect(outlined.start.pageCount).to.equal(outlined.done.pageCount);
+    });
+
+    it('has no page count for a CSV or an XLSX file', async () => {
+      const grid = await mount({ columns, data: records(10), rowId: 'id' });
+      const starts: AeGridExportStartEventDetail[] = [];
+      grid.addEventListener('ae-grid-export-start', (event) => {
+        starts.push((event as CustomEvent<AeGridExportStartEventDetail>).detail);
+      });
+      await grid.exportCsv();
+      await grid.exportXlsx();
+      expect(starts.map((detail) => Object.keys(detail).sort().join())).to.deep.equal([
+        'columnCount,format,rowCount,truncated',
+        'columnCount,format,rowCount,truncated',
+      ]);
     });
   });
 });

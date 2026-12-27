@@ -304,7 +304,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCopyEventDetail>} ae-grid-copy - Cells were copied, or the browser refused the clipboard
  * @fires {CustomEvent<AeGridPasteEventDetail>} ae-grid-paste - Text was pasted; `detail.changes` lists the cells to change. Cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise it does not change data
  * @fires {CustomEvent<AeGridExportEventDetail>} ae-grid-export - An export finished
- * @fires {CustomEvent<AeGridExportStartEventDetail>} ae-grid-export-start - Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export
+ * @fires {CustomEvent<AeGridExportStartEventDetail>} ae-grid-export-start - Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount` with `pageCountExact`, and whether a limit will cut it); `preventDefault()` stops the export
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridCutEventDetail>} ae-grid-cut - Cells were cut: copied, and the editable ones emptied or asked to be

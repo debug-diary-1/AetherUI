@@ -500,7 +500,7 @@ Events:
 - `ae-grid-expand` (CustomEvent<AeGridExpandEventDetail>): A group, or all groups, were expanded or collapsed
 - `ae-grid-export` (CustomEvent<AeGridExportEventDetail>): An export finished
 - `ae-grid-export-progress` (CustomEvent<AeGridExportProgressEventDetail>): Progress of a long export or copy
-- `ae-grid-export-start` (CustomEvent<AeGridExportStartEventDetail>): Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export
+- `ae-grid-export-start` (CustomEvent<AeGridExportStartEventDetail>): Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount` with `pageCountExact`, and whether a limit will cut it); `preventDefault()` stops the export
 - `ae-grid-fill` (CustomEvent<AeGridFillEventDetail>): Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
 - `ae-grid-filter` (CustomEvent<AeGridFilterEventDetail>): Filters or the quick filter changed and were applied
 - `ae-grid-filter-values-request` (CustomEvent<AeGridFilterValuesRequestEventDetail>): Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
