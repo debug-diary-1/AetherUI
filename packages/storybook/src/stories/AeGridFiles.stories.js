@@ -333,19 +333,21 @@ export const ExportNotice = {
       // It takes no focus: the active cell keeps it.
       await expect(focusedElement()).toBe(grid.getCellElement(0, 'site'));
 
-      // Cancel: no file, no `ae-grid-export`, and the grid says so.
+      // Cancel: no file, no `ae-grid-export`, and the grid says so. The notice goes at once,
+      // while the page that was being deflated is still held, and focus is back in the cell.
       await userEvent.click(part(grid, 'export-cancel'));
-      first.hold.restore();
-      await waitFor(() => expect(notice()).toBeNull());
+      await expect(notice()).toBeNull();
       await expect(announced()).toBe('Export cancelled');
+      await expect(focusedElement()).toBe(grid.getCellElement(0, 'site'));
+      first.hold.restore();
 
       // Escape in a cell cancels a running export as well.
       const second = await startsPdf();
       await waitFor(() => expect(notice()).toBeTruthy(), { timeout: 5000 });
       await userEvent.keyboard('{Escape}');
-      second.hold.restore();
-      await waitFor(() => expect(notice()).toBeNull());
+      await expect(notice()).toBeNull();
       await expect(announced()).toBe('Export cancelled');
+      second.hold.restore();
       await expect(saved).toEqual([]);
       await expect(exported).toEqual([]);
     } finally {
@@ -381,7 +383,7 @@ export const PdfLimits = {
     docs: {
       description: {
         story:
-          'A PDF is read and printed, so it holds at most **2,000 pages** unless `maxPages` asks for another number (1 to 50,000). Rows that would need more pages are left out, and the export says so: `truncated` in `ae-grid-export`, an announcement, a console warning. Before a file is built the grid fires the cancelable **`ae-grid-export-start`** with `{ format, rowCount, columnCount, truncated }` and, for a PDF, `pageCount`: the pages the rows would take whatever `maxPages` is. Nothing has been read at that point. `preventDefault()` stops the export, and its promise rejects with an `AbortError`: this is where a page asks first, or refuses a file that would be cut short, as the switch here does.',
+          'A PDF is read and printed, so it holds at most **2,000 pages** unless `maxPages` asks for another number (1 to 50,000). Rows that would need more pages are left out, and the export says so: `truncated` in `ae-grid-export`, an announcement, and a console warning when the call gave no `maxPages` (an export from the menu shows a notice instead). Before a file is built the grid fires the cancelable **`ae-grid-export-start`** with `{ format, rowCount, columnCount, truncated }` and, for a PDF, `pageCount`: the pages the rows would take whatever `maxPages` is. Nothing has been read at that point. `preventDefault()` stops the export, and its promise rejects with an `AbortError`: this is where a page asks first, or refuses a file that would be cut short, as the switch here does.',
       },
     },
   },

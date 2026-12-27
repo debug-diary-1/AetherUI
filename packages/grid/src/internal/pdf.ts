@@ -9,7 +9,7 @@
  */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import { SUMMARY_ROW, cellValue, formattedText, rawText } from './cell-io.js';
-import { Slicer } from './chunked.js';
+import { abortable, Slicer } from './chunked.js';
 import { BlockSpans } from './export-extras.js';
 import type { PdfFont } from './pdf-font.js';
 
@@ -520,6 +520,8 @@ const MIN_COLUMN = 18;
 const PX = 0.75;
 
 export interface PdfWriterOptions {
+  /** Stops the export: what is being deflated is dropped, and the pauses reject. */
+  signal?: AbortSignal;
   /** Pages the file holds at most; a row that would need one more is refused (`full`). */
   maxPages: number;
   /** Page size in points, orientation applied. */
@@ -1353,12 +1355,12 @@ export class PdfWriter implements RowSink {
     const pending = this.pending;
     this.pending = [];
     // Deflating is work of this thread too: it gives way like the walk over the rows does.
-    const slicer = new Slicer(undefined, 6);
+    const slicer = new Slicer(this.options.signal, 6);
     for (const page of pending) {
       if (slicer.due) await slicer.pause();
       const raw = bytesOf(page.content);
       if (this.canDeflate) {
-        const packed = await deflate(raw);
+        const packed = await deflate(raw, this.options.signal);
         this.object(page.id, `<< /Length ${packed.length} /Filter /FlateDecode >>`, packed);
       } else {
         this.object(page.id, `<< /Length ${raw.length} >>`, raw);
@@ -1390,7 +1392,7 @@ export class PdfWriter implements RowSink {
       const raw = bytesOf(`${index}\n${stream.bodies.join('\n')}\n`);
       const head = `/Type /ObjStm /N ${stream.ids.length} /First ${index.length + 1}`;
       if (this.canDeflate) {
-        const packed = await deflate(raw);
+        const packed = await deflate(raw, this.options.signal);
         this.object(
           stream.id,
           `<< ${head} /Length ${packed.length} /Filter /FlateDecode >>`,
@@ -1405,7 +1407,7 @@ export class PdfWriter implements RowSink {
   /** A stream object, deflated when the platform can. */
   private async streamObject(id: number, entries: string, raw: Uint8Array): Promise<void> {
     if (this.canDeflate) {
-      const packed = await deflate(raw);
+      const packed = await deflate(raw, this.options.signal);
       this.object(id, `<< ${entries} /Length ${packed.length} /Filter /FlateDecode >>`, packed);
     } else {
       this.object(id, `<< ${entries} /Length ${raw.length} >>`, raw);
@@ -1627,7 +1629,7 @@ export class PdfWriter implements RowSink {
         this.closed.push(this.stream);
         this.stream = { id: 0, ids: [], bodies: [], chars: 0 };
       }
-      await this.drainStreams(new Slicer(undefined, 6));
+      await this.drainStreams(new Slicer(this.options.signal, 6));
       const xref = this.nextId++;
       const size = this.nextId;
       const start = this.offset;
@@ -1706,14 +1708,33 @@ export class PdfWriter implements RowSink {
 
 /** Bytes given to the deflater at a time. */
 const DEFLATE_PIECE = 1 << 16;
-/** Deflate with the zlib wrapper, which is what the `FlateDecode` filter of PDF reads. */
-async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
+const unheard = (): void => {};
+
+/**
+ * Deflate with the zlib wrapper, which is what the `FlateDecode` filter of PDF reads. An export
+ * that is stopped does not wait for the stream: the stream is cancelled, and the call rejects
+ * with an `AbortError` at once.
+ */
+function deflate(bytes: Uint8Array, signal?: AbortSignal): Promise<Uint8Array> {
   const stream = new CompressionStream('deflate') as unknown as {
     writable: WritableStream<Uint8Array>;
     readable: ReadableStream<Uint8Array>;
   };
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
+  return abortable(deflated(bytes, writer, reader, signal), signal, () => {
+    // What the stream still holds is dropped; that it then fails is expected.
+    writer.abort().catch(unheard);
+    reader.cancel().catch(unheard);
+  });
+}
+
+async function deflated(
+  bytes: Uint8Array,
+  writer: WritableStreamDefaultWriter<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal | undefined,
+): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let length = 0;
   const read = (async (): Promise<void> => {
@@ -1724,18 +1745,24 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
       length += value.length;
     }
   })();
+  // A stream that fails (it was cancelled) is reported by `read`; these two only feed it.
   if (bytes.length <= DEFLATE_PIECE) {
-    void writer.write(bytes);
+    writer.write(bytes).catch(unheard);
   } else {
     // Deflating is work of this thread: a large stream (a font, the cross-references of a
     // million objects) goes in pieces, and other tasks get their turn between them.
-    const slicer = new Slicer(undefined, 6);
-    for (let at = 0; at < bytes.length; at += DEFLATE_PIECE) {
-      await writer.write(bytes.subarray(at, at + DEFLATE_PIECE));
-      if (slicer.due) await slicer.pause();
+    const slicer = new Slicer(signal, 6);
+    try {
+      for (let at = 0; at < bytes.length; at += DEFLATE_PIECE) {
+        await writer.write(bytes.subarray(at, at + DEFLATE_PIECE));
+        if (slicer.due) await slicer.pause();
+      }
+    } catch (error) {
+      read.catch(unheard);
+      throw error;
     }
   }
-  void writer.close();
+  writer.close().catch(unheard);
   await read;
   if (chunks.length === 1) return chunks[0];
   const out = new Uint8Array(length);

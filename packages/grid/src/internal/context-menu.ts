@@ -38,6 +38,7 @@ import { buildMenu } from './menu.js';
 import type { MenuEntry, MenuItems } from './menu.js';
 import type { MessageKey } from './messages.js';
 import { toBooleanKey } from './pipeline.js';
+import { PDF_DEFAULT_MAX_PAGES } from './pdf.js';
 import { openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { describe, warn } from './warn.js';
@@ -884,7 +885,9 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
       return format === 'csv'
         ? g.exportCsv(options)
         : format === 'pdf'
-          ? g.exportPdf(options)
+          ? // The page limit is named: the notice tells the person at the grid when it cut
+            // the file, and the console is not told what the menu itself asked for.
+            g.exportPdf({ ...options, maxPages: PDF_DEFAULT_MAX_PAGES })
           : g.exportXlsx(options);
     });
   }

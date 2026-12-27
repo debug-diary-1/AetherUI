@@ -59,6 +59,10 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
   let button: HTMLButtonElement | null = null;
   /** The notice shows the end of an export (cut short), not one that runs. */
   let ended = false;
+  /** The notice is where its text and the grid want it. */
+  let placed = false;
+  /** Watches the size of the grid while the notice shows. */
+  let resized: ResizeObserver | null = null;
   let listening: HTMLElement | null = null;
 
   const label = (format: Format) => format.toUpperCase();
@@ -67,12 +71,24 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     return value.toLocaleString(h.locale || undefined);
   }
 
+  /**
+   * Take the notice away. Focus that was in it (on Cancel or Close, by a press or by Tab) goes
+   * back to the cell it came from: the button is gone, and focus must not fall out of the grid.
+   */
   function close(): void {
     const open = popup;
     popup = null;
     text = bar = button = null;
     ended = false;
-    open?.close(false);
+    resized?.disconnect();
+    resized = null;
+    if (!open) return;
+    const root = open.el.getRootNode() as ShadowRoot | Document;
+    const held = open.el.contains(root.activeElement);
+    open.close(false);
+    const h = hostOf();
+    const active = h?.active;
+    if (held && h && active) h.setActive(active.row, active.col.col.id, true, false);
   }
 
   function progressText(h: GridHost, run: Running): string {
@@ -88,7 +104,13 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     const h = hostOf();
     const run = running;
     if (!h || !run || !text || !bar) return;
-    text.textContent = progressText(h, run);
+    const said = progressText(h, run);
+    if (said !== text.textContent) {
+      text.textContent = said;
+      // A longer count makes the notice wider: it is placed again, or it grows over the
+      // inline end of the grid.
+      placed = false;
+    }
     if (run.open) {
       // No value: the bar shows that work goes on, not how far it is.
       bar.removeAttribute('value');
@@ -96,6 +118,14 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
       bar.max = Math.max(1, run.rowCount);
       bar.value = Math.min(run.rowsDone, bar.max);
     }
+    place();
+  }
+
+  /** Put the notice where its text and the grid, as they are now, want it. */
+  function place(): void {
+    if (placed || !popup) return;
+    placed = true;
+    popup.reposition();
   }
 
   /** A header cell owns the popup: the grid may only own rows and cells. */
@@ -134,8 +164,6 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
       event.preventDefault();
       event.stopPropagation();
       escape();
-      const active = h.active;
-      if (active) h.setActive(active.row, active.col.col.id, true, false);
     });
     content.append(text, bar, button);
     const grid = h.element;
@@ -155,22 +183,45 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
       persistent: true,
       alignEnd: true,
       maxWidth: () => grid.getBoundingClientRect().width,
+      // Never over an edge of the grid, whatever its texts are and however they grow.
+      bounds: () => grid.getBoundingClientRect(),
       onClose: () => {
         popup = null;
         text = bar = button = null;
+        resized?.disconnect();
+        resized = null;
       },
     });
     popup.el.classList.add('export-notice');
+    placed = false;
     paint();
-    popup.reposition();
+    place();
+    // The popup follows the window by itself; a grid that changes size in a window that does
+    // not (a side panel opens) moves the notice too.
+    if (typeof ResizeObserver !== 'undefined') {
+      resized = new ResizeObserver(() => {
+        placed = false;
+        place();
+      });
+      resized.observe(grid);
+    }
     if (said) announce(h.msg('exportProgressAnnounce', { format: label(run.format) }));
   }
 
-  /** The person stops the export: its promise rejects, and no file is saved. */
+  /**
+   * The person stops the export: its promise rejects, and no file is saved. The notice goes now
+   * and "cancelled" is said now, whatever the export is in the middle of: nothing of it is
+   * waited for. (The export is no longer `running`, so its rejection is not announced again.)
+   */
   function cancel(): void {
     const run = running;
     if (!run) return;
+    running = null;
+    clearTimeout(run.timer);
     run.abort.abort();
+    close();
+    const h = hostOf();
+    if (h) announce(h.msg('exportCancelled'));
   }
 
   function escape(): boolean {
@@ -228,10 +279,10 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     }
     if (error !== undefined) {
       close();
-      // Stopped by the person: said as that. Stopped by the page (`ae-grid-export-start` was
-      // cancelled): the page says what it wants. Anything else is a failure.
-      if (run.abort.signal.aborted) announce(h.msg('exportCancelled'));
-      else if (!(error instanceof Error && error.name === 'AbortError')) {
+      // Stopped by the person: `cancel()` said so, and that export does not come here. Stopped
+      // by the page (`ae-grid-export-start` was cancelled): the page says what it wants.
+      // Anything else is a failure.
+      if (!(error instanceof Error && error.name === 'AbortError')) {
         announce(h.msg('contextExportFailed'));
       }
       return;
@@ -252,7 +303,8 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     });
     bar.hidden = true;
     button.textContent = h.msg('exportClose');
-    popup.reposition();
+    placed = false;
+    place();
   }
 
   return {

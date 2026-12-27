@@ -38,7 +38,7 @@ import {
   walkChunked,
   walkSync,
 } from './cell-io.js';
-import { Slicer, abortError } from './chunked.js';
+import { Slicer, abortError, abortable } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
   CellNote,
@@ -66,7 +66,7 @@ import {
   PdfWriter,
 } from './pdf.js';
 import { PdfFont } from './pdf-font.js';
-import { warn } from './warn.js';
+import { describe as shownValue, warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
 const MAX_RANGES = 64;
@@ -78,6 +78,10 @@ const MAX_HTML_CELLS = 200_000;
 const MAX_PASTE_CELLS = 200_000;
 const MAX_PASTE_CHARS = 16_000_000;
 const MAX_EXPORT_CELLS = 50_000_000;
+/** Column ids an export's `columns` option is read for. */
+const MAX_EXPORT_COLUMN_IDS = 2000;
+/** Characters of the `title` of a PDF. */
+const PDF_MAX_TITLE = 200;
 /** Distance from an edge of the body, in CSS pixels, at which a drag starts to scroll. */
 const EDGE = 12;
 /** How far outside the viewport an overlay is drawn, so its clipped edges are never visible. */
@@ -1684,7 +1688,12 @@ export function rangesLayer(): GridLayer & RangesApi {
       let cols = h.layout.cols.filter((laid) => !laid.col.special).map((laid) => laid.col);
       if (Array.isArray(raw.columns)) {
         const wanted: typeof cols = [];
-        for (const id of raw.columns.slice(0, 2000)) {
+        if (raw.columns.length > MAX_EXPORT_COLUMN_IDS) {
+          warn(
+            `${what}.columns holds ${raw.columns.length} ids; the first ${MAX_EXPORT_COLUMN_IDS} are used`,
+          );
+        }
+        for (const id of raw.columns.slice(0, MAX_EXPORT_COLUMN_IDS)) {
           const laid = typeof id === 'string' ? h.layout.byId.get(id) : undefined;
           if (!laid || laid.col.special) {
             warn(
@@ -1709,7 +1718,23 @@ export function rangesLayer(): GridLayer & RangesApi {
             ? [{ top: page.first, bottom: page.last, cols }]
             : [{ top: 0, bottom: view.rowCount - 1, cols }];
     }
-    const signal = raw.signal;
+    // Aborting is listened for, so what stops an export must be a signal, not something with
+    // an `aborted` of its own; anything else is refused aloud, because the caller counts on it.
+    let signal: AbortSignal | undefined;
+    const stops = raw.signal;
+    if (
+      stops !== null &&
+      typeof stops === 'object' &&
+      'aborted' in stops &&
+      typeof (stops as AbortSignal).addEventListener === 'function' &&
+      typeof (stops as AbortSignal).removeEventListener === 'function'
+    ) {
+      signal = stops as AbortSignal;
+    } else if (stops !== undefined && stops !== null) {
+      warn(
+        `${what}.signal must be an AbortSignal, got ${given(stops)}; the export cannot be stopped`,
+      );
+    }
     let name: string | null = null;
     if (typeof raw.downloadFileName === 'string') name = raw.downloadFileName;
     else if (raw.downloadFileName !== undefined) warn(`${what}.downloadFileName must be a string`);
@@ -1741,10 +1766,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       outline: groupRows ? outlineDepth(view) : 0,
       headers: flag(raw, 'headers', true, what),
       raw: values === 'raw',
-      signal:
-        signal !== null && typeof signal === 'object' && 'aborted' in signal
-          ? (signal as AbortSignal)
-          : undefined,
+      signal,
       downloadFileName: name,
       columns: widest(blocks),
       rows: rowTotal(blocks),
@@ -1759,6 +1781,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     rows: number,
     truncated: boolean,
     extra?: Partial<AeGridExportEventDetail>,
+    /**
+     * What the console is told about a file that was cut short. `null`: nothing, because the
+     * limit that cut it is one the caller set in the call (`maxPages`). The console is for
+     * input the grid changed or refused and for a loss the caller did not choose; what the
+     * call asked for is in `ae-grid-export` and announced, and that is enough.
+     */
+    cut: string | null = 'the limit was reached',
   ): Blob {
     const h = host as GridHost;
     // Stopped while the last parts of the file were written (after the last pause of the walk):
@@ -1779,7 +1808,7 @@ export function rangesLayer(): GridLayer & RangesApi {
         ? h.msg('exportTruncated', { count: count(rows), format: label })
         : h.msg('exported', { count: count(rows), format: label }, rows),
     );
-    if (truncated) warn(`export to ${label} stopped after ${rows} rows: the limit was reached`);
+    if (truncated && cut !== null) warn(`export to ${label} stopped after ${rows} rows: ${cut}`);
     if (plan.downloadFileName !== null) download(blob, fileName(plan.downloadFileName, format));
     return blob;
   }
@@ -1809,6 +1838,15 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
     const what = 'exportCsv options';
     const plan = planExport(input, what);
+    return abortable(writeCsv(plan, what), plan.signal);
+  }
+
+  /**
+   * The three writers below do the work of an export whose plan is made. The promise a caller
+   * holds is the work or the signal, whichever is first (`abortable`): an export that is
+   * stopped rejects at once, wherever its work is waiting.
+   */
+  async function writeCsv(plan: ExportPlan, what: string): Promise<Blob> {
     const writer = new CsvWriter(plan.shot, {
       delimiter: pick(plan.options, 'delimiter', [',', ';', '\t'] as const, ',', what),
       bom: flag(plan.options, 'bom', false, what),
@@ -1835,39 +1873,61 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
     const what = 'exportXlsx options';
     const plan = planExport(input, what, 'xlsx');
+    return abortable(writeXlsx(plan, what), plan.signal);
+  }
+
+  async function writeXlsx(plan: ExportPlan, what: string): Promise<Blob> {
     const writer = new XlsxWriter(plan.shot, {
       sheetName: sheetName(plan.options.sheetName),
       headers: plan.headers,
       raw: plan.raw,
       compress: flag(plan.options, 'compress', true, what),
-      locale: host.locale,
+      locale: (host as GridHost).locale,
       outline: plan.outline,
     });
-    const slicer = new Slicer(plan.signal);
-    const maxRows = Math.min(
-      XLSX_MAX_ROWS,
-      Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
-    );
-    startExport('xlsx', plan, maxRows);
-    await writer.prepare(slicer, maxRows);
-    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
-    const walked = await walkChunked(
-      plan.shot,
-      writer,
-      slicer,
-      maxRows,
-      progressReporter('xlsx', plan.rows),
-    );
-    const parts = await writer.finish();
-    const blob = new Blob(parts as BlobPart[], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
+    // A sheet that is being compressed is dropped when the export is stopped.
+    const stop = (): void => writer.cancel();
+    plan.signal?.addEventListener('abort', stop);
+    try {
+      const slicer = new Slicer(plan.signal);
+      const maxRows = Math.min(
+        XLSX_MAX_ROWS,
+        Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
+      );
+      startExport('xlsx', plan, maxRows);
+      await writer.prepare(slicer, maxRows);
+      if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
+      const walked = await walkChunked(
+        plan.shot,
+        writer,
+        slicer,
+        maxRows,
+        progressReporter('xlsx', plan.rows),
+      );
+      const parts = await writer.finish();
+      const blob = new Blob(parts as BlobPart[], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
+    } finally {
+      plan.signal?.removeEventListener('abort', stop);
+    }
   }
 
   // ---------------------------------------------------------------- PDF export slice
 
-  /** A number option within its limits; the fallback (with a warning) when it is not a number. */
+  /** A value of an option as a warning shows it: a number as written, text in quotes. */
+  function given(value: unknown): string {
+    if (typeof value === 'number') return String(value);
+    return typeof value === 'string' ? JSON.stringify(shownValue(value)) : shownValue(value);
+  }
+
+  /**
+   * A number option of an export. Nothing is taken silently: a value that is not a number (text,
+   * `null`, `NaN`) gives the default, a number outside the limits the nearer limit (an infinite
+   * one too), a fraction where a count is wanted (`whole`) the whole number below it; each with
+   * one warning that names the option, the value given and the value used.
+   */
   function measureOption(
     raw: Record<string, unknown>,
     key: string,
@@ -1875,21 +1935,41 @@ export function rangesLayer(): GridLayer & RangesApi {
     min: number,
     max: number,
     what: string,
+    whole = false,
   ): number {
     const value = raw[key];
     if (value === undefined) return fallback;
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      warn(`${what}.${key} must be a number; using ${fallback}`);
+    const name = `${what}.${key}`;
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      warn(`${name} must be a number, got ${given(value)}; using ${fallback}`);
       return fallback;
     }
-    return Math.min(max, Math.max(min, value));
+    // A limit that is computed (a quarter of a side) is shown to the hundredth.
+    const shown = (limit: number): number => Math.round(limit * 100) / 100;
+    if (value < min || value > max) {
+      const used = value < min ? min : max;
+      warn(
+        `${name} must be between ${shown(min)} and ${shown(max)}, got ${value}; using ${shown(used)}`,
+      );
+      return used;
+    }
+    if (whole && !Number.isInteger(value)) {
+      const used = Math.max(min, Math.floor(value));
+      warn(`${name} must be a whole number, got ${value}; using ${used}`);
+      return used;
+    }
+    return value;
   }
 
   async function exportPdf(input?: AeGridPdfExportOptions): Promise<Blob> {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
-    const h = host;
     const what = 'exportPdf options';
     const plan = planExport(input, what, 'pdf');
+    return abortable(writePdf(plan, what), plan.signal);
+  }
+
+  async function writePdf(plan: ExportPlan, what: string): Promise<Blob> {
+    const h = host as GridHost;
     const raw = plan.options;
     let width = PDF_PAGE_SIZES.a4[0];
     let height = PDF_PAGE_SIZES.a4[1];
@@ -1923,12 +2003,24 @@ export function rangesLayer(): GridLayer & RangesApi {
     }
     const direction = pick(raw, 'direction', ['auto', 'ltr', 'rtl'] as const, 'auto', what);
     let title = '';
-    if (typeof raw.title === 'string') title = raw.title.slice(0, 200);
-    else if (raw.title !== undefined) warn(`${what}.title must be a string`);
+    if (typeof raw.title === 'string') {
+      title = raw.title.slice(0, PDF_MAX_TITLE);
+      if (raw.title.length > PDF_MAX_TITLE) {
+        warn(
+          `${what}.title is longer than ${PDF_MAX_TITLE} characters; the first ${PDF_MAX_TITLE} are used`,
+        );
+      }
+    } else if (raw.title !== undefined) warn(`${what}.title must be a string`);
     const groupBreaks = flag(raw, 'groupPageBreaks', false, what);
     // A file holds 2,000 pages unless more are asked for; the format's own limit is 50,000.
-    const maxPages = Math.floor(
-      measureOption(raw, 'maxPages', PDF_DEFAULT_MAX_PAGES, 1, PDF_MAX_PAGES, what),
+    const maxPages = measureOption(
+      raw,
+      'maxPages',
+      PDF_DEFAULT_MAX_PAGES,
+      1,
+      PDF_MAX_PAGES,
+      what,
+      true,
     );
     // Fonts of the page: read as hostile input; one that cannot be used is left out with a
     // warning, and the text is then written in the standard fonts.
@@ -1949,6 +2041,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       );
     }
     const writer = new PdfWriter(plan.shot, {
+      signal: plan.signal,
       maxPages,
       width,
       height,
@@ -1960,7 +2053,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       pageNumbers: flag(raw, 'pageNumbers', true, what),
       fit: pick(raw, 'fit', ['width', 'split'] as const, 'width', what),
       wrap: flag(raw, 'wrap', false, what),
-      maxLines: Math.floor(measureOption(raw, 'maxLines', 4, 1, 20, what)),
+      maxLines: measureOption(raw, 'maxLines', 4, 1, 20, what, true),
       rtl: direction === 'auto' ? rtl() : direction === 'rtl',
       raw: plan.raw,
       compress: flag(raw, 'compress', true, what),
@@ -2006,27 +2099,50 @@ export function rangesLayer(): GridLayer & RangesApi {
     const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
     const replaced = writer.replaced;
     const unshaped = writer.unshaped;
-    const done = finishExport('pdf', blob, plan, walked.rows, walked.stopped, {
-      pageCount: writer.pageCount,
-      replacedCharacters: replaced,
-      unshapedCharacters: unshaped,
-      tagged,
-    });
+    // A file that stopped at its page limit: the console says so only when nobody set that
+    // limit (the default, or a `maxPages` that was not a number and gave the default). A
+    // number in the call, the default itself or one that was clamped (which has its own
+    // warning), is the caller's limit: `truncated` reports what was asked for. The limit of
+    // cells is nobody's choice and is always said.
+    const pages = raw.maxPages;
+    const chosen = typeof pages === 'number' && !Number.isNaN(pages);
+    const done = finishExport(
+      'pdf',
+      blob,
+      plan,
+      walked.rows,
+      walked.stopped,
+      {
+        pageCount: writer.pageCount,
+        replacedCharacters: replaced,
+        unshapedCharacters: unshaped,
+        tagged,
+      },
+      !writer.full
+        ? undefined
+        : chosen
+          ? null
+          : `the file holds ${maxPages} pages unless maxPages says otherwise`,
+    );
     // Never silently: the reader of the file sees `?`, or letters that are not joined; the
-    // person who exports is told how many (in place of the plain "exported" announcement).
+    // person who exports is told how many (in place of the plain "exported" announcement), and
+    // `ae-grid-export` reports both counts.
     const told: string[] = [];
     if (replaced > 0) {
       told.push(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
-      warn(
-        `export to PDF: ${replaced} characters are not in the fonts of the file and were written as "?"`,
-      );
+      // The console too, when the fonts are the standard ones nobody chose (no `font`, or one
+      // that could not be used): the remedy is a font. With a font of the caller's the loss
+      // is what the call asked for.
+      if (!font) {
+        warn(
+          `export to PDF: ${replaced} characters are not in the standard fonts of the file and were written as "?"; give exportPdf() a font that has them`,
+        );
+      }
     }
     if (unshaped > 0) {
       // The text is in the file and can be searched, but it does not look as it is written.
+      // Only a font of the caller's writes such characters at all, so the console is silent.
       told.push(h.msg('pdfUnshaped', { count: count(unshaped) }, unshaped));
-      warn(
-        `export to PDF: ${unshaped} characters belong to scripts that need shaping (letters that join, stack or change places); each was written as a glyph of its own`,
-      );
     }
     if (told.length > 0) announce(told.join('\n'));
     return done;

@@ -110,6 +110,10 @@ function realInputPlugin() {
         } else await page.mouse.up();
       } else if (input.type === 'key') {
         await page.keyboard.press(input.key);
+      } else if (input.type === 'viewport') {
+        // The size of the window, for layouts that depend on it; without a size, the size a
+        // test page starts with.
+        await page.setViewportSize({ width: input.width ?? 800, height: input.height ?? 600 });
       } else if (input.type === 'media') {
         await page.emulateMedia({
           forcedColors: input.forcedColors ?? null,
