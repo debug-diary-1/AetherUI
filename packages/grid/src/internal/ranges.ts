@@ -220,7 +220,29 @@ function fileName(input: string, extension: string): string {
   return name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
 }
 
+/** How long the address of a saved file is kept when nothing asks for it to go sooner. */
+const SAVE_ADDRESS_KEPT = 30_000;
+/** How long the address of a saved file is kept at least: the browser reads it after the click. */
+const SAVE_ADDRESS_NEEDED = 2000;
+/** The addresses of files that were handed to the browser to save, oldest first. */
+const saving: Array<{ url: string; since: number; timer: number }> = [];
+
+function forget(entry: (typeof saving)[number]): void {
+  const at = saving.indexOf(entry);
+  if (at < 0) return;
+  saving.splice(at, 1);
+  clearTimeout(entry.timer);
+  URL.revokeObjectURL(entry.url);
+}
+
 function download(blob: Blob, name: string): void {
+  // An address holds its file in the browser's store whether or not the page still has the
+  // `Blob`, so a page that saves one large file after another would hold them all for as long
+  // as their addresses live. A save that has begun does not need its address any more: the
+  // earlier ones go when the next file is saved.
+  const now = performance.now();
+  const begun = saving.filter((earlier) => now - earlier.since >= SAVE_ADDRESS_NEEDED);
+  for (const earlier of begun) forget(earlier);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -230,7 +252,9 @@ function download(blob: Blob, name: string): void {
   link.click();
   link.remove();
   // The browser reads the URL after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  const entry = { url, since: now, timer: 0 };
+  entry.timer = window.setTimeout(() => forget(entry), SAVE_ADDRESS_KEPT);
+  saving.push(entry);
 }
 
 export function rangesLayer(): GridLayer & RangesApi {
