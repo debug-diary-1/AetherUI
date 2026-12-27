@@ -16,7 +16,8 @@ import type { CellRef, Col, GridHost, PackedColumn, RowSource, RowView } from '.
 import { dateWriter, DateWriterRetired, isoEpoch } from './find-dates.js';
 import type { DateWriter } from './find-dates.js';
 import { toEpoch } from './format.js';
-import { RAW_BLANK, RAW_UNITS } from './packed-text.js';
+import { END, LOW_FIRST, RAW_BLANK, RAW_UNITS, WIDE } from './packed-text.js';
+import type { PackedText, Stretch } from './packed-text.js';
 import { h as make, openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { warn } from './warn.js';
@@ -118,7 +119,42 @@ interface UnitPattern {
   pattern: Uint16Array;
   /** See `backOf`. */
   back: Uint16Array;
+  /**
+   * By code unit: how far `unitsMatch` moves on when a cell has the unit where the query would
+   * end, and 0 for a unit of the class the query ends with (then the units before it are
+   * compared). The whole length of the query for a unit that is not in it.
+   */
+  jump: Uint16Array;
+  /** How far to move on after a comparison that failed. */
+  after: number;
+  /** By class: the low bytes of its code units (see `RowsThatCan`). */
+  lows: Uint8Array[];
   whole: boolean;
+}
+
+/** A query as classes, from the class of each unit and the units of each class. */
+function patternOf(
+  classOf: Uint16Array,
+  pattern: Uint16Array,
+  classes: number,
+  whole: boolean,
+): UnitPattern {
+  const n = pattern.length;
+  const skip = new Uint16Array(classes + 1).fill(n);
+  for (let j = 0; j < n - 1; j++) skip[pattern[j]] = n - 1 - j;
+  const tail = pattern[n - 1];
+  const jump = new Uint16Array(65536);
+  for (let code = 0; code < 65536; code++) {
+    const klass = classOf[code];
+    jump[code] = klass === tail ? 0 : skip[klass];
+  }
+  const sets: Array<Set<number>> = [];
+  for (let k = 0; k <= classes; k++) sets.push(new Set());
+  for (let code = 0; code < 65536; code++) {
+    if (classOf[code] !== 0) sets[classOf[code]].add(code & 255);
+  }
+  const lows = sets.map((set) => Uint8Array.from(set));
+  return { classOf, pattern, back: backOf(pattern), jump, after: skip[tail], lows, whole };
 }
 
 /** The different characters of a query, case ignored, that are compared as code units. */
@@ -144,8 +180,9 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
       if (classOf[code] === 0) classOf[code] = ++classes;
       pattern[j] = classOf[code];
     }
-    return { classOf, pattern, back: backOf(pattern), whole: spec.wholeCell };
+    return patternOf(classOf, pattern, classes, spec.wholeCell);
   }
+  let classes = 0;
   try {
     // The characters of the query, one of each class, with the expression for each.
     const own: RegExp[] = [];
@@ -169,6 +206,7 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
     // Each class is an expression, and each unit is asked of them: a query of a thousand
     // different characters would take 80 ms here, and is compared as text instead.
     if (own.length > MAX_UNIT_CLASSES) return null;
+    classes = own.length;
     const any = new RegExp(sources.join('|'), 'iu');
     for (let code = 0; code < 65536; code++) {
       // (Half a pair is no character of the query.)
@@ -179,45 +217,304 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
   } catch {
     return null;
   }
-  return { classOf, pattern, back: backOf(pattern), whole: spec.wholeCell };
+  return patternOf(classOf, pattern, classes, spec.wholeCell);
 }
 
 /**
- * Whether the code units of a cell can match the query: with `wide`, two bytes a unit, the low
- * one first. What the text of the cell would be told by `Matcher.test`, without the text, for a
- * cell that shows its value as it is.
+ * Whether the code units of a cell can match the query: `units` are the cell's as 16-bit units
+ * where it is stored two bytes a unit (`from` and `end` then count units), else null. What the
+ * text of the cell would be told by `Matcher.test`, without the text, for a cell that shows its
+ * value as it is.
+ *
+ * The unit of the cell where the query would end is looked at first, and says how far to move
+ * on (`jump`: the whole length of the query for a unit that is not in it), so most units of a
+ * cell are never looked at. Some queries make that compare much and move little (a character
+ * many times with another in the middle, over cells of that character); what the comparison
+ * may cost is counted, and past twice the length of the cell `unitsMatchInOnePass` takes over.
  */
 function unitsMatch(
   query: UnitPattern,
   bytes: Uint8Array,
+  units: Uint16Array | null,
   from: number,
   end: number,
-  wide: boolean,
 ): boolean {
-  const { classOf, pattern, back } = query;
+  const { classOf, pattern, jump, after } = query;
   const n = pattern.length;
-  // Each unit of the cell is looked at once: after units that matched and one that does not,
-  // the comparison goes on from the longest beginning of the query that the matched units end
-  // with (`back`), not from the next position of the cell.
-  let k = 0;
-  if (!wide) {
-    const count = end - from;
-    if (query.whole ? count !== n : count < n) return false;
-    for (let p = from; p < end; p++) {
-      const unit = classOf[bytes[p]];
-      while (k > 0 && unit !== pattern[k]) k = back[k - 1];
-      if (unit === pattern[k] && ++k === n) return true;
+  const count = end - from;
+  if (query.whole ? count !== n : count < n) return false;
+  let left = 2 * count + 8;
+  if (units === null) {
+    for (let p = from + n - 1; p < end;) {
+      const move = jump[bytes[p]];
+      if (move !== 0) {
+        p += move;
+        continue;
+      }
+      let j = 0;
+      for (let q = p - n + 1; j < n - 1 && classOf[bytes[q]] === pattern[j]; q++) j++;
+      if (j === n - 1) return true;
+      left -= j + 1;
+      if (left < 0) return unitsMatchInOnePass(query, bytes, units, from, end);
+      p += after;
     }
     return false;
   }
-  const count = (end - from) >> 1;
-  if (query.whole ? count !== n : count < n) return false;
-  for (let p = from; p < end; p += 2) {
-    const unit = classOf[bytes[p] | (bytes[p + 1] << 8)];
+  for (let p = from + n - 1; p < end;) {
+    const move = jump[units[p]];
+    if (move !== 0) {
+      p += move;
+      continue;
+    }
+    let j = 0;
+    for (let q = p - n + 1; j < n - 1 && classOf[units[q]] === pattern[j]; q++) j++;
+    if (j === n - 1) return true;
+    left -= j + 1;
+    if (left < 0) return unitsMatchInOnePass(query, bytes, units, from, end);
+    p += after;
+  }
+  return false;
+}
+
+/**
+ * `unitsMatch`, looking at each unit of the cell once whatever the query: after units that
+ * matched and one that does not, the comparison goes on from the longest beginning of the query
+ * that the matched units end with (`back`), not from the next position of the cell.
+ */
+function unitsMatchInOnePass(
+  query: UnitPattern,
+  bytes: Uint8Array,
+  units: Uint16Array | null,
+  from: number,
+  end: number,
+): boolean {
+  const { classOf, pattern, back } = query;
+  const n = pattern.length;
+  let k = 0;
+  for (let p = from; p < end; p++) {
+    const unit = classOf[units === null ? bytes[p] : units[p]];
     while (k > 0 && unit !== pattern[k]) k = back[k - 1];
     if (unit === pattern[k] && ++k === n) return true;
   }
   return false;
+}
+
+/**
+ * Some bytes as one comparison: a byte is one of them, or one that differs from them only in
+ * bits in which they differ from each other, when it is `value` with the bits of `mask` set.
+ */
+function bytesOf(lows: Uint8Array): [value: number, mask: number] {
+  if (lows.length === 0) return [0, 0];
+  let mask = 0;
+  for (let k = 1; k < lows.length; k++) mask |= lows[k] ^ lows[0];
+  return [lows[0] | mask, mask];
+}
+
+/** How many bytes of a column are looked at to see which bytes are rare in it. */
+const PROBE_SAMPLE = 16384;
+/** Of 16 rows, how many may hold the rarest byte of a query for rows to be ruled out by it. */
+const PROBE_ROWS = 12;
+/** The longest query that is ruled out by rows whatever its units, in text a byte a character. */
+const SHORT_QUERY = 3;
+/** Rows that `RowsThatCan` goes through at a time. */
+const MARK_ROWS = 256;
+
+/**
+ * The rows of a column that can match a query, a bit a row: every other row is ruled out
+ * without a look at its units.
+ *
+ * A row that matches holds, where the query has a unit of some class, a unit of that class, and
+ * so one of the low bytes of the units of the class, whether the row is stored a byte a unit or
+ * two. The class is the one whose bytes are fewest in a sample of the column (`place` is where
+ * the query has it), and its bytes are told from others by the bits they share (`mask`: the bits
+ * in which they differ count for nothing, so `x` and `X` are one comparison, and some other
+ * bytes pass as well). Rows are gone through 256 at a time, when one of them is first asked
+ * for, four bytes at a time: a word holds such a byte where `(x - 0x01010101) & ~x & 0x80808080`
+ * is not zero for the word with the bits of the mask set and the value taken out. For each such
+ * byte of a row the query is compared with the units around it, as it would lie were this byte
+ * that unit of it (`fits`); the row is marked when one fits.
+ *
+ * This is what makes find over buffers cost less than find over strings. Comparing the units of
+ * every cell here costs two to three times what the engine's own search of a string does; this
+ * looks at a cell four bytes at a time and at its units only around the rarest unit of the
+ * query, which most cells do not have.
+ *
+ * A query can make that compare much (two characters in turns, over cells of the same): what
+ * is compared for a row is counted (`left`), and past twice the length of the row the row is
+ * marked without an answer, for `unitsMatch` to give it in one pass.
+ */
+class RowsThatCan {
+  private readonly marks: Uint8Array;
+  private readonly value: number;
+  private readonly mask: number;
+  private readonly place: number;
+  /** The rows gone through last. */
+  private from = 0;
+  private until = 0;
+  /** By stretch: its bytes as words, and which of its rows were gone through (a bit for 256). */
+  private readonly known = new Map<Stretch, { words: Uint32Array; done: Uint8Array }>();
+  private left = 0;
+
+  constructor(
+    private readonly query: UnitPattern,
+    private readonly text: PackedText,
+  ) {
+    this.marks = new Uint8Array((text.rowCount + 7) >> 3);
+    const first = text.stretches[0];
+    const sample = first ? first.bytes.subarray(0, PROBE_SAMPLE) : new Uint8Array(0);
+    const counts = new Uint32Array(256);
+    for (let p = 0; p < sample.length; p++) counts[sample[p]]++;
+    let fewest = Infinity;
+    let value = 0;
+    let mask = 0;
+    let place = 0;
+    for (let j = 0; j < query.pattern.length; j++) {
+      const [same, differ] = bytesOf(query.lows[query.pattern[j]]);
+      let sum = 0;
+      for (let b = 0; b < 256; b++) if ((b | differ) === same) sum += counts[b];
+      if (sum < fewest) {
+        fewest = sum;
+        value = same;
+        mask = differ;
+        place = j;
+      }
+    }
+    this.value = value;
+    this.mask = mask;
+    this.place = place;
+    // How many of the sample's rows have such a byte, were its bytes spread evenly.
+    const rows = first ? first.ends.length * (sample.length / Math.max(1, first.bytes.length)) : 0;
+    this.few = fewest * 16 <= Math.max(1, rows) * PROBE_ROWS;
+  }
+
+  /** Whether the rarest unit of the query is rare enough in the column to rule rows out by. */
+  private readonly few: boolean;
+
+  /**
+   * The rows of a column that can match, or null where `unitsMatch` for each cell costs less:
+   * the rarest unit of the query is in most rows. Measured over cells of 70 characters with a
+   * query of characters that all cells have (and plain strings at 1): a query of 18 characters
+   * 0.65 by `unitsMatch` and 1.0 this way, because a long query moves far in a cell; one of 3
+   * characters 1.35 and 1.05 over text a byte a character, 0.9 and 1.15 over text of two.
+   */
+  static of(query: UnitPattern, text: PackedText): RowsThatCan | null {
+    const rows = new RowsThatCan(query, text);
+    if (rows.few) return rows;
+    const first = text.stretches[0];
+    const narrow = first !== undefined && first.ends.length > 0 && first.ends[0] < WIDE;
+    return query.pattern.length <= SHORT_QUERY && narrow ? rows : null;
+  }
+
+  /** False for a row that cannot match. True as well for a row the column does not have. */
+  has(index: number): boolean {
+    if (index < this.from || index >= this.until) {
+      const stretch = this.text.stretchAt(index);
+      if (!stretch) return true;
+      let known = this.known.get(stretch);
+      if (!known) {
+        const { ends, bytes } = stretch;
+        const rows = ends.length;
+        const used = rows === 0 ? 0 : ends[rows - 1] & END;
+        known = {
+          // As far as the bytes fill words (and none, were the bytes not aligned, or the
+          // first byte of a word not its lowest bits, which `mark` counts on).
+          words:
+            LOW_FIRST && (bytes.byteOffset & 3) === 0
+              ? new Uint32Array(bytes.buffer, bytes.byteOffset, used >> 2)
+              : new Uint32Array(0),
+          done: new Uint8Array((Math.ceil(rows / MARK_ROWS) + 7) >> 3),
+        };
+        this.known.set(stretch, known);
+      }
+      const piece = Math.floor((index - stretch.from) / MARK_ROWS);
+      const first = piece * MARK_ROWS;
+      const last = Math.min(stretch.ends.length, first + MARK_ROWS);
+      if ((known.done[piece >> 3] & (1 << (piece & 7))) === 0) {
+        known.done[piece >> 3] |= 1 << (piece & 7);
+        this.mark(stretch, known.words, first, last);
+      }
+      this.from = stretch.from + first;
+      this.until = stretch.from + last;
+    }
+    return (this.marks[index >> 3] & (1 << (index & 7))) !== 0;
+  }
+
+  private mark(stretch: Stretch, words: Uint32Array, first: number, last: number): void {
+    const { ends, bytes } = stretch;
+    const { marks, mask, value } = this;
+    const base = stretch.from;
+    const count = words.length;
+    const masks = (mask * 0x01010101) | 0;
+    const values = (value * 0x01010101) | 0;
+    const { classOf, pattern } = this.query;
+    // The unit of the query beside the one at `place`: the next, or for the last the one before.
+    const near = this.place + 1 < pattern.length ? 1 : pattern.length > 1 ? -1 : 0;
+    const beside = near === 0 ? 0 : pattern[this.place + near];
+    let from = first === 0 ? 0 : ends[first - 1] & END;
+    for (let row = first; row < last; row++) {
+      const end = ends[row] & END;
+      if (ends[row] >= WIDE) from += from & 1;
+      // The words the row has bytes in (the first and the last may hold bytes of its
+      // neighbours too), then the bytes behind the last whole word.
+      const wide = ends[row] >= WIDE;
+      const stop = Math.min(count, (end + 3) >> 2);
+      this.left = 2 * (end - from) + 8;
+      let can = false;
+      for (let w = from >> 2; w < stop; w++) {
+        const x = (words[w] | masks) ^ values;
+        if (((x - 0x01010101) & ~x & 0x80808080) === 0) continue;
+        // Such a byte is in the word: here the units of the row are looked at.
+        for (let p = Math.max(from, w << 2), to = Math.min(end, (w << 2) + 4); p < to; p++) {
+          if ((bytes[p] | mask) !== value) continue;
+          // The unit beside it first, here: most such bytes are no part of the query, and a
+          // call for each would cost more than the rest of the row.
+          if (near !== 0) {
+            const q = wide ? p + 2 * near : p + near;
+            if (q < from || q >= end - (wide ? 1 : 0)) continue;
+            if (classOf[wide ? bytes[q] | (bytes[q + 1] << 8) : bytes[q]] !== beside) continue;
+          }
+          if (this.left < 0 || this.fits(bytes, from, end, wide, p)) {
+            can = true;
+            break;
+          }
+        }
+        if (can) break;
+      }
+      for (let p = Math.max(from, count << 2); p < end && !can; p++) {
+        if ((bytes[p] | mask) !== value) continue;
+        can = this.left < 0 || this.fits(bytes, from, end, wide, p);
+      }
+      if (can) {
+        const index = base + row;
+        marks[index >> 3] |= 1 << (index & 7);
+      }
+      from = end;
+    }
+  }
+
+  /** Whether the query lies in the row with the unit at `place` on the byte at `at`. */
+  private fits(bytes: Uint8Array, from: number, end: number, wide: boolean, at: number): boolean {
+    const { classOf, pattern, whole } = this.query;
+    const n = pattern.length;
+    let k = 0;
+    if (!wide) {
+      const start = at - this.place;
+      if (start < from || start + n > end) return false;
+      if (whole && (start !== from || start + n !== end)) return false;
+      while (k < n && classOf[bytes[start + k]] === pattern[k]) k++;
+    } else {
+      // (The high byte of a unit is no unit.)
+      if (((at - from) & 1) !== 0) return false;
+      const start = at - 2 * this.place;
+      if (start < from || start + 2 * n > end) return false;
+      if (whole && (start !== from || start + 2 * n !== end)) return false;
+      for (let p = start; k < n; k++, p += 2) {
+        if (classOf[bytes[p] | (bytes[p + 1] << 8)] !== pattern[k]) break;
+      }
+    }
+    this.left -= k + 1;
+    return k === n;
+  }
 }
 
 /**
@@ -789,23 +1086,40 @@ function cellTests(
       let version = -1;
       let packed: PackedColumn | undefined;
       let query: UnitPattern | null | undefined;
+      // The rows that can match; they are the buffers', and go with them.
+      let of: PackedText | null = null;
+      let rows: RowsThatCan | null = null;
       return (source) => {
         if (!packed || packed.data.retired || version !== h.contentVersion) {
           version = h.contentVersion;
           packed = h.shownSource.packed?.(col);
           if (!packed) return general(source);
+          if (query === undefined) query = units();
+          if (packed.data !== of) {
+            of = packed.data;
+            rows = query ? RowsThatCan.of(query, of) : null;
+          }
         }
+        if (!query) return general(source);
         const codes = packed.codes;
         if (codes !== null && codes[source] !== 0) return general(source);
         const data = packed.data;
+        const written = data.written;
+        if (written !== null && written.has(source)) return general(source);
+        if (rows !== null && !rows.has(source)) return false;
         const kind = data.raw(source);
         // (A blank cell shows nothing.)
         if (kind === RAW_BLANK) return false;
         if (kind !== RAW_UNITS) return general(source);
-        if (query === undefined) query = units();
-        if (query === null) return general(source);
+        if (!data.rawWide) {
+          return (
+            unitsMatch(query, data.rawBytes, null, data.rawFrom, data.rawEnd) && general(source)
+          );
+        }
+        const wide = data.rawUnits();
+        if (wide === null) return general(source);
         return (
-          unitsMatch(query, data.rawBytes, data.rawFrom, data.rawEnd, data.rawWide) &&
+          unitsMatch(query, data.rawBytes, wide, data.rawFrom >> 1, data.rawEnd >> 1) &&
           general(source)
         );
       };

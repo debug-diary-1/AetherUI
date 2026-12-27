@@ -12,13 +12,15 @@
  */
 import type { CorePackedText } from './pipeline-core.js';
 
-const WIDE = 0x80000000;
+export const WIDE = 0x80000000;
 const EMPTY = new Uint8Array(0);
-const END = 0x7fffffff;
+const NO_UNITS = new Uint16Array(0);
+export const LOW_FIRST = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+export const END = 0x7fffffff;
 /** Code units turned into text at a time (arguments of one call). */
 const BLOCK = 8192;
 
-interface Stretch extends CorePackedText {
+export interface Stretch extends CorePackedText {
   /** The row of its first cell. */
   from: number;
 }
@@ -176,6 +178,11 @@ export class PackedText {
     this.stretches.push({ from, ends: packed.ends, bytes: packed.bytes });
   }
 
+  /** The stretch a row is in, or null for a row the column does not have. */
+  stretchAt(index: number): Stretch | null {
+    return this.stretchOf(index);
+  }
+
   private stretchOf(index: number): Stretch | null {
     const last = this.last;
     if (last && index >= last.from && index < last.from + last.ends.length) return last;
@@ -274,6 +281,7 @@ export class PackedText {
     const wide = stretch.ends[row] >= WIDE;
     if (wide) from += from & 1;
     this.rawBytes = stretch.bytes;
+    this.rawOf = stretch;
     this.rawFrom = from;
     this.rawEnd = end;
     this.rawWide = wide;
@@ -281,6 +289,25 @@ export class PackedText {
   }
 
   rawBytes: Uint8Array = EMPTY;
+  private rawOf: Stretch | null = null;
+  private unitsOf: Stretch | null = null;
+  private units: Uint16Array = NO_UNITS;
+
+  /**
+   * After `raw` answered for a row stored two bytes a unit: the bytes of its stretch as units,
+   * in which the row is `rawFrom / 2` to `rawEnd / 2` (such a row starts on an even byte). Null
+   * where the low byte of a unit is not the first, and the bytes have to be put together.
+   */
+  rawUnits(): Uint16Array | null {
+    if (!LOW_FIRST) return null;
+    const stretch = this.rawOf as Stretch;
+    if (stretch !== this.unitsOf) {
+      const { bytes } = stretch;
+      this.unitsOf = stretch;
+      this.units = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length >> 1);
+    }
+    return this.units;
+  }
   rawFrom = 0;
   rawEnd = 0;
   rawWide = false;
