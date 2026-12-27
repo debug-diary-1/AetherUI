@@ -118,9 +118,8 @@ function textOf(units: Uint8Array | Uint16Array): string {
 
 /** A text column in stretches of rows, filled front to back, with the cells written since. */
 /** Arrays to make the text of a short row from, by its length: no array is made for a row. */
-const SHORT = 48;
+const SHORT = 256;
 const shorts: number[][] = [];
-for (let n = 0; n <= SHORT; n++) shorts.push(Array.from({ length: n }, () => 0));
 const one: Array<string | null> = [];
 
 /** The text of one row: what a reader in no order (a paint, a sorted view) asks for. */
@@ -137,7 +136,7 @@ function single(stretch: Stretch, row: number): string | null {
     unpackRows(stretch, row, row, one);
     return one[0];
   }
-  const units = shorts[count];
+  const units = (shorts[count] ??= Array.from({ length: count }, () => 0));
   if (wide) for (let k = 0; k < count; k++, at += 2) units[k] = bytes[at] | (bytes[at + 1] << 8);
   else for (let k = 0; k < count; k++) units[k] = bytes[at + k];
   return String.fromCharCode.apply(null, units);
@@ -296,11 +295,12 @@ export class PackedText {
   /**
    * After `raw` answered for a row stored two bytes a unit: the bytes of its stretch as units,
    * in which the row is `rawFrom / 2` to `rawEnd / 2` (such a row starts on an even byte). Null
-   * where the low byte of a unit is not the first, and the bytes have to be put together.
+   * where the low byte of a unit is not the first or the bytes do not start on an even one,
+   * and the bytes have to be put together.
    */
   rawUnits(): Uint16Array | null {
-    if (!LOW_FIRST) return null;
     const stretch = this.rawOf as Stretch;
+    if (!LOW_FIRST || (stretch.bytes.byteOffset & 1) !== 0) return null;
     if (stretch !== this.unitsOf) {
       const { bytes } = stretch;
       this.unitsOf = stretch;

@@ -135,6 +135,7 @@ interface UnitPattern {
 /** A query as classes, from the class of each unit and the units of each class. */
 function patternOf(
   classOf: Uint16Array,
+  inQuery: number[],
   pattern: Uint16Array,
   classes: number,
   whole: boolean,
@@ -143,18 +144,33 @@ function patternOf(
   const skip = new Uint16Array(classes + 1).fill(n);
   for (let j = 0; j < n - 1; j++) skip[pattern[j]] = n - 1 - j;
   const tail = pattern[n - 1];
-  const jump = new Uint16Array(65536);
-  for (let code = 0; code < 65536; code++) {
-    const klass = classOf[code];
-    jump[code] = klass === tail ? 0 : skip[klass];
-  }
+  const jump = new Uint16Array(65536).fill(n);
   const sets: Array<Set<number>> = [];
   for (let k = 0; k <= classes; k++) sets.push(new Set());
-  for (let code = 0; code < 65536; code++) {
-    if (classOf[code] !== 0) sets[classOf[code]].add(code & 255);
+  for (const code of inQuery) {
+    const klass = classOf[code];
+    jump[code] = klass === tail ? 0 : skip[klass];
+    sets[klass].add(code & 255);
   }
   const lows = sets.map((set) => Uint8Array.from(set));
   return { classOf, pattern, back: backOf(pattern), jump, after: skip[tail], lows, whole };
+}
+
+let units = '';
+
+/** A text of every code unit but the halves of pairs, each once. */
+function everyUnit(): string {
+  if (units === '') {
+    const parts: string[] = [];
+    for (let code = 0; code < 65536; code += 256) {
+      if (code >= 0xd800 && code < 0xe000) continue;
+      let part = '';
+      for (let k = 0; k < 256; k++) part += String.fromCharCode(code + k);
+      parts.push(part);
+    }
+    units = parts.join('');
+  }
+  return units;
 }
 
 /** The different characters of a query, case ignored, that are compared as code units. */
@@ -172,15 +188,20 @@ const ESCAPE = /[.*+?^${}()|[\]\\/]/g;
 function unitPattern(query: string, spec: Spec): UnitPattern | null {
   if (/[\ud800-\udfff\u2026]/.test(query)) return null;
   const classOf = new Uint16Array(65536);
+  /** The code units that have a class. */
+  const inQuery: number[] = [];
   const pattern = new Uint16Array(query.length);
   if (spec.matchCase) {
     let classes = 0;
     for (let j = 0; j < query.length; j++) {
       const code = query.charCodeAt(j);
-      if (classOf[code] === 0) classOf[code] = ++classes;
+      if (classOf[code] === 0) {
+        classOf[code] = ++classes;
+        inQuery.push(code);
+      }
       pattern[j] = classOf[code];
     }
-    return patternOf(classOf, pattern, classes, spec.wholeCell);
+    return patternOf(classOf, inQuery, pattern, classes, spec.wholeCell);
   }
   let classes = 0;
   try {
@@ -207,17 +228,20 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
     // different characters would take 80 ms here, and is compared as text instead.
     if (own.length > MAX_UNIT_CLASSES) return null;
     classes = own.length;
-    const any = new RegExp(sources.join('|'), 'iu');
-    for (let code = 0; code < 65536; code++) {
-      // (Half a pair is no character of the query.)
-      if (code === 0xd800) code = 0xe000;
-      const char = String.fromCharCode(code);
-      if (any.test(char)) classOf[code] = own.findIndex((one) => one.test(char)) + 1;
+    // Every code unit is asked, as one search of a text that has each of them once (half a
+    // pair is no character of the query): asking them one by one took 3 to 6 ms a query.
+    const any = new RegExp(sources.join('|'), 'giu');
+    for (const match of everyUnit().matchAll(any)) {
+      const char = match[0];
+      if (char.length === 1) {
+        classOf[char.charCodeAt(0)] = own.findIndex((one) => one.test(char)) + 1;
+        inQuery.push(char.charCodeAt(0));
+      }
     }
   } catch {
     return null;
   }
-  return patternOf(classOf, pattern, classes, spec.wholeCell);
+  return patternOf(classOf, inQuery, pattern, classes, spec.wholeCell);
 }
 
 /**
@@ -312,10 +336,6 @@ function bytesOf(lows: Uint8Array): [value: number, mask: number] {
 
 /** How many bytes of a column are looked at to see which bytes are rare in it. */
 const PROBE_SAMPLE = 16384;
-/** Of 16 rows, how many may hold the rarest byte of a query for rows to be ruled out by it. */
-const PROBE_ROWS = 12;
-/** The longest query that is ruled out by rows whatever its units, in text a byte a character. */
-const SHORT_QUERY = 3;
 /** Rows that `RowsThatCan` goes through at a time. */
 const MARK_ROWS = 256;
 
@@ -382,27 +402,31 @@ class RowsThatCan {
     this.value = value;
     this.mask = mask;
     this.place = place;
-    // How many of the sample's rows have such a byte, were its bytes spread evenly.
+    // What a row costs each way, in nanoseconds, from what was measured (INTERNALS, "Text
+    // results stay in buffers"): going through its bytes as words, and, where it has such a
+    // byte, looking at bytes and at the query around each; against moving through its units
+    // by the length of the query, less for what a comparison holds up, and reading the row.
     const rows = first ? first.ends.length * (sample.length / Math.max(1, first.bytes.length)) : 0;
-    this.few = fewest * 16 <= Math.max(1, rows) * PROBE_ROWS;
+    if (rows < 1) {
+      this.cheaper = true;
+      return;
+    }
+    const bytes = sample.length / rows;
+    const wide = (first as Stretch).ends[0] >= WIDE;
+    const such = fewest / rows;
+    const n = query.pattern.length;
+    const byRows = 0.57 * bytes + Math.min(1, such) * 35 + 7 * such;
+    const byCells = (wide ? bytes / 2 : bytes) * (4.3 / n + 0.2) + 14;
+    this.cheaper = byRows <= byCells;
   }
 
-  /** Whether the rarest unit of the query is rare enough in the column to rule rows out by. */
-  private readonly few: boolean;
+  /** Whether ruling rows out costs less than comparing each cell with `unitsMatch`. */
+  private readonly cheaper: boolean;
 
-  /**
-   * The rows of a column that can match, or null where `unitsMatch` for each cell costs less:
-   * the rarest unit of the query is in most rows. Measured over cells of 70 characters with a
-   * query of characters that all cells have (and plain strings at 1): a query of 18 characters
-   * 0.65 by `unitsMatch` and 1.0 this way, because a long query moves far in a cell; one of 3
-   * characters 1.35 and 1.05 over text a byte a character, 0.9 and 1.15 over text of two.
-   */
+  /** The rows of a column that can match, or null where `unitsMatch` for each cell costs less. */
   static of(query: UnitPattern, text: PackedText): RowsThatCan | null {
     const rows = new RowsThatCan(query, text);
-    if (rows.few) return rows;
-    const first = text.stretches[0];
-    const narrow = first !== undefined && first.ends.length > 0 && first.ends[0] < WIDE;
-    return query.pattern.length <= SHORT_QUERY && narrow ? rows : null;
+    return rows.cheaper ? rows : null;
   }
 
   /** False for a row that cannot match. True as well for a row the column does not have. */
