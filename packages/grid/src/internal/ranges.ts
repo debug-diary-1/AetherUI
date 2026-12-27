@@ -51,7 +51,7 @@ import type {
   RowView,
   UserEdit,
 } from './contracts.js';
-import { MAX_CLEAR_CELLS } from './contracts.js';
+import { MAX_CLEAR_CELLS, ROW_GROUP, ROW_TOTAL } from './contracts.js';
 import { indicesOfIds } from './row-source.js';
 import { CsvWriter } from './export-csv.js';
 import { withNotesColumn } from './export-extras.js';
@@ -1653,7 +1653,8 @@ export function rangesLayer(): GridLayer & RangesApi {
     /**
      * Rows the walk will write: `rows` less the rows of the view that have no cells for this
      * export (group rows and the total row without `groupRows`, rows that are not loaded).
-     * `null` when that was not counted: more than `MAX_COUNTED_ROWS` rows of such a view.
+     * `null` when that was not counted: more than `MAX_COUNTED_ROWS` rows of such a view, or
+     * a format that does not use the count (only the page count of a PDF does).
      */
     written: number | null;
     /** Deepest outline level of the rows when group rows are written; 0 otherwise. */
@@ -1675,14 +1676,22 @@ export function rangesLayer(): GridLayer & RangesApi {
   }
 
   /**
-   * How many rows of a snapshot the walkers write, by the test they make themselves. A view of
-   * data rows only (the current view without group rows, all of it loaded) needs no count;
-   * any other is counted row by row up to `MAX_COUNTED_ROWS`, and not at all beyond.
+   * How many rows of a snapshot the walkers write. A view of data rows only (the current view
+   * without group rows, all of it loaded) needs no count; any other is counted row by row up
+   * to `MAX_COUNTED_ROWS`, and not at all beyond.
+   *
+   * This runs before `ae-grid-export-start`, so it decides from what the view knows of a row
+   * and reads nothing of it: a data row is written, a group row and the total row are written
+   * when the snapshot describes such rows (`summary`, which accepts exactly these two kinds),
+   * a row that is not loaded is not. `summary()` itself is not asked: it reads the row (the
+   * group's key and text, its aggregates), and a listener that refuses the export must be
+   * able to prevent every read.
    */
   function writtenRows(shot: CellSnapshot, total: number, dataOnly: boolean): number | null {
     const view = shot.view;
     if (dataOnly && !view.loadedSpans) return total;
     if (total > MAX_COUNTED_ROWS) return null;
+    const summaries = !!shot.summary;
     let rows = 0;
     for (const block of shot.blocks) {
       const spans = view.loadedSpans
@@ -1690,7 +1699,11 @@ export function rangesLayer(): GridLayer & RangesApi {
         : [[block.top, block.bottom]];
       for (const [top, bottom] of spans) {
         for (let v = top; v <= bottom; v++) {
-          if (view.sourceAt(v) >= 0 || (!!shot.summary && shot.summary(v, block))) rows++;
+          if (view.sourceAt(v) >= 0) rows++;
+          else if (summaries) {
+            const kind = view.kindAt(v);
+            if (kind === ROW_GROUP || kind === ROW_TOTAL) rows++;
+          }
         }
       }
     }
@@ -1802,7 +1815,9 @@ export function rangesLayer(): GridLayer & RangesApi {
       downloadFileName: name,
       columns: widest(blocks),
       rows,
-      written: writtenRows(shot, rows, view === h.dataView && scope === 'view'),
+      // Only the page count of a PDF needs it.
+      written:
+        format === 'pdf' ? writtenRows(shot, rows, view === h.dataView && scope === 'view') : null,
       options: raw,
     };
   }
