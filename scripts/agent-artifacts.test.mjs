@@ -2210,7 +2210,7 @@ test('the grid README and the catalog name the same events', async () => {
   assert.equal(new Set(documented).size, documented.length, 'an event is in the table once');
 
   // Events the grid fires that the catalog leaves out on purpose. There are none: an event a
-  // document cannot use is listed with `action: false` instead, so a model can read about it.
+  // document cannot use is listed with `action: false` instead, so the catalog still describes it.
   const notListed = [];
   assert.deepEqual(
     documented.filter((name) => !notListed.includes(name)).sort(),

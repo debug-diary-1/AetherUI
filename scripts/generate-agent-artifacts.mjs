@@ -635,7 +635,7 @@ const packageRules = components
     return `- \`<${component.tagName}>\` comes from ${component.package}${register ? `; register it with \`${register}\`` : ''}.${inline}`;
   });
 
-/** The ranges a model meets most often, read from the catalog so that the text follows the contract. */
+/** The ranges met most often, read from the catalog so that the text follows the contract. */
 const rangeOf = (tagName, name) =>
   components
     .find((component) => component.tagName === tagName)

@@ -207,6 +207,37 @@ describe('@aetherui-kit/agent with <ae-grid>: withheld keys inside a property', 
       'code in the page registered',
     ],
   ];
+  // One of several objects is chosen without a key that names it: the reason is still given.
+  placements.push(
+    [
+      'a condition of the advanced filter',
+      {
+        advancedFilter: {
+          op: 'and',
+          conditions: [{ column: 'amount', kind: 'number', op: 'gt', value: 5, maxPages: 3 }],
+        },
+      },
+      'advancedFilter.conditions[0].maxPages',
+      'exportPdf',
+    ],
+    [
+      'the condition of a conditional format',
+      {
+        columns: [
+          { id: 'id' },
+          {
+            id: 'amount',
+            type: 'number',
+            conditional: [
+              { when: { op: 'gt', value: 5, font: 'AAEAAAALAIAAAwAw' }, tone: 'positive' },
+            ],
+          },
+        ],
+      },
+      'columns[1].conditional[0].when.font',
+      'exportPdf',
+    ],
+  );
   placements.push(
     [
       'a chart',
