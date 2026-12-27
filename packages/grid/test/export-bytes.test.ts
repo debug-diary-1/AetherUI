@@ -162,6 +162,60 @@ describe('<ae-grid> export: the bytes of a file', function () {
     );
   });
 
+  it('numbers at the edges of what a number can be, and records longer than any buffer', async () => {
+    const edges = [
+      0,
+      -0,
+      1,
+      -1,
+      0.1 + 0.2,
+      1e21,
+      1e-7,
+      -1.5e300,
+      5e-324,
+      2 ** 31,
+      2 ** 31 - 1,
+      -(2 ** 31),
+      2 ** 53,
+      123456789012345680000,
+      1 / 3,
+      NaN,
+      Infinity,
+      -Infinity,
+      4294967296.5,
+    ];
+    // Two cells of the longest text a sheet takes in a row, and one row of some megabytes.
+    const long = 'long ć text '.repeat(3000);
+    const huge = 'x\ud83d\ude00"'.repeat(600_000);
+    const odd = await mount({
+      columns: [{ id: 'n', type: 'number' as const }, { id: 'a' }, { id: 'b' }],
+      data: [
+        ...edges.map((n, i) => ({ n, a: i % 2 ? long : '', b: i % 3 ? long : 'short' })),
+        { n: 7, a: huge, b: 'after the long one' },
+        { n: 8, a: 'last', b: '' },
+      ],
+      locale: 'en-US',
+    });
+    expect(await digest(await odd.exportCsv({ bom: true }))).to.equal(
+      '5019343 text/csv;charset=utf-8 2c6940fa43dc928ed75a2a5d',
+    );
+    expect(await digest(await atOneMoment(() => odd.exportXlsx({ compress: false })))).to.equal(
+      '801244 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet f99d47143713d2858b1f6ccc',
+    );
+    expect(await digest(await atOneMoment(() => odd.exportXlsx()))).to.equal(
+      '6863 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 430884dc5a5592c7919c25e9',
+    );
+    // No row and no header: the byte order mark alone, or nothing.
+    odd.data = [];
+    await odd.whenIdle();
+    expect(await digest(await odd.exportCsv({ bom: true, headers: false }))).to.equal(
+      '3 text/csv;charset=utf-8 f1945cd6c19e56b3c1c78943',
+    );
+    expect(await digest(await odd.exportCsv({ headers: false }))).to.equal(
+      '0 text/csv;charset=utf-8 e3b0c44298fc1c149afbf4c8',
+    );
+  });
+
   it('files of several megabytes, which are handed over in more than one part', async () => {
     const large = await mount({ columns, data: records(70_000), rowId: 'id', locale: 'en-US' });
     expect(await digest(await large.exportCsv())).to.equal(
