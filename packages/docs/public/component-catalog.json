@@ -3800,9 +3800,6 @@
                 "id"
               ],
               "x-refusedKeys": {
-                "xKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`), not of the column. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
-                "yKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`), not of the column. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
-                "xAxis": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`), not of the column. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
                 "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
                 "filterPanel": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
               },
@@ -12206,7 +12203,14 @@
           "font": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
           "boldFont": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
           "maxPages": "An option of `exportPdf()`, the most pages a PDF may have (2,000 unless the page says otherwise); only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
-          "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults."
+          "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
+          "headerCell": "A key of a column and of a column group. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+          "filterPanel": "A key of a column. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+          "asyncOptions": "A key of the editor of a column. The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.",
+          "remoteCache": "A key of `detail`, for details loaded by the page. The content of the detail is then asked of the page (`ae-grid-rows-request`), and only code in the page can answer; a document shows fields of the row itself.",
+          "xKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+          "yKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+          "xAxis": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
         },
         "assignLast": [
           "view",

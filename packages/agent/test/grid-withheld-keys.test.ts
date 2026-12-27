@@ -67,6 +67,13 @@ describe('@aetherui-kit/agent with <ae-grid>: withheld keys inside a property', 
       'registerCellRenderer',
       'remote',
       'messages',
+      'headerCell',
+      'filterPanel',
+      'asyncOptions',
+      'remoteCache',
+      'xKey',
+      'yKey',
+      'xAxis',
     ]);
   });
 
@@ -200,6 +207,35 @@ describe('@aetherui-kit/agent with <ae-grid>: withheld keys inside a property', 
       'code in the page registered',
     ],
   ];
+  placements.push(
+    [
+      'a chart',
+      { charts: [{ id: 'c', series: ['amount'], xKey: 'region' }] },
+      'charts[0].xKey',
+      'A key of a sparkline cell',
+    ],
+    [
+      'a column',
+      { columns: [{ id: 'region', asyncOptions: true }] },
+      'columns[0].asyncOptions',
+      'A key of the editor of a column',
+    ],
+    [
+      'an editor',
+      {
+        columns: [{ id: 'region', editable: true, editor: { kind: 'text', filterPanel: 'mine' } }],
+      },
+      'columns[0].editor.filterPanel',
+      'A key of a column.',
+    ],
+    ['the view', { view: { remoteCache: 20 } }, 'view.remoteCache', 'A key of `detail`'],
+    [
+      'a filter',
+      { filters: { region: { kind: 'text', op: 'contains', value: 'N', headerCell: 'mine' } } },
+      'filters.region.headerCell',
+      'A key of a column and of a column group',
+    ],
+  );
   for (const [what, props, path, words] of placements) {
     it(`gives the reason for ${path.split('.').at(-1)} in ${what}`, () => {
       const issue = issuesOf(props).find((entry) => entry.path === `$.root.props.${path}`);
@@ -208,6 +244,23 @@ describe('@aetherui-kit/agent with <ae-grid>: withheld keys inside a property', 
       expect(issue?.message).to.contain(words);
     });
   }
+
+  it('gives the same reasons for the names written as properties of the grid', () => {
+    for (const name of [
+      'headerCell',
+      'filterPanel',
+      'asyncOptions',
+      'remoteCache',
+      'xKey',
+      'yKey',
+      'xAxis',
+    ]) {
+      const [issue] = issuesOf({ [name]: 'mine' });
+      expect(issue.code, name).to.equal('unknown-property');
+      expect(issue.path, name).to.equal(`$.root.props.${name}`);
+      expect(issue.message, name).to.contain(grid.notProperties?.[name]);
+    }
+  });
 
   it('keeps a key an object has, and a plain unknown key without a reason', () => {
     expect(issuesOf({ pagination: { page: 2, pageSize: 25 } })).to.deep.equal([]);

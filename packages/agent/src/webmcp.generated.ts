@@ -4329,9 +4329,6 @@ export const agentUiSchema = {
               "id"
             ],
             "x-refusedKeys": {
-              "xKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`), not of the column. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
-              "yKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`), not of the column. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
-              "xAxis": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`), not of the column. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
               "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
               "filterPanel": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
             },

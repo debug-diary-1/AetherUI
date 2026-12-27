@@ -215,11 +215,14 @@ const sparklineX =
 const sparklineXKeys = Object.fromEntries(
   ['xKey', 'yKey', 'xAxis', 'timeZone'].map((key) => [key, sparklineX]),
 );
-/** The same on the column, where a time zone is no sparkline key: it belongs to `format`. */
-const sparklineXOnColumn = Object.fromEntries(
+/**
+ * The same anywhere else in a grid (the column, a chart, the grid itself), where the three
+ * names are keys of nothing. A time zone is left out: it is a key of `format`.
+ */
+const sparklineXElsewhere = Object.fromEntries(
   ['xKey', 'yKey', 'xAxis'].map((key) => [
     key,
-    `A key of a sparkline cell (\`cell: { kind: "sparkline" }\`), not of the column. ${sparklineX}`,
+    `A key of a sparkline cell (\`cell: { kind: "sparkline" }\`) and of nothing else in a grid. ${sparklineX}`,
   ]),
 );
 const exportOption = (what) =>
@@ -755,7 +758,7 @@ const column = {
   type: 'object',
   additionalProperties: false,
   required: ['id'],
-  'x-refusedKeys': { ...sparklineXOnColumn, ...notExposed.AeGridColumn },
+  'x-refusedKeys': notExposed.AeGridColumn,
   // The grid lets `colSpan` win and says so on the console, where no document reads it.
   'x-notTogether': [
     {
@@ -1916,6 +1919,13 @@ export default {
     boldFont: exportOption('the bytes of a font file, which are not data a document can carry'),
     maxPages: exportOption('the most pages a PDF may have (2,000 unless the page says otherwise)'),
     tagged: exportOption('whether the PDF is tagged for assistive technology'),
+    // Keys of one object of a grid that are keys of nothing else in it. The object itself
+    // gives the reason (`x-refusedKeys`); these say it where a document wrote the key instead.
+    headerCell: `A key of a column and of a column group. ${notExposed.AeGridColumn.headerCell}`,
+    filterPanel: `A key of a column. ${notExposed.AeGridColumn.filterPanel}`,
+    asyncOptions: `A key of the editor of a column. ${notExposed.AeGridEditor.asyncOptions}`,
+    remoteCache: `A key of \`detail\`, for details loaded by the page. ${notExposed.AeGridDetail.remote}`,
+    ...sparklineXElsewhere,
   },
 
   /**
