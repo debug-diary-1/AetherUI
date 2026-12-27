@@ -89,7 +89,7 @@ defineAeProgress();
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `value` | `number` | `0` | Progress value (0-100) |
-| `max` | `number` | `100` | Maximum value |
+| `max` | `number` | `100` | Maximum value, greater than 0; the bar is empty while `value / max` is not a number |
 | `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Size variant |
 | `show-label` | `boolean` | `false` | Show percentage label |
 | `indeterminate` | `boolean` | `false` | Indeterminate mode |

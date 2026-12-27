@@ -17,6 +17,7 @@ type Input =
   | { type: 'drag'; x: number; y: number; toX: number; toY: number; steps?: number }
   | { type: 'key'; key: string }
   | { type: 'heap' }
+  | { type: 'viewport'; width?: number; height?: number }
   | {
       type: 'media';
       forcedColors?: 'active' | 'none';
@@ -101,6 +102,10 @@ export async function touchDrag(
     await pause(16);
   }
 }
+
+/** Resize the window; call without a size to go back to the size a test page starts with. */
+export const viewport = (width?: number, height?: number) =>
+  send({ type: 'viewport', width, height });
 
 /** Emulate media features; call with `{}` to reset. */
 export const media = (features: Omit<Extract<Input, { type: 'media' }>, 'type'>) =>

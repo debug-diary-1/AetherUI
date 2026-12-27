@@ -1304,7 +1304,12 @@ export interface AeGridPdfExportOptions extends AeGridExportOptions {
     | { width: number; height: number };
   /** Default `"portrait"`. `"landscape"` turns the paper (a custom size is used as given). */
   orientation?: 'portrait' | 'landscape';
-  /** Space around the table on every side. Default 36 (half an inch); at most a quarter of the shorter side. */
+  /**
+   * Space around the table on every side. Default 36 (half an inch); from 0 to a quarter of the
+   * shorter side. Like every number option here, a value outside its range becomes the nearer
+   * end of the range (not a number: the default), with one console warning that names the
+   * value used.
+   */
   margin?: number;
   /** Size of the text. Default 9; between 4 and 24. */
   fontSize?: number;
@@ -1327,14 +1332,17 @@ export interface AeGridPdfExportOptions extends AeGridExportOptions {
    */
   fit?: 'width' | 'split';
   /**
-   * Pages the file holds at most. Default 2,000; a whole number from 1 to 50,000. Rows that
+   * Pages the file holds at most. Default 2,000; a whole number from 1 to 50,000 (0 is taken
+   * as 1, a larger number as 50,000, 2.7 as 2; each with a console warning). Rows that
    * would need more pages are left out: `truncated` is `true` in `ae-grid-export`, and it is
-   * announced. `ae-grid-export-start` says beforehand how many pages the rows take.
+   * announced. The console is told as well when this option is absent; a number here, the
+   * default included, says that the caller knows the limit and reads `truncated`.
+   * `ae-grid-export-start` says beforehand how many pages the rows take.
    */
   maxPages?: number;
   /** Break long text into lines instead of cutting it with an ellipsis. Default `false`. */
   wrap?: boolean;
-  /** With `wrap`: lines a cell has at most. Default 4; between 1 and 20. */
+  /** With `wrap`: lines a cell has at most. Default 4; a whole number from 1 to 20. */
   maxLines?: number;
   /**
    * `"rtl"`: the first column stands on the right and `start` is the right side. Default
@@ -1374,7 +1382,8 @@ export interface AeGridExportEventDetail {
   pageCount?: number;
   /**
    * PDF only: characters that the fonts of the file do not have and that were written as `?`
-   * (see the README for the characters a PDF can show).
+   * (see the README for the characters a PDF can show). Announced; logged to the console as
+   * well when the fonts are the standard ones, not when a `font` was given.
    */
   replacedCharacters?: number;
   /**
@@ -1407,10 +1416,19 @@ export interface AeGridExportStartEventDetail {
   rowCount: number;
   columnCount: number;
   /**
-   * PDF only: about how many pages those rows take (exact for rows of one line, a lower bound
-   * with `wrap` or `groupPageBreaks`), whatever `maxPages` is.
+   * PDF only: how many pages those rows take, whatever `maxPages` is. With `pageCountExact` it
+   * is the number of pages the file will have (or would have without `maxPages`); otherwise an
+   * estimate that counts every row as one line on one table, which the file can exceed (`wrap`,
+   * `groupPageBreaks`), stay under (rows cut by the limit of cells) or either (several ranges).
    */
   pageCount?: number;
+  /**
+   * PDF only: whether `pageCount` is the count and not an estimate. `false` with `wrap`, with
+   * `groupPageBreaks`, for several cell ranges (each starts a page of its own), when the
+   * limit of cells will cut the rows short, and for more than 200,000 rows of a view that holds
+   * rows the export does not write (group rows without `groupRows`, rows that are not loaded).
+   */
+  pageCountExact?: boolean;
   /** Whether a limit (cells, rows of a sheet, `maxPages`) will cut the file short. */
   truncated: boolean;
 }
@@ -2541,7 +2559,8 @@ export interface AeGridChart {
    * filter" button, removes it. The chart keeps every category and marks the ones the grid is
    * filtered to; other charts follow the filter like any other. For charts that aggregate rows
    * of the data by a category column (not a pivot chart, a `rows` stretch, `aggregate: 'none'`
-   * or a scatter chart). Default false.
+   * or a scatter chart; there the setting is ignored with one console warning that names the
+   * reason). Default false.
    */
   filterByCategory?: boolean;
 }

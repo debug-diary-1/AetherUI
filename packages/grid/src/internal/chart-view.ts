@@ -52,6 +52,13 @@ const SETTLE_MS = 20;
  * is shown below them; its `placement` stays what it is and it returns when there is room.
  */
 const BESIDE_ROOM = 512;
+/** How long a chart that changed the filters waits for the grid's filter event, to say both. */
+const SAY_WAIT_MS = 5000;
+/**
+ * The part of the room the plot and the legend share that the plot keeps when the legend shows
+ * every entry. A legend that would take more keeps to its bounds, and offers all on request.
+ */
+const PLOT_SHARE = 0.4;
 const BELOW = 'min(var(--ae-grid-chart-height, 18rem), 60%)';
 const SIDE = 'min(var(--ae-grid-chart-width, 24rem), 50%)';
 
@@ -214,6 +221,17 @@ function takeTurn(job: () => void): void {
   turnTaken = true;
   setTimeout(nextTurn, 0);
   job();
+}
+
+/**
+ * Stop something after a while, unless it is gone by then. The timer holds it weakly, and this
+ * function is its own scope on purpose: a callback made where the thing is made would share
+ * that scope's variables, the grid among them, and keep them until it runs.
+ */
+function stopLater(thing: { stop(): void }, after: number): void {
+  if (typeof WeakRef !== 'function') return;
+  const held = new WeakRef(thing);
+  setTimeout(() => held.deref()?.stop(), after);
 }
 
 export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
@@ -391,8 +409,21 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     const tooltip = h('div', 'chart-tooltip', { part: 'chart-tooltip', role: 'tooltip' });
     tooltip.hidden = true;
     plot.append(svg, tooltip);
-    const legend = h('div', 'chart-legend', { part: 'chart-legend' });
+    const legend = h('div', 'chart-legend', { part: 'chart-legend', id: `${uid}-legend` });
     legend.hidden = true;
+    /**
+     * Under a legend that has more entries than room: it gives the legend the room of the plot,
+     * and gives it back. Beside the legend, not in it: the legend holds its entries only.
+     */
+    const legendToggle = h('button', 'chart-legend-toggle', {
+      type: 'button',
+      part: 'chart-legend-toggle',
+      'aria-controls': `${uid}-legend`,
+      'aria-expanded': 'false',
+    });
+    legendToggle.hidden = true;
+    /** The whole legend is shown in place of the plot. Of the panel, not of the chart's settings. */
+    let legendOpen = false;
     /** The series whose legend entry is the legend's one tab stop. */
     let legendStop = '';
     const note = h('div', 'chart-note', { part: 'chart-note', id: `${uid}-note` });
@@ -410,7 +441,18 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       tabindex: '0',
     });
     tableWrap.hidden = true;
-    el.append(header, settings, plot, legend, filterBar, note, hint, crossHint, tableWrap);
+    el.append(
+      header,
+      settings,
+      plot,
+      legend,
+      legendToggle,
+      filterBar,
+      note,
+      hint,
+      crossHint,
+      tableWrap,
+    );
 
     // ---- controls: built once, relabelled when the messages change
 
@@ -774,7 +816,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       drawTable(current);
       drawn = drawChart(scratch, current, { ...drawOptions(current), sketch: true });
       scratch.textContent = '';
-      drawLegend(current, drawn);
+      const scrolled = drawLegend(current, drawn);
       showFilter(current);
       const notes = [...current.notes, ...drawn.notes].join(' ');
       note.textContent = notes;
@@ -783,10 +825,17 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         lastNote = notes;
         if (notes !== '') announce(notes);
       }
-      legendFlow();
+      // Measured for the height the panel is given, not for what an earlier drawing added to it.
+      if (el.style.minHeight !== '') el.style.minHeight = '';
+      legendRoom(scrolled);
+      panelFloor();
       const box = plot.getBoundingClientRect();
-      width = box.width > 0 ? box.width : 480;
-      height = box.height > 0 ? box.height : 260;
+      // While the legend has the room of the plot, the drawing keeps the size it had: a file
+      // made meanwhile is the drawing that was on display.
+      if (!legendOpen || width <= 0 || height <= 0) {
+        width = box.width > 0 ? box.width : 480;
+        height = box.height > 0 ? box.height : 260;
+      }
       drawn = drawChart(svg, current, drawOptions(current));
       svg.appendChild(cursor);
       const shown = current.series.filter((series) => !series.hidden).length;
@@ -882,7 +931,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       return icon;
     }
 
-    function drawLegend(current: ChartModel, result: Drawn): void {
+    /** Build the entries. Returns how far the reader had scrolled the list that was replaced. */
+    function drawLegend(current: ChartModel, result: Drawn): number {
       const focused = root.activeElement;
       const focusKey =
         focused instanceof HTMLElement && legend.contains(focused)
@@ -893,7 +943,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       legend.textContent = '';
       const entries = result.legend;
       legend.hidden = !current.spec.legend || entries.length < 2;
-      if (legend.hidden) return;
+      if (legend.hidden) return 0;
       // Entries that switch a series are a toolbar with one tab stop; the slices of a pie are a
       // list, named after what the slices are.
       const switches = entries.some((entry) => entry.key !== '');
@@ -934,9 +984,94 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
           item.focus({ preventScroll: true });
         }
       }
+      return scrolled;
+    }
+
+    /**
+     * Give the legend its room, once everything else beside the plot is laid out. Every entry is
+     * in sight where the plot can spare the room for it (`chart-legend-all`). Where it cannot,
+     * the legend keeps to its bounds and scrolls, and a button under it shows all of it in the
+     * room of the plot (`chart-legend-open`). Decided by measuring, with every drawing: a panel
+     * of another size is drawn again, and the entries may have changed.
+     */
+    function legendRoom(scrolled: number): void {
+      // The plot is laid out for the measuring; the button stays where it is, with the focus.
+      el.classList.remove('chart-legend-open');
+      let all = false;
+      let more = false;
+      if (!legend.hidden) {
+        legend.classList.add('chart-legend-all');
+        // The room the plot and the legend share, with what the button takes while it is shown.
+        const last = legendToggle.hidden ? legend : legendToggle;
+        const room = last.getBoundingClientRect().bottom - plot.getBoundingClientRect().top;
+        const left = room - legend.scrollHeight;
+        const least = parseFloat(getComputedStyle(plot).minHeight) || 0;
+        all = left >= least - 0.5 && left >= room * PLOT_SHARE - 0.5;
+        if (!all) {
+          legend.classList.remove('chart-legend-all');
+          // What does not fit beside the smallest plot does not fit within the bounds either;
+          // what only takes too large a share may (that is measured).
+          more = left < least - 0.5 || legend.scrollHeight - legend.clientHeight > 1;
+        }
+      }
+      if (!more) legendOpen = false;
+      if (!more && root.activeElement === legendToggle) plot.focus({ preventScroll: true });
+      // Written only where something changed: every write is a layout for the next read.
+      if (legendToggle.hidden === more) legendToggle.hidden = !more;
+      const expanded = String(legendOpen);
+      if (legendToggle.getAttribute('aria-expanded') !== expanded) {
+        legendToggle.setAttribute('aria-expanded', expanded);
+      }
+      if (more) {
+        const text = legendOpen
+          ? msg('chartLegendLess')
+          : msg('chartLegendAll', { count: legend.childElementCount });
+        if (legendToggle.textContent !== text) legendToggle.textContent = text;
+        if (legendOpen) el.classList.add('chart-legend-open');
+      }
       // Built again, the list is where the reader had scrolled it.
       if (scrolled > 0) legend.scrollTop = scrolled;
+      legendFlow();
     }
+
+    /**
+     * A panel too short for what stands around its plot (the tools in three rows, a row of the
+     * legend, the notes) is made as high as they are, and its dock scrolls to the rest: nothing
+     * is cut off at the lower edge of a panel, out of reach of the pointer.
+     */
+    function panelFloor(): void {
+      const over = el.scrollHeight - el.clientHeight;
+      if (over > 1) el.style.minHeight = `${Math.ceil(el.offsetHeight + over)}px`;
+    }
+
+    /**
+     * Focus into the chart: on its plot, or, while the legend has the room of the plot and the
+     * plot is not on display, on the button that brings the plot back. Never on what is hidden.
+     */
+    function focusPlot(): boolean {
+      const target = el.classList.contains('chart-legend-open') ? legendToggle : plot;
+      target.focus({ preventScroll: true });
+      return root.activeElement === target;
+    }
+
+    /** Show the whole legend in the room of the plot, or give the room back. */
+    function openLegend(open: boolean, focus = false): void {
+      if (legendOpen === open) return;
+      legendOpen = open;
+      draw(false);
+      if (focus) legendToggle.focus();
+    }
+    legendToggle.addEventListener('click', () => openLegend(!legendOpen));
+    /** Escape gives the room back to the plot, before it means anything else to the panel. */
+    function legendEscape(event: KeyboardEvent): void {
+      if (!legendOpen || event.key !== 'Escape') return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openLegend(false, true);
+    }
+    legendToggle.addEventListener('keydown', legendEscape);
+    legend.addEventListener('keydown', legendEscape);
 
     /**
      * A legend with more entries than its room scrolls. Say that there is more below, and make
@@ -1353,23 +1488,38 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       host.setFilters(filters, 'user');
     }
 
+    /** The announcement that waits for the grid's filter event; `stop()` gives it up. */
+    let saying: { stop(): void } | null = null;
+
     /**
      * Say what the chart did to the filters, with the rows that are left. The grid announces
      * the rows itself when the filter is applied, and the live region holds one text: both are
      * said together then.
+     *
+     * Nothing here outlives the grid. The listener is on the grid's own element, and the timer
+     * that gives up waiting (a filter that changes nothing fires no event) holds the wait only
+     * weakly: a grid that is removed in the meantime is released at once, not when the timer
+     * runs.
      */
     function say(text: string): void {
       announce(text);
+      saying?.stop();
       const element = host.element;
       const onFilter = (event: Event): void => {
-        element.removeEventListener('ae-grid-filter', onFilter);
+        wait.stop();
         const detail = (event as CustomEvent<{ rowCount: number; totalRowCount: number }>).detail;
         const rows = msg('rowsShown', { count: detail.rowCount, total: detail.totalRowCount });
         queueMicrotask(() => announce(msg('chartFilterSaid', { change: text, rows })));
       };
+      const wait = {
+        stop(): void {
+          element.removeEventListener('ae-grid-filter', onFilter);
+          if (saying === wait) saying = null;
+        },
+      };
+      saying = wait;
       element.addEventListener('ae-grid-filter', onFilter);
-      // A filter that changes nothing fires no event.
-      setTimeout(() => element.removeEventListener('ae-grid-filter', onFilter), 5000);
+      stopLater(wait, SAY_WAIT_MS);
     }
 
     function clearFilter(): void {
@@ -1379,7 +1529,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (!(col.id in filters)) return;
       delete filters[col.id];
       // The button goes with the filter: the keyboard goes on in the chart.
-      if (root.activeElement === clearButton) plot.focus({ preventScroll: true });
+      if (root.activeElement === clearButton) focusPlot();
       say(msg('chartFilterOff', { column: col.header || col.id }));
       host.setFilters(filters, 'user');
     }
@@ -1450,6 +1600,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       onDragEnd();
+      // What was to be said with the next filter event is not said to a page the grid has left.
+      saying?.stop();
     }
 
     // ---- computing
@@ -1657,7 +1809,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         if (back === 'grid' && host.active) toGrid();
         else if (back instanceof HTMLElement && back.isConnected) {
           back.focus({ preventScroll: true });
-        } else plot.focus({ preventScroll: true });
+        } else focusPlot();
       });
       header.addEventListener('pointerdown', onDragStart);
       return box;
@@ -1772,8 +1924,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       export: exportChart,
       focus() {
         if (!el.isConnected) return false;
-        plot.focus({ preventScroll: true });
-        return root.activeElement === plot;
+        return focusPlot();
       },
       place,
       attach: attachPanel,

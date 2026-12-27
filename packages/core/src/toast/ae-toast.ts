@@ -2,6 +2,7 @@ import { LitElement, html, nothing, CSSResult } from 'lit';
 import { property } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
 import { toastStyles } from './styles';
+import { timerDelay } from '../internal/timer-delay';
 
 /**
  * Type of toast variant
@@ -67,7 +68,8 @@ export class AeToast extends LitElement {
   accessor open = true;
 
   /**
-   * Auto-dismiss duration in milliseconds (0 = sticky)
+   * Auto-dismiss duration in milliseconds (0 = sticky). The longest time a browser timer keeps
+   * is 2,147,483,647 ms (about 24.8 days); a longer duration counts as that.
    */
   @property({ type: Number })
   accessor duration = 5000;
@@ -103,7 +105,9 @@ export class AeToast extends LitElement {
 
     // Start timer if duration > 0
     if (this.duration > 0) {
-      this._timeLeft = this.duration;
+      // The time a browser timer keeps at most, so that a pause counts down from what the
+      // timer was given and not from a number it never held.
+      this._timeLeft = timerDelay(this.duration);
       this._startTimer();
     }
 
@@ -143,7 +147,7 @@ export class AeToast extends LitElement {
 
     this._timer = window.setTimeout(() => {
       this.close('timeout');
-    }, this._timeLeft);
+    }, timerDelay(this._timeLeft));
   }
 
   /**
@@ -288,7 +292,7 @@ export class AeToast extends LitElement {
     if (!this.open) return nothing;
 
     // Convert duration to seconds for CSS
-    const durationInSeconds = this.duration / 1000;
+    const durationInSeconds = timerDelay(this.duration) / 1000;
     const showProgress = this.duration > 0;
 
     return html`

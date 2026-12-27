@@ -208,11 +208,22 @@ describe('fourth wave together', () => {
         const grid = await everything(390, dir);
         let b = boxes(grid);
         stacked(b);
-        // The rows keep a width, and both charts are under the pager.
+        // The rows keep a width, and both charts are under the pager: one under the other,
+        // each as wide as the dock, which scrolls down to the second and never across.
         expect(b.rows.width).to.be.at.least(60);
         expect(b.side.top).to.be.at.least(b.pager.bottom - 1);
-        expect(b.side.bottom).to.be.at.most(b.grid.bottom + 1);
-        expect(b.side.width).to.be.above(100);
+        expect(b.side.top).to.be.at.least(b.below.bottom - 1);
+        const dock = grid.shadowRoot!.querySelector(
+          '[part~="chart-dock"][data-placement="below"]',
+        ) as HTMLElement;
+        expect(dock.scrollWidth).to.be.at.most(dock.clientWidth);
+        expect(Math.abs(b.side.width - dock.clientWidth)).to.be.at.most(1);
+        expect(Math.abs(b.below.width - dock.clientWidth)).to.be.at.most(1);
+        expect(b.side.left).to.be.at.least(b.grid.left - 1);
+        expect(b.side.right).to.be.at.most(b.grid.right + 1);
+        dock.scrollTop = dock.scrollHeight;
+        expect(boxes(grid).side.bottom).to.be.at.most(b.grid.bottom + 1);
+        dock.scrollTop = 0;
         // The setting is as it was: the place is a matter of the room.
         expect(grid.charts[1].placement).to.equal('side');
         grid.style.width = '1200px';

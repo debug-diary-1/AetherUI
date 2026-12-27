@@ -789,7 +789,7 @@ export function parseEdit(
       if (read.whole === 'long') {
         // More digits than are kept exact. Only a number written with an exponent, in a place
         // that holds doubles, is meant as a double.
-        if (exactPlace) return fail(msg('editMaxDigits', { max: String(MAX_EXACT_DIGITS) }));
+        if (exactPlace) return fail(msg('editMaxDigits', { max: MAX_EXACT_DIGITS }));
         if (!read.scientific) return fail(msg('editInexact'));
       }
       const whole = typeof read.whole === 'bigint' ? read.whole : null;
@@ -865,7 +865,7 @@ export function parseEdit(
       const text = String(raw);
       if (spec.required && text.trim() === '') return fail(msg('editRequired'));
       if (text.length > spec.maxLength) {
-        return fail(msg('editMaxLength', { max: String(spec.maxLength) }));
+        return fail(msg('editMaxLength', { max: spec.maxLength }));
       }
       // The length rule above already keeps long text from a pattern; this is the backstop.
       if (

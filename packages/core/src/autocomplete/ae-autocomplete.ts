@@ -23,7 +23,7 @@ import { autocompleteStyles } from './styles';
  * @property {boolean} disabled - Whether the input is disabled
  * @property {string} ariaLabel - Accessible label for the input (falls back to placeholder)
  * @property {number} minChars - Minimum characters before showing suggestions
- * @property {number} maxItems - Maximum number of items to show in dropdown
+ * @property {number} maxItems - Maximum number of items to show in dropdown (default 10): a whole number, 0 or more. It only shortens the list of matching options; it never draws more than `options` holds.
  * @property {AutocompleteFilterFunction} filterFn - Custom filter function
  *
  * @fires {CustomEvent<{value: string, option: AutocompleteOption|null}>} ae-autocomplete-change - Fired when the value changes

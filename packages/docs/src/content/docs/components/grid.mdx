@@ -765,7 +765,7 @@ grid.columns = [
 - The language has numbers, text, `TRUE` and `FALSE`, arithmetic (`+ - * / % ^`), comparisons, `AND`, `OR`, `NOT` and a fixed list of functions, among them `ROUND`, `MIN`, `MAX`, `IF`, `COALESCE`, `CONCAT`, `LEFT`, `YEAR`, `DATEDIFF` and `ISBLANK`. There are no other functions, no property access and no way to name anything but a column.
 - A calculated column sorts, filters, groups, aggregates, is copied and exported like any other column. It cannot be edited: an editor does not open, and a paste, a fill and Delete skip its cells.
 - It is computed again only for the rows whose inputs change. Edit a price or a quantity in the example: Net, Size, Per piece and the total row follow.
-- **Errors.** A row that cannot be computed shows a marker with a description that says why: `#DIV/0!`, `#VALUE!` or `#NUM!`. The line with quantity 0 in the example shows `#DIV/0!` under Per piece.
+- **Errors.** A row that cannot be computed shows a marker with a description that says why: `#DIV/0!`, `#VALUE!` or `#NUM!`. The line with quantity 0 in the example shows `#DIV/0!` under Per piece. A formula that reads a cell in error of another calculated column shows `#REF!` in that row.
 - **Issues.** A formula with a mistake, over a limit or in a circle is not computed: every cell of the column shows a marker such as `#ERROR`, `#NAME?`, `#REF!` or `#CYCLE!`, `grid.formulaIssues` lists the column and `ae-grid-formula-issues` fires.
 - **Limits.** A formula has at most 1,000 characters and 500 parts, at most 16 calculated columns may build on one another, and a grid computes at most 64 calculated columns.
 - **Not with server-side rows.** A formula is computed over the rows of `data`; with `remote` the column shows empty cells. Compute it on the server.

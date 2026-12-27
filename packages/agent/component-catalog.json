@@ -279,14 +279,24 @@
           "attribute": "max-items",
           "type": "number",
           "default": null,
-          "description": "Maximum number of items to show in dropdown"
+          "description": "Maximum number of items to show in dropdown (default 10): a whole number, 0 or more. It only shortens the list of matching options; it never draws more than `options` holds.",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
         },
         {
           "name": "minChars",
           "attribute": "min-chars",
           "type": "number",
           "default": null,
-          "description": "Minimum characters before showing suggestions"
+          "description": "Minimum characters before showing suggestions",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          }
         },
         {
           "name": "options",
@@ -478,10 +488,20 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
-          "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+          "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
+          "`maxItems` is a whole number from 0 to 10,000 (the most entries `options` holds) and `minChars` a whole number from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
         ],
         "example": null
       }
@@ -1149,7 +1169,16 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
           "`items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -1527,6 +1556,7 @@
                                                                       "type": "string",
                                                                       "minLength": 1,
                                                                       "maxLength": 200,
+                                                                      "x-maxUnits": 200,
                                                                       "x-ref": "column"
                                                                     },
                                                                     "kind": {
@@ -1566,6 +1596,7 @@
                                                                       "type": "string",
                                                                       "minLength": 1,
                                                                       "maxLength": 200,
+                                                                      "x-maxUnits": 200,
                                                                       "x-ref": "column"
                                                                     },
                                                                     "kind": {
@@ -1617,6 +1648,7 @@
                                                                       "type": "string",
                                                                       "minLength": 1,
                                                                       "maxLength": 200,
+                                                                      "x-maxUnits": 200,
                                                                       "x-ref": "column"
                                                                     },
                                                                     "kind": {
@@ -1662,6 +1694,7 @@
                                                                       "type": "string",
                                                                       "minLength": 1,
                                                                       "maxLength": 200,
+                                                                      "x-maxUnits": 200,
                                                                       "x-ref": "column"
                                                                     },
                                                                     "kind": {
@@ -1693,6 +1726,7 @@
                                                                       "type": "string",
                                                                       "minLength": 1,
                                                                       "maxLength": 200,
+                                                                      "x-maxUnits": 200,
                                                                       "x-ref": "column"
                                                                     },
                                                                     "op": {
@@ -1775,6 +1809,7 @@
                                                             "type": "string",
                                                             "minLength": 1,
                                                             "maxLength": 200,
+                                                            "x-maxUnits": 200,
                                                             "x-ref": "column"
                                                           },
                                                           "kind": {
@@ -1814,6 +1849,7 @@
                                                             "type": "string",
                                                             "minLength": 1,
                                                             "maxLength": 200,
+                                                            "x-maxUnits": 200,
                                                             "x-ref": "column"
                                                           },
                                                           "kind": {
@@ -1865,6 +1901,7 @@
                                                             "type": "string",
                                                             "minLength": 1,
                                                             "maxLength": 200,
+                                                            "x-maxUnits": 200,
                                                             "x-ref": "column"
                                                           },
                                                           "kind": {
@@ -1910,6 +1947,7 @@
                                                             "type": "string",
                                                             "minLength": 1,
                                                             "maxLength": 200,
+                                                            "x-maxUnits": 200,
                                                             "x-ref": "column"
                                                           },
                                                           "kind": {
@@ -1941,6 +1979,7 @@
                                                             "type": "string",
                                                             "minLength": 1,
                                                             "maxLength": 200,
+                                                            "x-maxUnits": 200,
                                                             "x-ref": "column"
                                                           },
                                                           "op": {
@@ -2023,6 +2062,7 @@
                                                   "type": "string",
                                                   "minLength": 1,
                                                   "maxLength": 200,
+                                                  "x-maxUnits": 200,
                                                   "x-ref": "column"
                                                 },
                                                 "kind": {
@@ -2062,6 +2102,7 @@
                                                   "type": "string",
                                                   "minLength": 1,
                                                   "maxLength": 200,
+                                                  "x-maxUnits": 200,
                                                   "x-ref": "column"
                                                 },
                                                 "kind": {
@@ -2113,6 +2154,7 @@
                                                   "type": "string",
                                                   "minLength": 1,
                                                   "maxLength": 200,
+                                                  "x-maxUnits": 200,
                                                   "x-ref": "column"
                                                 },
                                                 "kind": {
@@ -2158,6 +2200,7 @@
                                                   "type": "string",
                                                   "minLength": 1,
                                                   "maxLength": 200,
+                                                  "x-maxUnits": 200,
                                                   "x-ref": "column"
                                                 },
                                                 "kind": {
@@ -2189,6 +2232,7 @@
                                                   "type": "string",
                                                   "minLength": 1,
                                                   "maxLength": 200,
+                                                  "x-maxUnits": 200,
                                                   "x-ref": "column"
                                                 },
                                                 "op": {
@@ -2271,6 +2315,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 200,
+                                        "x-maxUnits": 200,
                                         "x-ref": "column"
                                       },
                                       "kind": {
@@ -2310,6 +2355,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 200,
+                                        "x-maxUnits": 200,
                                         "x-ref": "column"
                                       },
                                       "kind": {
@@ -2361,6 +2407,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 200,
+                                        "x-maxUnits": 200,
                                         "x-ref": "column"
                                       },
                                       "kind": {
@@ -2406,6 +2453,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 200,
+                                        "x-maxUnits": 200,
                                         "x-ref": "column"
                                       },
                                       "kind": {
@@ -2437,6 +2485,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 200,
+                                        "x-maxUnits": 200,
                                         "x-ref": "column"
                                       },
                                       "op": {
@@ -2519,6 +2568,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             },
                             "kind": {
@@ -2558,6 +2608,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             },
                             "kind": {
@@ -2609,6 +2660,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             },
                             "kind": {
@@ -2654,6 +2706,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             },
                             "kind": {
@@ -2685,6 +2738,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             },
                             "op": {
@@ -2772,6 +2826,7 @@
             "maxProperties": 200,
             "propertyNames": {
               "maxLength": 200,
+              "x-maxUnits": 200,
               "x-ref": "column"
             },
             "additionalProperties": {
@@ -2916,6 +2971,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 64,
+                      "x-maxUnits": 64,
                       "x-defines": "chart"
                     },
                     "type": {
@@ -2956,6 +3012,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "series": {
@@ -2965,6 +3022,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column",
                         "x-generatedPrefixes": [
                           "pivot:"
@@ -3033,6 +3091,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column",
                         "x-generatedPrefixes": [
                           "pivot:"
@@ -3132,6 +3191,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 64,
+                      "x-maxUnits": 64,
                       "x-defines": "chart"
                     },
                     "type": {
@@ -3172,6 +3232,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "series": {
@@ -3181,6 +3242,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column",
                         "x-generatedPrefixes": [
                           "pivot:"
@@ -3249,6 +3311,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column",
                         "x-generatedPrefixes": [
                           "pivot:"
@@ -3317,6 +3380,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 64,
+                      "x-maxUnits": 64,
                       "x-defines": "chart"
                     },
                     "type": {
@@ -3357,6 +3421,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "series": {
@@ -3366,6 +3431,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column",
                         "x-generatedPrefixes": [
                           "pivot:"
@@ -3433,6 +3499,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column",
                         "x-generatedPrefixes": [
                           "pivot:"
@@ -3534,6 +3601,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-defines": "column-group"
                 },
                 "header": {
@@ -3558,6 +3626,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-defines": "column-group"
                       },
                       "header": {
@@ -3582,6 +3651,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-defines": "column-group"
                             },
                             "header": {
@@ -3606,6 +3676,7 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 200,
+                                    "x-maxUnits": 200,
                                     "x-defines": "column-group"
                                   },
                                   "header": {
@@ -3630,6 +3701,7 @@
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-defines": "column-group"
                                         },
                                         "header": {
@@ -3643,6 +3715,7 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           }
                                         },
@@ -3656,12 +3729,17 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           }
                                         }
                                       },
+                                      "x-refusedKeys": {
+                                        "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                                      },
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     }
                                   },
@@ -3675,12 +3753,17 @@
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     }
                                   }
                                 },
+                                "x-refusedKeys": {
+                                  "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                                },
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               }
                             },
@@ -3694,12 +3777,17 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               }
                             }
                           },
+                          "x-refusedKeys": {
+                            "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                          },
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         }
                       },
@@ -3713,12 +3801,17 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         }
                       }
                     },
+                    "x-refusedKeys": {
+                      "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                    },
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   }
                 },
@@ -3732,9 +3825,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   }
                 }
+              },
+              "x-refusedKeys": {
+                "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
               }
             }
           }
@@ -3781,6 +3878,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-keyPath": true,
                   "x-defines": "column",
                   "x-reservedPrefixes": [
@@ -3792,6 +3890,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-keyPath": true
                 },
                 "header": {
@@ -4102,6 +4201,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-keyPath": true
                         },
                         "map": {
@@ -4190,7 +4290,8 @@
                     },
                     "step": {
                       "type": "number",
-                      "exclusiveMinimum": 0
+                      "exclusiveMinimum": 0,
+                      "maximum": 1000000000000000
                     },
                     "rows": {
                       "type": "integer",
@@ -4286,6 +4387,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-keyPath": true
                 },
                 "conditional": {
@@ -4654,6 +4756,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "tone": {
@@ -4740,6 +4843,12 @@
                         "kind": {
                           "const": "text"
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4756,6 +4865,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-keyPath": true
                         },
                         "hrefTemplate": {
@@ -4769,6 +4879,12 @@
                             "_self"
                           ]
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4806,6 +4922,12 @@
                             "muted"
                           ]
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4828,6 +4950,12 @@
                           "minimum": -1000000000000000,
                           "maximum": 1000000000000000
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4845,6 +4973,12 @@
                           "minimum": 1,
                           "maximum": 10
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4857,6 +4991,12 @@
                         "kind": {
                           "const": "boolean"
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4873,12 +5013,14 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-keyPath": true
                         },
                         "altField": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-keyPath": true
                         },
                         "size": {
@@ -4886,6 +5028,12 @@
                           "minimum": 12,
                           "maximum": 96
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     },
                     {
@@ -4953,8 +5101,15 @@
                         "action": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 64
+                          "maxLength": 64,
+                          "x-maxUnits": 64
                         }
+                      },
+                      "x-refusedKeys": {
+                        "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                        "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                       }
                     }
                   ],
@@ -4983,6 +5138,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-keyPath": true
                     },
                     "within": {
@@ -4992,6 +5148,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true
                       }
                     },
@@ -5015,6 +5172,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-keyPath": true
                         },
                         "rules": {
@@ -5372,6 +5530,7 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-keyPath": true
                               },
                               "span": {
@@ -5474,7 +5633,8 @@
                         "id": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 64
+                          "maxLength": 64,
+                          "x-maxUnits": 64
                         },
                         "label": {
                           "type": "string",
@@ -5587,7 +5747,8 @@
                                   "id": {
                                     "type": "string",
                                     "minLength": 1,
-                                    "maxLength": 64
+                                    "maxLength": 64,
+                                    "x-maxUnits": 64
                                   },
                                   "label": {
                                     "type": "string",
@@ -5700,7 +5861,8 @@
                                             "id": {
                                               "type": "string",
                                               "minLength": 1,
-                                              "maxLength": 64
+                                              "maxLength": 64,
+                                              "x-maxUnits": 64
                                             },
                                             "label": {
                                               "type": "string",
@@ -5844,6 +6006,7 @@
                   ],
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-keyPath": true,
                   "additionalProperties": false,
                   "required": [
@@ -5854,6 +6017,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-keyPath": true
                     },
                     "label": {
@@ -5942,6 +6106,7 @@
             "maxProperties": 200,
             "propertyNames": {
               "maxLength": 200,
+              "x-maxUnits": 200,
               "x-ref": "column"
             },
             "additionalProperties": {
@@ -6636,6 +6801,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -6679,6 +6845,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 },
                 "orderBy": {
@@ -6692,6 +6859,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 },
                 "direction": {
@@ -6769,12 +6937,14 @@
                     "string",
                     "number"
                   ],
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-maxUnits": 200
                 },
                 "columnId": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 },
                 "text": {
@@ -6951,6 +7121,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     }
                   },
@@ -6974,6 +7145,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     }
                   },
@@ -6997,6 +7169,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "aggregate": {
@@ -7070,6 +7243,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -7080,6 +7254,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -7100,6 +7275,7 @@
             "type": "string",
             "minLength": 0,
             "maxLength": 200,
+            "x-maxUnits": 200,
             "x-keyPath": true
           }
         },
@@ -7178,6 +7354,7 @@
             "type": "string",
             "minLength": 0,
             "maxLength": 200,
+            "x-maxUnits": 200,
             "x-keyPath": true
           }
         },
@@ -7292,6 +7469,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -7350,12 +7528,14 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true
               },
               "pathField": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true
               },
               "pathDelimiter": {
@@ -7402,6 +7582,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -7428,6 +7609,7 @@
                 "maxProperties": 200,
                 "propertyNames": {
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 },
                 "additionalProperties": {
@@ -8099,6 +8281,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -8111,6 +8294,7 @@
                 "maxProperties": 200,
                 "propertyNames": {
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -8134,6 +8318,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -8148,6 +8333,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -8164,6 +8350,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column",
                   "x-generatedPrefixes": [
                     "pivot:"
@@ -8207,6 +8394,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -8217,6 +8405,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -8240,6 +8429,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "orderBy": {
@@ -8253,6 +8443,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "direction": {
@@ -8326,6 +8517,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         }
                       },
@@ -8349,6 +8541,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         }
                       },
@@ -8372,6 +8565,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         },
                         "aggregate": {
@@ -8407,6 +8601,7 @@
                 "maxProperties": 200,
                 "propertyNames": {
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 },
                 "additionalProperties": {
@@ -8469,6 +8664,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column-group"
                 }
               },
@@ -8586,6 +8782,7 @@
                                                                           "type": "string",
                                                                           "minLength": 1,
                                                                           "maxLength": 200,
+                                                                          "x-maxUnits": 200,
                                                                           "x-ref": "column"
                                                                         },
                                                                         "kind": {
@@ -8625,6 +8822,7 @@
                                                                           "type": "string",
                                                                           "minLength": 1,
                                                                           "maxLength": 200,
+                                                                          "x-maxUnits": 200,
                                                                           "x-ref": "column"
                                                                         },
                                                                         "kind": {
@@ -8676,6 +8874,7 @@
                                                                           "type": "string",
                                                                           "minLength": 1,
                                                                           "maxLength": 200,
+                                                                          "x-maxUnits": 200,
                                                                           "x-ref": "column"
                                                                         },
                                                                         "kind": {
@@ -8721,6 +8920,7 @@
                                                                           "type": "string",
                                                                           "minLength": 1,
                                                                           "maxLength": 200,
+                                                                          "x-maxUnits": 200,
                                                                           "x-ref": "column"
                                                                         },
                                                                         "kind": {
@@ -8752,6 +8952,7 @@
                                                                           "type": "string",
                                                                           "minLength": 1,
                                                                           "maxLength": 200,
+                                                                          "x-maxUnits": 200,
                                                                           "x-ref": "column"
                                                                         },
                                                                         "op": {
@@ -8834,6 +9035,7 @@
                                                                 "type": "string",
                                                                 "minLength": 1,
                                                                 "maxLength": 200,
+                                                                "x-maxUnits": 200,
                                                                 "x-ref": "column"
                                                               },
                                                               "kind": {
@@ -8873,6 +9075,7 @@
                                                                 "type": "string",
                                                                 "minLength": 1,
                                                                 "maxLength": 200,
+                                                                "x-maxUnits": 200,
                                                                 "x-ref": "column"
                                                               },
                                                               "kind": {
@@ -8924,6 +9127,7 @@
                                                                 "type": "string",
                                                                 "minLength": 1,
                                                                 "maxLength": 200,
+                                                                "x-maxUnits": 200,
                                                                 "x-ref": "column"
                                                               },
                                                               "kind": {
@@ -8969,6 +9173,7 @@
                                                                 "type": "string",
                                                                 "minLength": 1,
                                                                 "maxLength": 200,
+                                                                "x-maxUnits": 200,
                                                                 "x-ref": "column"
                                                               },
                                                               "kind": {
@@ -9000,6 +9205,7 @@
                                                                 "type": "string",
                                                                 "minLength": 1,
                                                                 "maxLength": 200,
+                                                                "x-maxUnits": 200,
                                                                 "x-ref": "column"
                                                               },
                                                               "op": {
@@ -9082,6 +9288,7 @@
                                                       "type": "string",
                                                       "minLength": 1,
                                                       "maxLength": 200,
+                                                      "x-maxUnits": 200,
                                                       "x-ref": "column"
                                                     },
                                                     "kind": {
@@ -9121,6 +9328,7 @@
                                                       "type": "string",
                                                       "minLength": 1,
                                                       "maxLength": 200,
+                                                      "x-maxUnits": 200,
                                                       "x-ref": "column"
                                                     },
                                                     "kind": {
@@ -9172,6 +9380,7 @@
                                                       "type": "string",
                                                       "minLength": 1,
                                                       "maxLength": 200,
+                                                      "x-maxUnits": 200,
                                                       "x-ref": "column"
                                                     },
                                                     "kind": {
@@ -9217,6 +9426,7 @@
                                                       "type": "string",
                                                       "minLength": 1,
                                                       "maxLength": 200,
+                                                      "x-maxUnits": 200,
                                                       "x-ref": "column"
                                                     },
                                                     "kind": {
@@ -9248,6 +9458,7 @@
                                                       "type": "string",
                                                       "minLength": 1,
                                                       "maxLength": 200,
+                                                      "x-maxUnits": 200,
                                                       "x-ref": "column"
                                                     },
                                                     "op": {
@@ -9330,6 +9541,7 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           },
                                           "kind": {
@@ -9369,6 +9581,7 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           },
                                           "kind": {
@@ -9420,6 +9633,7 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           },
                                           "kind": {
@@ -9465,6 +9679,7 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           },
                                           "kind": {
@@ -9496,6 +9711,7 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 200,
+                                            "x-maxUnits": 200,
                                             "x-ref": "column"
                                           },
                                           "op": {
@@ -9578,6 +9794,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
+                                  "x-maxUnits": 200,
                                   "x-ref": "column"
                                 },
                                 "kind": {
@@ -9617,6 +9834,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
+                                  "x-maxUnits": 200,
                                   "x-ref": "column"
                                 },
                                 "kind": {
@@ -9668,6 +9886,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
+                                  "x-maxUnits": 200,
                                   "x-ref": "column"
                                 },
                                 "kind": {
@@ -9713,6 +9932,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
+                                  "x-maxUnits": 200,
                                   "x-ref": "column"
                                 },
                                 "kind": {
@@ -9744,6 +9964,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
+                                  "x-maxUnits": 200,
                                   "x-ref": "column"
                                 },
                                 "op": {
@@ -9936,6 +10157,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
+                          "x-maxUnits": 64,
                           "x-defines": "chart"
                         },
                         "type": {
@@ -9976,6 +10198,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         },
                         "series": {
@@ -9985,6 +10208,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column",
                             "x-generatedPrefixes": [
                               "pivot:"
@@ -10053,6 +10277,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column",
                             "x-generatedPrefixes": [
                               "pivot:"
@@ -10152,6 +10377,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
+                          "x-maxUnits": 64,
                           "x-defines": "chart"
                         },
                         "type": {
@@ -10192,6 +10418,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         },
                         "series": {
@@ -10201,6 +10428,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column",
                             "x-generatedPrefixes": [
                               "pivot:"
@@ -10269,6 +10497,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column",
                             "x-generatedPrefixes": [
                               "pivot:"
@@ -10337,6 +10566,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
+                          "x-maxUnits": 64,
                           "x-defines": "chart"
                         },
                         "type": {
@@ -10377,6 +10607,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column"
                         },
                         "series": {
@@ -10386,6 +10617,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column",
                             "x-generatedPrefixes": [
                               "pivot:"
@@ -10453,6 +10685,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column",
                             "x-generatedPrefixes": [
                               "pivot:"
@@ -10606,7 +10839,7 @@
         {
           "name": "ae-grid-export-start",
           "type": "CustomEvent<AeGridExportStartEventDetail>",
-          "description": "Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export",
+          "description": "Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount` with `pageCountExact`, and whether a limit will cut it); `preventDefault()` stops the export",
           "action": false
         },
         {
@@ -10870,6 +11103,10 @@
         {
           "name": "chart-legend-item",
           "description": "One entry of the legend (a toggle for a series)"
+        },
+        {
+          "name": "chart-legend-toggle",
+          "description": "The button under a legend with more entries than room: it shows all of the legend in the room of the plot"
         },
         {
           "name": "chart-mark",
@@ -12110,7 +12347,14 @@
           "font": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
           "boldFont": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
           "maxPages": "An option of `exportPdf()`, the most pages a PDF may have (2,000 unless the page says otherwise); only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
-          "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults."
+          "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
+          "headerCell": "A key of a column and of a column group. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+          "filterPanel": "A key of a column. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+          "asyncOptions": "A key of the editor of a column. The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.",
+          "remoteCache": "A key of `detail`, for details loaded by the page. The content of the detail is then asked of the page (`ae-grid-rows-request`), and only code in the page can answer; a document shows fields of the row itself.",
+          "xKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+          "yKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+          "xAxis": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
         },
         "assignLast": [
           "view",
@@ -12177,7 +12421,27 @@
             "withinKey": "within",
             "maxRun": 8192,
             "maxWork": 262144,
-            "maxTests": 4096
+            "maxTests": 4096,
+            "shown": {
+              "hiddenKey": "hidden",
+              "viewKey": "view",
+              "viewHiddenKey": "hidden",
+              "orderKey": "columnOrder",
+              "groupsKey": "columnGroups",
+              "childrenKey": "children",
+              "foldableKey": "collapsible",
+              "showsKey": "collapsedShows",
+              "foldedKey": "collapsedColumnGroups",
+              "everyColumnWhen": [
+                [
+                  "pivot"
+                ],
+                [
+                  "view",
+                  "pivot"
+                ]
+              ]
+            }
           },
           "charts": {
             "lists": [
@@ -12333,7 +12597,7 @@
           "Batch editing: `editBatch: true` stages edits instead of writing them; the built-in menu items `commitEdits` and `discardEdits` (or the application) end the batch, and `ae-grid-edits-commit` carries the staged cells. Use it with `editMode: \"apply\"`: an action detail holds about 1,250 edits, and with `editMode: \"request\"` the grid lets go of the batch when it is committed, so a larger batch would be lost. `fillHandle: true` lets the user drag a value over neighbouring cells (`ae-grid-fill`).",
           "Pages: `pagination: true` shows the rows a page at a time (100 a page), or `pagination: { pageSize, page, pageSizes, pager, keepGroups }`: `pageSize` from 1 to 1,000,000 or `\"auto\"` (as many rows as fit), `page` counted from 1, `pageSizes` at most 20 sizes for the pager's list or `false` for none, `pager: false` hides the grid's own pager, `keepGroups: true` keeps a group and its rows on one page. The page on display is part of the view: `view.pagination: { page, pageSize }`. The grid reads it only while `pagination` is on, so a view with `pagination` in a document without `pagination` (or with `pagination: false`) is rejected (`invalid-property`). A view puts the grid on its own page, so next to `view` the page is written there and `pagination.page` is rejected (`conflicting-properties`). There are no `page`, `pageSize` or `pageInfo` properties and no `view.page`: they are rejected with a pointer to `pagination`.",
           "Merged cells: `rowSpan: true` on a column merges consecutive rows with equal values into one cell; `rowSpan: { by, within, blanks }` reads another field (`by`), requires at most 8 more fields to be equal (`within`) and merges empty cells too (`blanks`). `colSpan: 2` lets every cell of the column cover the next column as well (1 to 2,000); `colSpan: { field }` reads the number from the row, and `colSpan: { rules: [{ when, span, field }] }` (at most 20 rules) applies the first rule whose `when`, a condition like the one of `conditional`, matches. A cell covers rows or columns, never both: a column has `rowSpan` or `colSpan`, and one with both is rejected (`conflicting-properties`; `rowSpan: false` and `colSpan: 1` are off and do not count).",
-          "What merged cells cost: for every row the grid compares one value per column with `rowSpan` and one per `within` field, and tests every `colSpan` rule and `field` of all columns (a number above 1 counts as one). It spends at most 262,144 such checks on the rows of one merged cell: up to 32 checks a row a merged cell covers 8,192 rows, up to 64 it covers 4,096, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (`limit-exceeded`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than 32 checks. The columns have at most 4,096 `colSpan` rules and fields in all (`limit-exceeded`), beyond which the grid would ignore the `colSpan` of the remaining columns.",
+          "What merged cells cost: for every row the grid compares one value per column with `rowSpan` and one per `within` field, and tests every `colSpan` rule and `field` of all columns (a number above 1 counts as one). It spends at most 262,144 such checks on the rows of one merged cell: up to 32 checks a row a merged cell covers 8,192 rows, up to 64 it covers 4,096, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (`limit-exceeded`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than 32 checks. The columns have at most 4,096 `colSpan` rules and fields in all (`limit-exceeded`), beyond which the grid would ignore the `colSpan` of the remaining columns. Only the columns the grid shows count: not a hidden column, nor one that a folded column group (`view.collapsedColumnGroups`) leaves out; with a `pivot` every column counts. A list in `view.hidden` replaces the columns' own `hidden`: the columns it names are hidden, and a column with `hidden: true` that it leaves out is shown and counts; without the list, `hidden: true` hides a column.",
           "Charts: `charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live, axis, filterByCategory }]` (at most 8) draws charts of the rows next to the grid; `charting: true` also lets the user create and change charts. Every chart needs an `id` (1 to 64 characters, unique). `type` is `column`, `bar`, `line`, `area`, `pie`, `donut` or `scatter`; `category` names the column whose values are the categories; `series` names at most 50 number columns (any column with `aggregate: \"count\"`), each once. `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `none`) combines the rows of a category, `stack` is `none`, `stacked` or `percent`, `order` is `data`, `category`, `value` or `valueAsc`, `placement` is `below`, `side` or `dialog`, `rows: { start, end }` charts a part of the view rows. A scatter chart reads x from a number or date `category`, or from its first series. `source: \"pivot\"` charts the pivot on display: its `series` are generated `pivot:` column ids, or left out for the totals; it needs a pivot with `rows` and `values` in the document (`pivot` or `view.pivot`), without which there is nothing to chart, and is rejected otherwise (`invalid-property`).",
           "A chart is rejected when the grid would draw something else than it says. A `pie` or `donut` draws one series: name one (more than one that `hiddenSeries` does not list is `invalid-property`; so is a pie of the pivot that names none while the pivot has several values or any `columns`). `axis: \"time\"` puts the dates of a date column on a time scale: it needs `type` `column`, `line` or `area` and a `category` that names a column with `type: \"date\"`; a `scatter` chart over a date column has calendar ticks without it. `filterByCategory: true` lets a click on a value (or Enter on it) filter the grid to that category, reported by `ae-grid-filter` with `source: \"user\"`; it needs a `category` and is not for `scatter`, `aggregate: \"none\"`, `rows` or `source: \"pivot\"`. Keys that do not go together are `conflicting-properties`.",
           "A chart draws one value per series and category: `series` times `maxCategories` (1 to 2,000, 100 when left out) is at most 5,000 for one chart, where the grid would otherwise cut the categories (`limit-exceeded`). A chart of more than 250 values is drawn as one line or shape per series without value labels, and its table (`table: true`) is shown a page at a time. The charts are part of the view (`view.charts`); a chart the user creates or changes is reported by `ae-grid-view-change`.",
@@ -12564,28 +12828,48 @@
           "attribute": "max",
           "type": "number",
           "default": "undefined",
-          "description": "Maximum value for number inputs"
+          "description": "Maximum value for number inputs",
+          "schema": {
+            "type": "number",
+            "minimum": -1000000000000000,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "maxlength",
           "attribute": "maxlength",
           "type": "number",
           "default": "undefined",
-          "description": "Maximum length for text inputs"
+          "description": "Maximum length for text inputs",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "min",
           "attribute": "min",
           "type": "number",
           "default": "undefined",
-          "description": "Minimum value for number inputs"
+          "description": "Minimum value for number inputs",
+          "schema": {
+            "type": "number",
+            "minimum": -1000000000000000,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "minlength",
           "attribute": "minlength",
           "type": "number",
           "default": "undefined",
-          "description": "Minimum length for text inputs"
+          "description": "Minimum length for text inputs",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "name",
@@ -12632,7 +12916,12 @@
           "attribute": "step",
           "type": "number",
           "default": "undefined",
-          "description": "Step value for number inputs"
+          "description": "Step value for number inputs",
+          "schema": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "type",
@@ -12754,10 +13043,20 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
-          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`)."
+          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).",
+          "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
         ],
         "example": null
       }
@@ -13061,7 +13360,12 @@
           "attribute": "current-page",
           "type": "number",
           "default": "1",
-          "description": "The current active page (1-indexed)"
+          "description": "The current active page (1-indexed). A page outside 1 to `totalPages` is shown as the nearest page that exists; the property keeps the value it was given.",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
         },
         {
           "name": "showFirstLast",
@@ -13082,7 +13386,12 @@
           "attribute": "sibling-count",
           "type": "number",
           "default": "1",
-          "description": "Number of page buttons to show on each side of current page"
+          "description": "Number of page buttons on each side of the current page in the middle of the range: a whole number from 0 to 10, a larger number counts as 10. Near the first or last page the buttons without room on one side are drawn on the other; the element draws at most 25 page buttons and gaps.",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          }
         },
         {
           "name": "size",
@@ -13096,7 +13405,12 @@
           "attribute": "total-pages",
           "type": "number",
           "default": "1",
-          "description": "The total number of pages"
+          "description": "The total number of pages: a whole number from 0 to 9,007,199,254,740,991. Without pages no page button is drawn.",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
         }
       ],
       "events": [
@@ -13129,7 +13443,41 @@
           "description": "The pagination list element"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`siblingCount` is a whole number from 0 to 10, and the element draws at most 25 page buttons and gaps in all. In the middle of the range that is `siblingCount` pages on each side of the current page; near the first or last page the pages that have no room on one side are drawn on the other, so the row keeps its length: page 1 of 80 with 10 siblings shows pages 1 to 23, a gap and page 80. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-popover",
@@ -13164,7 +13512,12 @@
           "attribute": "offset",
           "type": "number",
           "default": "8",
-          "description": "Distance in pixels from the trigger"
+          "description": "Distance in pixels from the trigger",
+          "schema": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          }
         },
         {
           "name": "open",
@@ -13224,7 +13577,41 @@
           "description": "The trigger container"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`offset` is a number of pixels from -10,000 to 10,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-progress",
@@ -13266,7 +13653,12 @@
           "attribute": "max",
           "type": "number",
           "default": "100",
-          "description": "The maximum value (default: 100)"
+          "description": "The maximum value (default: 100)",
+          "schema": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "showLabel",
@@ -13294,7 +13686,12 @@
           "attribute": "value",
           "type": "number",
           "default": "0",
-          "description": "The current progress value (0-100)"
+          "description": "The current progress value (0-100)",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "variant",
@@ -13324,7 +13721,41 @@
           "description": "The progress track/background"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`value` is a number from 0 to 1e15 and `max` a number greater than 0 and at most 1e15; a `value` above `max` shows a full bar. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-radio",
@@ -13684,7 +14115,16 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -14075,14 +14515,24 @@
           "attribute": "maxlength",
           "type": "number",
           "default": "undefined",
-          "description": "Maximum length"
+          "description": "Maximum length",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "minlength",
           "attribute": "minlength",
           "type": "number",
           "default": "undefined",
-          "description": "Minimum length"
+          "description": "Minimum length",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "name",
@@ -14124,7 +14574,12 @@
           "attribute": "rows",
           "type": "number",
           "default": "4",
-          "description": "Number of visible text rows"
+          "description": "Number of visible text rows",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
         },
         {
           "name": "showCount",
@@ -14198,7 +14653,41 @@
           "description": "The wrapper around the textarea"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`rows` is a whole number from 1 to 1,000; `minlength` and `maxlength` are whole numbers from 0 to 1,000,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-toast",
@@ -14212,7 +14701,12 @@
           "attribute": "duration",
           "type": "number",
           "default": "5000",
-          "description": "Auto-dismiss duration in milliseconds (0 = sticky)"
+          "description": "Auto-dismiss duration in milliseconds (0 = sticky). The longest time a browser timer keeps\nis 2,147,483,647 ms (about 24.8 days); a longer duration counts as that.",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         },
         {
           "name": "message",
@@ -14301,7 +14795,41 @@
           "description": "Main container"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`duration` is a number of milliseconds from 0 (the toast stays until it is closed) to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-tooltip",
@@ -14329,14 +14857,24 @@
           "attribute": "hide-delay",
           "type": "number",
           "default": "100",
-          "description": "Delay in milliseconds before hiding on mouse leave/blur"
+          "description": "Delay in milliseconds before hiding on mouse leave/blur, at most 2,147,483,647",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         },
         {
           "name": "hoverDelay",
           "attribute": "hover-delay",
           "type": "number",
           "default": "100",
-          "description": "Delay in milliseconds before showing on hover/focus"
+          "description": "Delay in milliseconds before showing on hover/focus, at most 2,147,483,647 (the longest time a browser timer keeps)",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         },
         {
           "name": "open",
@@ -14406,7 +14944,41 @@
           "description": "The tooltip container"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`hoverDelay` and `hideDelay` are numbers of milliseconds from 0 to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-tree-item",
@@ -15209,7 +15781,12 @@
           "attribute": "indent-size",
           "type": "number",
           "default": "20",
-          "description": "Pixels to indent each depth level"
+          "description": "Pixels to indent each depth level",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          }
         },
         {
           "name": "label",
@@ -15348,11 +15925,21 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
           "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
-          "A tree has at most 10,000 nodes in all and 16 levels."
+          "A tree has at most 10,000 nodes in all and 16 levels.",
+          "`indentSize` is a number of pixels from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
         ],
         "example": null
       }

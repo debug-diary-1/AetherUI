@@ -62,6 +62,7 @@ class ZipFile {
   private chunks: Uint8Array[] = [];
   private packed = 0;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private pump: Promise<void> | null = null;
 
   constructor(
@@ -76,6 +77,7 @@ class ZipFile {
     };
     this.writer = stream.writable.getWriter();
     const reader = stream.readable.getReader();
+    this.reader = reader;
     this.pump = (async () => {
       for (;;) {
         const { done, value } = await reader.read();
@@ -84,6 +86,18 @@ class ZipFile {
         this.packed += value.length;
       }
     })();
+    // A file that is dropped (`cancel()`) is never closed: its failure is then nobody's.
+    this.pump.catch(() => {});
+  }
+
+  /**
+   * Drop the file: an export was stopped. What the compressor holds is thrown away, and a
+   * `write()` or `close()` that waits for it rejects instead of waiting.
+   */
+  cancel(): void {
+    const ignore = (): void => {};
+    this.writer?.abort().catch(ignore);
+    this.reader?.cancel().catch(ignore);
   }
 
   /** Bytes written so far, before compression. */
@@ -128,6 +142,8 @@ export class ZipWriter {
   private readonly time: number;
   private readonly date: number;
   readonly canDeflate = deflateAvailable();
+  /** The file begun last. */
+  private open: ZipFile | null = null;
 
   constructor(now = new Date()) {
     this.time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
@@ -157,7 +173,13 @@ export class ZipWriter {
 
   /** Start a file that is written in pieces. Close it before starting another. */
   begin(name: string, compress: boolean): ZipFile {
-    return new ZipFile(this, name, compress && this.canDeflate);
+    this.open = new ZipFile(this, name, compress && this.canDeflate);
+    return this.open;
+  }
+
+  /** Drop the file that is being written: the archive will not be finished. */
+  cancel(): void {
+    this.open?.cancel();
   }
 
   /** Append a finished file: local header, then its data. */
@@ -680,6 +702,11 @@ export class XlsxWriter implements RowSink {
     this.xml += `${xml}</row>`;
     this.flush(false);
     return true;
+  }
+
+  /** The export was stopped: nothing waits for the compressor any more. */
+  cancel(): void {
+    this.zip.cancel();
   }
 
   /** Hand encoded pieces to the archive (and to the compressor, which applies backpressure). */

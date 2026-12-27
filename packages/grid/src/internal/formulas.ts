@@ -41,6 +41,7 @@ const ROW_MESSAGES: Record<string, MessageKey> = {
   [ROW_MARKERS[1]]: 'formulaDivisionByZero',
   [ROW_MARKERS[2]]: 'formulaWrongValue',
   [ROW_MARKERS[3]]: 'formulaNotANumber',
+  [ROW_MARKERS[4]]: 'formulaReadsError',
 };
 
 /**
@@ -89,6 +90,22 @@ export function formulasLayer(): FormulasLayer {
   let planKey = '';
   let plannedFor: readonly unknown[] | null = null;
   let reported = '[]';
+  let unshownKey = '';
+
+  /**
+   * Tell the pipeline which calculated columns are not on display (hidden, or in a collapsed
+   * column group): it leaves those for when something reads them.
+   */
+  const show = () => {
+    if (!pipeline || !host) return;
+    const unshown: string[] = [];
+    const shown = host.layout.byId;
+    for (const entry of plan) if (!shown.has(entry.col.id)) unshown.push(entry.col.id);
+    const key = unshown.join('\u0001');
+    if (key === unshownKey) return;
+    unshownKey = key;
+    pipeline.calcShow(new Set(unshown));
+  };
 
   const sync = (columns: ColumnLookup) => {
     if (!pipeline || columns.all === plannedFor) return;
@@ -159,8 +176,12 @@ export function formulasLayer(): FormulasLayer {
           if (whole !== undefined && shown === ISSUE_MARKERS[entry.issue?.code ?? 'big-integer']) {
             description = whole;
           } else if (whole !== undefined && shown.startsWith('#')) description = whole;
-          else if (shown.startsWith('#') && ROW_MESSAGES[shown])
-            description = text(ROW_MESSAGES[shown]);
+          else if (shown.startsWith('#') && ROW_MESSAGES[shown]) {
+            // By the row's own code: text that reads like a marker is a value. (A cell painted
+            // earlier whose row is not held any more is described by what it shows.)
+            const code = (pipeline as Pipeline).calcCode(entry.col, grid.view.sourceAt(row));
+            if (code < 0 || ROW_MARKERS[code] === shown) description = text(ROW_MESSAGES[shown]);
+          }
         }
         // The description is this layer's piece of the attribute; a note keeps its own.
         if (description !== undefined) {
@@ -195,11 +216,14 @@ export function formulasLayer(): FormulasLayer {
     // Called right before the pipeline runs: the plan follows the columns.
     extendQuery(_query, columns) {
       sync(columns);
+      show();
     },
 
     afterPaint(window) {
       if (!host || !pipeline || !msg) return;
       if (plan.length === 0 && reported === '[]') return;
+      // A column that came on display is computed from now on.
+      show();
       const columns: ColumnLookup = {
         get: (id) => (host as GridHost).column(id),
         all: plannedFor as ColumnLookup['all'],

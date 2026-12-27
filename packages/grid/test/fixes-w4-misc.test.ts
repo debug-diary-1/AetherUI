@@ -1281,6 +1281,7 @@ describe('ae-grid fourth-round fixes', () => {
         columnCount: 1,
         truncated: false,
         pageCount: pages,
+        pageCountExact: true,
       });
 
       await grid.exportPdf(paper);
@@ -1311,7 +1312,9 @@ describe('ae-grid fourth-round fixes', () => {
           const start = { ...seen.starts[0] };
           if (format === 'pdf') {
             expect(start.pageCount).to.equal(seen.done[0].pageCount);
+            expect(start.pageCountExact).to.equal(true);
             delete start.pageCount;
+            delete start.pageCountExact;
           }
           expect(start).to.deep.equal({ format, rowCount: 120, columnCount: 2, truncated: false });
           expect(blob.size).to.equal(seen.done[0].size);
@@ -1520,9 +1523,27 @@ describe('ae-grid fourth-round fixes', () => {
         await wait(700);
         const button = cancelButton(grid) as HTMLButtonElement;
         expect(button.textContent).to.equal('Close');
+        // Inside the grid, also when the grid becomes as narrow as a small phone.
+        const overflow = () => {
+          const box = (notice(grid) as HTMLElement).getBoundingClientRect();
+          const within = grid.getBoundingClientRect();
+          return [within.left - box.left, box.right - within.right, box.bottom - within.bottom]
+            .map((px) => Math.max(0, Math.round(px)))
+            .join();
+        };
+        expect(overflow()).to.equal('0,0,0');
+        for (const width of ['280px', '']) {
+          grid.style.width = width;
+          await wait(100);
+          expect(overflow(), width).to.equal('0,0,0');
+          const el = notice(grid) as HTMLElement;
+          expect(el.scrollWidth - el.clientWidth, width).to.equal(0);
+        }
         const at = button.getBoundingClientRect();
         await mouse(at.left + at.width / 2, at.top + at.height / 2);
         await until(() => notice(grid) === null, 'the notice to close');
+        // The press moved focus to the button, and the button is gone: focus is in the cell.
+        expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
         // Escape in a cell closes one that stays, too.
         await fromMenu(grid, 'pdf');
         await until(() => seen.done.length === 2, 'the second export', 20_000);

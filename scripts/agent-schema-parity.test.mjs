@@ -148,6 +148,8 @@ test('what a grid would ignore or cut is refused by the schema file and the vali
   const rule = { when: { op: 'blank' }, span: 2 };
   const wide = (count) =>
     Array.from({ length: count }, (_, index) => ({ id: `w${index}`, colSpan: 2 }));
+  const hiding = (list, id) =>
+    list.map((column) => (column.id === id ? { ...column, hidden: true } : column));
   for (const [props, id] of [
     [{ columns, charts: [chart({ type: 'pie', series: ['amount', 'units'] })] }, 'charts'],
     [
@@ -178,6 +180,28 @@ test('what a grid would ignore or cut is refused by the schema file and the vali
       },
       'merged-cells',
     ],
+    // A view that lists hidden columns says so for every column: `w3` is shown again.
+    [
+      { columns: [{ id: 'a', rowSpan: true }, ...hiding(wide(32), 'w3')], view: { hidden: [] } },
+      'merged-cells',
+    ],
+    // A group that cannot be folded shows all its columns, whatever the view lists.
+    [
+      {
+        columns: [{ id: 'a', rowSpan: true }, ...wide(32)],
+        columnGroups: [{ id: 'pair', children: ['w3', 'w4'] }],
+        view: { collapsedColumnGroups: ['pair'] },
+      },
+      'merged-cells',
+    ],
+    // With a pivot the grid lays out other columns, and every column of the document counts.
+    [
+      {
+        columns: [{ id: 'a', rowSpan: true }, ...hiding(wide(32), 'w3'), ...columns],
+        pivot,
+      },
+      'merged-cells',
+    ],
   ]) {
     const result = validateAgentUi(grid(props));
     assert.equal(accepts(grid(props)), true, `schema: ${JSON.stringify(props).slice(0, 200)}`);
@@ -200,6 +224,22 @@ test('what a grid would ignore or cut is refused by the schema file and the vali
     {
       columns,
       charts: [chart({ type: 'pie', series: ['amount', 'units'], hiddenSeries: ['units'] })],
+    },
+    // Columns the grid does not lay out cost it nothing: hidden by the column, by the view,
+    // or left out by a folded group.
+    { columns: [{ id: 'a', rowSpan: true }, ...hiding(wide(32), 'w3')] },
+    { columns: [{ id: 'a', rowSpan: true }, ...wide(32)], view: { hidden: ['w3'] } },
+    {
+      columns: [{ id: 'a', rowSpan: true }, ...wide(32)],
+      columnGroups: [{ id: 'pair', children: ['w3', 'w4'], collapsible: true }],
+      view: { collapsedColumnGroups: ['pair'] },
+    },
+    {
+      columns: Array.from({ length: 196 }, (_, index) => ({
+        id: `c${index}`,
+        colSpan: { field: 'n', rules: Array.from({ length: 20 }, () => rule) },
+        ...(index === 40 ? { hidden: true } : {}),
+      })),
     },
   ]) {
     assert.equal(validateAgentUi(grid(props)).ok, true, JSON.stringify(props).slice(0, 200));

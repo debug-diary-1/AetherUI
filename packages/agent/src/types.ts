@@ -60,6 +60,7 @@ export interface AgentUiValueSchema {
   readonly additionalProperties?: boolean | AgentUiValueSchema;
   readonly propertyNames?: {
     readonly maxLength?: number;
+    readonly 'x-maxUnits'?: number;
     readonly 'x-ref'?: string;
     readonly 'x-generatedPrefixes'?: readonly string[];
     readonly 'x-generatedMaxLength'?: number;
@@ -128,6 +129,13 @@ export interface AgentUiValueSchema {
   readonly 'x-generatedPrefixes'?: readonly string[];
   /** With `x-generatedPrefixes`: how long a generated id may be, in place of `maxLength`. */
   readonly 'x-generatedMaxLength'?: number;
+  /**
+   * The most UTF-16 code units the text may have, next to `maxLength`, which counts characters:
+   * a character outside the Basic Multilingual Plane is one character and two units. For text a
+   * component cuts by units (a grid column id), so that the text a document writes is the text
+   * the component keeps. An id the component generates (`x-generatedPrefixes`) is not counted.
+   */
+  readonly 'x-maxUnits'?: number;
   /**
    * A list of objects that holds two lists in one: the items whose `property` is text that
    * starts with one of `prefixes`, and the others. Neither may hold more than `maxItems`.
@@ -239,7 +247,10 @@ export interface AgentUiComponentContract {
   /**
    * Names that are not properties of the element but that a document may try as one (a name
    * of an earlier version, a method or an option of one), each with what to say. Refused as
-   * `unknown-property`, and the issue gives the text.
+   * `unknown-property`, and the issue gives the text. The names here and under `hostOnly`
+   * mean the same wherever they are written, so a key of that name inside a property (an
+   * option of a method written into `pagination`, say) is refused with the same text, unless
+   * the object knows the key or has a reason of its own for it (`x-refusedKeys`).
    */
   notProperties?: { readonly [name: string]: string };
   /**
@@ -326,6 +337,30 @@ export interface AgentUiColumnRules {
     readonly maxRun: number;
     readonly maxWork: number;
     readonly maxTests: number;
+    /**
+     * Which columns the component lays out, so that only those count. A view (`viewKey`) that
+     * lists hidden columns (`viewHiddenKey`) decides alone which are hidden: a column the list
+     * names is left out, and a column's own flag (`hiddenKey`) is not read, so a flagged column
+     * the list leaves out counts. `hiddenKey` applies only when the view has no such list. A
+     * column is also left out when a group of columns (`groupsKey`,
+     * nested under `childrenKey`) that can be folded (`foldableKey`) is listed as folded by
+     * the view (`foldedKey`) and does not keep the column (`showsKey`, or else its first
+     * column in the view's order, `orderKey`). Where one of `everyColumnWhen` is set the
+     * component lays out other columns, and every column counts. Without `shown` every column
+     * counts.
+     */
+    readonly shown?: {
+      readonly hiddenKey: string;
+      readonly viewKey: string;
+      readonly viewHiddenKey: string;
+      readonly orderKey: string;
+      readonly groupsKey: string;
+      readonly childrenKey: string;
+      readonly foldableKey: string;
+      readonly showsKey: string;
+      readonly foldedKey: string;
+      readonly everyColumnWhen: readonly (readonly string[])[];
+    };
   };
   /**
    * Charts, each an object in one of `lists` (a property, or a key of a property). A chart

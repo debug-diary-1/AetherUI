@@ -35,6 +35,7 @@ import {
 } from './pagination.js';
 import type { PageSource, ServerPaging } from './pagination.js';
 import { SelectionModel } from './selection.js';
+import { fromClass, holdsFocus, pressTracker } from './press.js';
 import { createLevelsUi } from './server-levels.js';
 import type { LevelsUi } from './server-levels.js';
 import {
@@ -723,6 +724,8 @@ export function remoteLayer(): RemoteLayer {
   const valueRequests = new Map<number, ValueRequest>();
   const painted = new WeakMap<HTMLElement, string>();
   let ui: LevelsUi | null = null;
+  /** Presses on a Retry button that were acted on when the pointer went down. */
+  const retryPress = pressTracker();
 
   /** Tell the page, soon, that it need not answer a request. Only requests it has heard of. */
   function cancel(id: number, at: number, reason: CancelReason): void {
@@ -1928,6 +1931,19 @@ export function remoteLayer(): RemoteLayer {
       });
       h.setRowPainter(ROW_SERVER_GROUP, { paint: ui.paintGroup });
       h.setRowPainter(ROW_SERVER_TOTAL, { paint: ui.paintTotal });
+      // The Retry button of rows that failed asks again when the pointer goes down on it, and
+      // on a click that no press came before (`click()`, assistive technology).
+      h.body.addEventListener('click', (event) => {
+        if (retryPress.ends() || event.button !== 0 || !fromClass(event, 'retry-button')) return;
+        const view = live();
+        const i = rowIndexOf(event, h);
+        if (!view || i < 0 || i >= view.store.viewCount) return;
+        if (view.store.view.kindAt(i) !== ROW_REMOTE_ERROR) return;
+        const colId = h.active?.col.col.id ?? h.layout.cols[0]?.col.id;
+        if (colId !== undefined) h.setActive(i, colId, holdsFocus(h.body), false);
+        const at = view.store.at(i);
+        if (at) retry(view, at.level, Math.floor(at.index / view.store.size));
+      });
     },
 
     disconnect() {
@@ -2408,6 +2424,7 @@ export function remoteLayer(): RemoteLayer {
     pointerdown(event, hit) {
       const view = live();
       const h = host;
+      retryPress.begin();
       if (!view || !h || event.button !== 0) return false;
       const s = view.store;
       if (!hit) {
@@ -2423,7 +2440,10 @@ export function remoteLayer(): RemoteLayer {
                 target instanceof HTMLElement && target.classList.contains('retry-button'),
             );
           const at = onRetry ? s.at(i) : null;
-          if (at) retry(view, at.level, Math.floor(at.index / s.size));
+          if (at) {
+            retryPress.acted();
+            retry(view, at.level, Math.floor(at.index / s.size));
+          }
           return true;
         }
       }

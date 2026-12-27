@@ -52,6 +52,11 @@ interface Run {
   names: NameRegistry | undefined;
   /** The values a whole document may still hold; checking stops when it runs out. */
   total: ValueCount | undefined;
+  /**
+   * Keys that mean the same wherever they are written and that no document sets, with the
+   * reason: an object that does not know such a key says why, unless it has a reason of its own.
+   */
+  refused: { readonly [name: string]: string } | undefined;
 }
 
 /** A count of strings, numbers, booleans and nulls shared by every property of a document. */
@@ -270,10 +275,32 @@ function maxLengthOf(
     : schema.maxLength;
 }
 
+/** Whether text is longer in UTF-16 code units than its schema allows (`x-maxUnits`). */
+function overUnits(
+  value: string,
+  schema: {
+    readonly 'x-maxUnits'?: number;
+    readonly 'x-generatedPrefixes'?: readonly string[];
+  },
+): boolean {
+  const units = schema['x-maxUnits'];
+  return (
+    units !== undefined &&
+    value.length > units &&
+    !isGenerated(value, schema['x-generatedPrefixes'])
+  );
+}
+
+function unitsMessage(what: 'Text' | 'Keys', units: number): string {
+  return `${what} must be at most ${units} UTF-16 code units long: a character outside the Basic Multilingual Plane counts as two.`;
+}
+
 function checkString(value: string, schema: AgentUiValueSchema, path: string, run: Run): void {
   const maxLength = maxLengthOf(value, schema);
   if (maxLength !== undefined && !hasAtMost(value, maxLength)) {
     report(run, path, 'limit-exceeded', `Text must be at most ${maxLength} characters long.`);
+  } else if (overUnits(value, schema)) {
+    report(run, path, 'limit-exceeded', unitsMessage('Text', schema['x-maxUnits'] as number));
   } else if (schema.minLength !== undefined && !hasAtLeast(value, schema.minLength)) {
     report(
       run,
@@ -481,7 +508,7 @@ function checkObject(
     } else if (Object.hasOwn(properties, key)) {
       copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
-      const reason = reasonFor(schema['x-refusedKeys'], key);
+      const reason = reasonFor(schema['x-refusedKeys'], key) ?? reasonFor(run.refused, key);
       report(
         run,
         keyPath,
@@ -497,6 +524,8 @@ function checkObject(
         'limit-exceeded',
         `Keys must be at most ${maxLengthOf(key, names)} characters.`,
       );
+    } else if (names && overUnits(key, names)) {
+      report(run, keyPath, 'limit-exceeded', unitsMessage('Keys', names['x-maxUnits'] as number));
     } else if (additional !== true) {
       if (keyRef !== undefined && !isGenerated(key, generated))
         run.names?.references.push({ kind: keyRef, name: key, path: keyPath });
@@ -645,6 +674,7 @@ export function checkValueAgainstSchema(
   names?: NameRegistry,
   issueLimit = Infinity,
   total?: ValueCount,
+  refused?: { readonly [name: string]: string },
 ): unknown {
   return check(value, schema, path, {
     issues,
@@ -653,6 +683,7 @@ export function checkValueAgainstSchema(
     spent: undefined,
     names,
     total,
+    refused,
   });
 }
 

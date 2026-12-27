@@ -490,6 +490,16 @@ export class Pipeline {
   private calcById = new Map<string, CalcColumn>();
   readonly calcResults = new Map<string, CalcResult>();
   private calcRunning: { epoch: number; plan: CalcColumn[]; done: Promise<void> } | null = null;
+  /**
+   * Calculated columns that are not on display, by id (the formulas layer says which), and of
+   * those the ones that were read since the rows were set. What is neither on display nor read
+   * (by a query, by a column that is computed, by anything that reads a cell) is left for when
+   * it is: `calcLater`, for large data only. `calcAsks` counts what was taken out of it.
+   */
+  private calcUnshown: ReadonlySet<string> = new Set<string>();
+  private calcAsked = new Set<string>();
+  private calcLater: ReadonlySet<string> = new Set<string>();
+  private calcAsks = 0;
   /** The column being filled on the main thread, by column id (at most one at a time). */
   private calcFills = new Map<string, CalcFill>();
   /** Cells computed ahead of their columns (the rows on display), by column id and source index. */
@@ -522,6 +532,8 @@ export class Pipeline {
   private calcWaiting = new Map<number, (result: CoreCalcResult | 'capped' | null) => void>();
   /** Called when results arrived or changed outside of `run()`'s own answer. */
   onCalcChange: (() => void) | null = null;
+  /** Called (in a microtask) when reading a cell started a computation: the grid is busy. */
+  onCalcStart: (() => void) | null = null;
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -539,6 +551,8 @@ export class Pipeline {
     this.lastNeeded.clear();
     // Calculated columns slice: results belong to the rows they were computed from.
     this.calcResults.clear();
+    this.calcAsked.clear();
+    this.calcSort();
     this.calcChars = 0;
     this.calcJudged = false;
     this.calcRefused.clear();
@@ -715,6 +729,70 @@ export class Pipeline {
     this.calcJudged = false;
     this.calcRefused.clear();
     this.calcRowSteps.clear();
+    for (const id of this.calcAsked) if (!wanted.has(id)) this.calcAsked.delete(id);
+    this.calcSort();
+  }
+
+  /**
+   * Which calculated columns are not on display. One that is, from now on, is computed with the
+   * rest; one that is no longer and has no result yet is left for when it is read.
+   */
+  calcShow(unshown: ReadonlySet<string>): void {
+    this.calcUnshown = unshown;
+    const before = this.calcLater;
+    this.calcSort();
+    let fewer = false;
+    for (const id of before) if (!this.calcLater.has(id)) fewer = true;
+    if (fewer) this.calcTake(true);
+  }
+
+  /**
+   * Settle what is left for later: a column that is not on display, was not read, and is read
+   * by no column that is computed. Large data only: small data is complete before anything
+   * reads it, as ever. (The plan lists each column after the ones it reads.)
+   */
+  private calcSort(): void {
+    const later = new Set<string>();
+    const source = this.source;
+    if (source && source.rowCount >= WORKER_ROW_THRESHOLD && this.calcUnshown.size > 0) {
+      const read = new Set<string>();
+      for (let k = this.calc.length - 1; k >= 0; k--) {
+        const entry = this.calc[k];
+        const id = entry.col.id;
+        if (this.calcUnshown.has(id) && !this.calcAsked.has(id) && !read.has(id)) {
+          later.add(id);
+          continue;
+        }
+        for (const dep of entry.deps) if (dep.formula !== undefined) read.add(dep.id);
+      }
+    }
+    this.calcLater = later;
+  }
+
+  /**
+   * These columns are read now: none of them is left for later any more. Returns whether one
+   * was. With `start`, what that leaves to compute is started (a query does that itself).
+   */
+  private calcAsk(cols: Iterable<Col | null | undefined>, start: boolean): boolean {
+    if (this.calcLater.size === 0) return false;
+    let asked = false;
+    for (const col of cols) {
+      if (!col || col.formula === undefined || !this.calcLater.has(col.id)) continue;
+      this.calcAsked.add(col.id);
+      asked = true;
+    }
+    if (!asked) return false;
+    this.calcSort();
+    this.calcTake(start);
+    return true;
+  }
+
+  /** Columns were taken out of what is left for later: a computation under way goes on to them. */
+  private calcTake(start: boolean): void {
+    this.calcAsks++;
+    if (!start || !this.source || this.calcRunning || this.calcDue().length === 0) return;
+    void this.calcStart();
+    queueMicrotask(() => this.onCalcStart?.());
   }
 
   /** Forget the cells computed ahead of their columns. */
@@ -812,6 +890,19 @@ export class Pipeline {
       else stale.push(entry);
     }
     return stale;
+  }
+
+  /** The planned columns without a result whose turn it is: not the ones left for later. */
+  private calcDue(): CalcColumn[] {
+    const stale = this.calcStale();
+    if (this.calcLater.size === 0) return stale;
+    const due: CalcColumn[] = [];
+    for (const entry of stale) {
+      if (!this.calcLater.has(entry.col.id)) due.push(entry);
+      // (One that reads a column that cannot be computed is settled now, as its turn would.)
+      else this.calcBroken(entry);
+    }
+    return due;
   }
 
   /** A column the formula reads cannot be computed: neither can this one. */
@@ -1032,6 +1123,8 @@ export class Pipeline {
     let now = performance.now();
     const started = now;
     const first = fill.filled;
+    // (The codes are the columns' own arrays: nothing writes into them while this runs.)
+    const codes = this.calcDepCodes(entry);
     while (fill.filled < n) {
       if (now >= deadline) return false;
       // Not worth the wait: at the pace measured so far the rest takes several times what is
@@ -1052,6 +1145,7 @@ export class Pipeline {
         rowCount: n,
         from,
         to,
+        errs: codes ? codes.map((rows) => (rows ? rows.subarray(from, to) : null)) : undefined,
       });
       if (Array.isArray(fill.data)) {
         const rows = part.data as Array<string | null>;
@@ -1086,7 +1180,7 @@ export class Pipeline {
    */
   private calcLocal(budget: number): boolean {
     const deadline = performance.now() + budget;
-    for (const entry of this.calcStale()) {
+    for (const entry of this.calcDue()) {
       if (this.calcBroken(entry)) continue;
       const fill = this.calcPrepare(entry);
       if (fill && !this.calcFill(fill, deadline, true)) return false;
@@ -1110,7 +1204,7 @@ export class Pipeline {
         if (!(await this.calcRenew()) || !current()) return;
         until = performance.now() + CALC_SLICE_MS;
       }
-      const entry = this.calcStale()[0];
+      const entry = this.calcDue()[0];
       if (!entry) return;
       if (this.calcBroken(entry)) continue;
       // Large data: the columns the formula reads are reduced to keys in slices first.
@@ -1149,7 +1243,7 @@ export class Pipeline {
     for (;;) {
       // Text a formula reads was written meanwhile: the bounds first.
       if (!this.calcJudged && (!(await this.calcRenew()) || !current())) return;
-      const entry = this.calcStale()[0];
+      const entry = this.calcDue()[0];
       if (!entry) return;
       if (this.calcBroken(entry)) continue;
       const source = this.source as RowSource;
@@ -1188,6 +1282,10 @@ export class Pipeline {
         data.length = n;
       } else data = new Float64Array(n);
       let codes: Uint8Array | null = null;
+      // The rows in error of the calculated columns this one reads go with every stretch, as
+      // they are then (a stretch is copied on its way). A write meanwhile computes the column
+      // once more, below.
+      const read = this.calcDepCodes(entry);
       let chars = 0;
       let size = CALC_CHUNK_ROWS;
       let outcome: 'done' | 'again' | 'capped' = 'done';
@@ -1208,6 +1306,7 @@ export class Pipeline {
               from: at,
               to,
               cap: GRID_FORMULA_TEXT - this.calcChars - chars,
+              errs: read ? read.map((rows) => (rows ? rows.slice(at, to) : null)) : undefined,
             } satisfies CoreCalc,
           });
         });
@@ -1258,9 +1357,20 @@ export class Pipeline {
     const running = this.calcRunning;
     if (running && running.epoch === epoch && running.plan === plan) return running.done;
     const started = { epoch, plan, done: Promise.resolve() };
+    let asks = this.calcAsks;
     const finish = () => {
       if (this.calcRunning !== started) return;
       this.calcRunning = null;
+      // A column that was read just as this ended is computed next, before the grid is told.
+      if (
+        asks !== this.calcAsks &&
+        this.source === source &&
+        this.calc === plan &&
+        this.calcDue().length > 0
+      ) {
+        void this.calcStart();
+        return;
+      }
       this.onCalcChange?.();
     };
     const work = async () => {
@@ -1272,6 +1382,7 @@ export class Pipeline {
       if (!this.calcJudged && !(await this.calcRenew())) return;
       if (this.source !== source || this.calc !== plan) return;
       const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
+      asks = this.calcAsks;
       if (worker) await this.calcRemote(worker, plan);
       if (this.source !== source || this.calc !== plan) return;
       // A Worker that failed started a new epoch: this computation goes on under it, here.
@@ -1290,24 +1401,71 @@ export class Pipeline {
 
   /** Whether a query reads a calculated column: its sort, filters, groups, aggregates or pivot. */
   private readsCalc(query: PipelineQuery): boolean {
-    const calc = (col: Col | null) => col !== null && col.formula !== undefined;
-    const advanced = (node: AdvancedNode): boolean =>
-      'items' in node ? node.items.some(advanced) : calc(node.col);
-    if (query.sort.some((item) => calc(item.col))) return true;
-    if (query.filters.some((spec) => calc(spec.col))) return true;
-    if (query.quickFilter && query.quickFilterCols.some(calc)) return true;
-    if (query.advanced && advanced(query.advanced)) return true;
+    return this.calcOf(query).length > 0;
+  }
+
+  /** The calculated columns a query reads. */
+  private calcOf(query: PipelineQuery): Col[] {
+    const cols: Col[] = [];
+    const add = (col: Col | null) => {
+      if (col !== null && col.formula !== undefined) cols.push(col);
+    };
+    const advanced = (node: AdvancedNode): void => {
+      if ('items' in node) node.items.forEach(advanced);
+      else add(node.col);
+    };
+    for (const item of query.sort) add(item.col);
+    for (const spec of query.filters) add(spec.col);
+    if (query.quickFilter) query.quickFilterCols.forEach(add);
+    if (query.advanced) advanced(query.advanced);
     if (query.pivot) {
-      const pivot = query.pivot;
-      if (pivot.rows.some(calc) || pivot.columns.some(calc)) return true;
-      if (pivot.values.some((spec) => calc(spec.col))) return true;
+      query.pivot.rows.forEach(add);
+      query.pivot.columns.forEach(add);
+      for (const spec of query.pivot.values) add(spec.col);
     }
-    if (query.tree && (query.tree.aggregates ?? []).some((spec) => calc(spec.col))) return true;
+    if (query.tree) for (const spec of query.tree.aggregates ?? []) add(spec.col);
     if (query.group) {
-      if (query.group.levels.some((level) => calc(level.col))) return true;
-      if (query.group.aggregates.some((spec) => calc(spec.col))) return true;
+      for (const level of query.group.levels) add(level.col);
+      for (const spec of query.group.aggregates) add(spec.col);
     }
-    return false;
+    return cols;
+  }
+
+  /**
+   * The codes of the rows of the calculated columns a formula reads, by reference index: what
+   * the core needs to know which of the rows it reads are in error (`CoreCalc.errs`). Null for
+   * a column of the data and for a calculated column no row of which is in error.
+   */
+  private calcDepCodes(entry: CalcColumn): Array<Uint8Array | null> | null {
+    let any = false;
+    const codes = entry.deps.map((dep) => {
+      const found =
+        dep.formula === undefined ? null : (this.calcResults.get(dep.id)?.codes ?? null);
+      if (found) any = true;
+      return found;
+    });
+    return any ? codes : null;
+  }
+
+  /**
+   * The code of the error in a row of a calculated column as the row reads now: 0 when it
+   * holds a value, 1 to 4 when the row is in error (`ROW_MARKERS`), and -1 when there is no
+   * value for another reason (the column as a whole cannot be computed, or the row was not
+   * computed). An error is told by this, never by what the cell shows: text can look like a
+   * marker.
+   */
+  calcCode(col: Col, index: number): number {
+    const result = this.calcResults.get(col.id);
+    if (result) {
+      if (result.marker !== null || result.data === null) return -1;
+      return result.codes ? result.codes[index] : 0;
+    }
+    const fill = this.calcFills.get(col.id);
+    if (fill && fill.entry === this.calcById.get(col.id) && index < fill.filled) {
+      return fill.codes ? fill.codes[index] : 0;
+    }
+    const cell = this.calcCache.get(col.id)?.get(index);
+    return cell ? cell.c : -1;
   }
 
   /**
@@ -1321,6 +1479,9 @@ export class Pipeline {
     const source = this.source;
     if (!entry || !source || index < 0 || index >= source.rowCount) return undefined;
     const result = this.calcResults.get(col.id);
+    // A column that was left for when it is read: that is now. This cell is computed here, the
+    // column in the background, like any other from now on.
+    if (!result && this.calcLater.has(col.id)) this.calcAsk([col], true);
     let key: number | string | null;
     let code = 0;
     const fill = this.calcFills.get(col.id);
@@ -1351,6 +1512,7 @@ export class Pipeline {
         // All of them are read before any is handed to the core: reading a calculated column
         // may compute its cell the same way, with the same one-row columns.
         const values: Array<number | string | null> = [];
+        const errs: Array<Uint8Array | null> = [];
         for (const dep of entry.deps) {
           if (this.calcResults.get(dep.id)?.marker) return ISSUE_MARKERS['depends-on-error'];
           if (dep.type === 'number' && this.bigFields.has(dep.field)) {
@@ -1362,6 +1524,11 @@ export class Pipeline {
           if (this.calcSkips !== skips) return undefined;
           if (dep.type === 'number' && toBigInt(value) !== null) return undefined;
           values.push(keyValue(dep.type, value));
+          // A calculated column: whether this row of it is in error, which its value does not
+          // say. Without a value for another reason the column itself cannot be computed.
+          const code = dep.formula === undefined ? 0 : this.calcCode(dep, index);
+          if (code < 0) return ISSUE_MARKERS['depends-on-error'];
+          errs.push(code === 0 ? null : Uint8Array.of(code));
         }
         // Before the plan was held against the bounds (text is being measured, or was just
         // written), a row is computed only if this row, as it is, is within the bound for one.
@@ -1388,7 +1555,13 @@ export class Pipeline {
           }
           deps.push(id);
         }
-        const part = this.local.calc({ ast: entry.ast, deps, type: entry.col.type, rowCount: 1 });
+        const part = this.local.calc({
+          ast: entry.ast,
+          deps,
+          type: entry.col.type,
+          rowCount: 1,
+          errs,
+        });
         for (const id of deps) this.local.drop(id);
         cell = { v: part.data[0], c: part.codes ? part.codes[0] : 0, s: this.calcStamp };
         if (!cells) {
@@ -1470,6 +1643,7 @@ export class Pipeline {
       }
       const n = indices.length;
       const deps: string[] = [];
+      const errs: Array<Uint8Array | null> = [];
       entry.deps.forEach((dep, k) => {
         const id = `calc|rows|${k}`;
         if (dep.type === 'text') {
@@ -1483,9 +1657,28 @@ export class Pipeline {
           }
           this.local.setColumn(id, { kind: 'n', type: dep.type, data });
         }
+        // The rows of a calculated column that are in error, as they are now (the column comes
+        // first in the plan, so it was brought up to date before this one): what was read
+        // above does not say.
+        let codes: Uint8Array | null = null;
+        if (dep.formula !== undefined) {
+          for (let j = 0; j < n; j++) {
+            const code = this.calcCode(dep, indices[j]);
+            if (code === 0) continue;
+            if (!codes) codes = new Uint8Array(n);
+            codes[j] = code < 0 ? 4 : code;
+          }
+        }
+        errs.push(codes);
         deps.push(id);
       });
-      const part = this.local.calc({ ast: entry.ast, deps, type: entry.col.type, rowCount: n });
+      const part = this.local.calc({
+        ast: entry.ast,
+        deps,
+        type: entry.col.type,
+        rowCount: n,
+        errs,
+      });
       for (const id of deps) this.local.drop(id);
       if (part.codes && !result.codes) result.codes = new Uint8Array(source.rowCount);
       const data = result.data as unknown[];
@@ -2380,12 +2573,18 @@ export class Pipeline {
     const current = () => this.epoch === epoch && this.source === source;
     const large = source.rowCount >= WORKER_ROW_THRESHOLD;
     const cols = [request.category, ...request.series.map((entry) => entry.col)];
+    // A column that was left for when it is read is computed from now on.
+    if (this.calcLater.size > 0) {
+      this.calcAsk(cols, true);
+      if (except) this.calcAsk([...this.calcOf(except.others), ...this.calcOf(except.own)], true);
+    }
     if (except) {
       // Values of calculated columns the filters read are waited for, as a run would.
-      const settled = this.calcSettled;
-      if (settled && (this.readsCalc(except.others) || this.readsCalc(except.own))) {
-        await settled;
-        if (!current()) return null;
+      if (this.readsCalc(except.others) || this.readsCalc(except.own)) {
+        for (let settled = this.calcSettled; settled; settled = this.calcSettled) {
+          await settled;
+          if (!current()) return null;
+        }
       }
       if (large) {
         const unread = [...this.unscanned(except.others), ...this.unscanned(except.own)];
@@ -2541,7 +2740,11 @@ export class Pipeline {
   distinct(col: Col, limit: number, options?: DistinctRequest): Promise<DistinctValues | null> {
     const source = this.source;
     if (!source) return Promise.resolve(null);
-    // Calculated columns slice: values that are still being computed are waited for.
+    // Calculated columns slice: values that are still being computed are waited for, and
+    // those of a column that was left for when it is read are computed now.
+    if (this.calcLater.size > 0) {
+      this.calcAsk([col, ...(options && options.query ? this.calcOf(options.query) : [])], true);
+    }
     const settled = this.calcSettled;
     if (
       settled &&
@@ -2823,7 +3026,9 @@ export class Pipeline {
       if (small || unsized.length === 0) this.calcJudge();
       else void this.calcStart();
     }
-    if (this.calcStale().length > 0) {
+    // A column that was left for when it is read, and that this query reads, is computed now.
+    if (this.calcLater.size > 0) this.calcAsk(this.calcOf(query), false);
+    if (this.calcDue().length > 0) {
       const settled = small && this.calcJudged && !this.calcRunning && this.calcLocal(CALC_SYNC_MS);
       if (!settled) {
         if (small) this.calcSpent = true;

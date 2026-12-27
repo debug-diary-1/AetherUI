@@ -155,6 +155,141 @@ describe('ae-grid charts: a grid that leaves the document', function () {
     expect(grown.listeners < LISTENERS, `listeners grew by ${grown.listeners}`).to.equal(true);
   });
 
+  // Removed in the same turn as something that makes the chart work: a value chosen in a chart
+  // that filters the grid, a series switched in the legend, another type, another size, a time
+  // axis drawn again. Nothing that was started may keep the grid until some later time.
+  const withDates = {
+    columns: [
+      ...columns,
+      {
+        id: 'day',
+        header: 'Day',
+        type: 'date' as const,
+        format: { kind: 'date' as const, dateStyle: 'medium' as const, timeZone: 'UTC' },
+      },
+    ],
+    data: rowsOf(400).map((row, i) => ({
+      ...row,
+      day: `2024-0${1 + (i % 6)}-${String(1 + (i % 27)).padStart(2, '0')}`,
+    })),
+  };
+  const click = (target: Element): void => {
+    const box = target.getBoundingClientRect();
+    target.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        composed: true,
+        button: 0,
+        clientX: box.left + box.width / 2,
+        clientY: box.top + box.height / 2,
+      }),
+    );
+  };
+  const filtering: AeGridChart = {
+    id: 'c',
+    type: 'column',
+    category: 'region',
+    series: ['units', 'price'],
+    filterByCategory: true,
+  };
+  const rightAfter: Array<[string, AeGridChart, (grid: AeGrid) => void | Promise<void>]> = [
+    [
+      'a value was chosen in a chart that filters the grid',
+      filtering,
+      (grid) => {
+        click(marks(grid, 'c')[1]);
+        expect(Object.keys(grid.filters)).to.deep.equal(['region']);
+      },
+    ],
+    [
+      'a value was chosen with the keyboard, and the filter cleared with the button',
+      filtering,
+      async (grid) => {
+        const plot = (panel(grid, 'c') as HTMLElement).querySelector('.chart-plot') as HTMLElement;
+        const key = (name: string) =>
+          plot.dispatchEvent(
+            new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true }),
+          );
+        plot.focus();
+        key('ArrowRight');
+        key('Enter');
+        await settled(grid);
+        (
+          (panel(grid, 'c') as HTMLElement).querySelector(
+            '.chart-filter button',
+          ) as HTMLButtonElement
+        ).click();
+        expect(grid.filters).to.deep.equal({});
+      },
+    ],
+    [
+      'a series was switched off in the legend',
+      filtering,
+      (grid) => {
+        (
+          (panel(grid, 'c') as HTMLElement).querySelector('.chart-legend button') as HTMLElement
+        ).click();
+        expect(grid.charts[0].hiddenSeries).to.deep.equal(['units']);
+      },
+    ],
+    [
+      'the type of the chart was changed',
+      filtering,
+      (grid) => {
+        const type = (panel(grid, 'c') as HTMLElement).querySelector(
+          '.chart-tools select',
+        ) as HTMLSelectElement;
+        type.value = 'line';
+        type.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(grid.charts[0].type).to.equal('line');
+      },
+    ],
+    [
+      'the chart was given another size',
+      { ...filtering, placement: 'side' },
+      async (grid) => {
+        grid.style.width = '640px';
+        grid.style.height = '420px';
+        // The observers have seen the new size; what they asked for has not been drawn yet.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      },
+    ],
+    [
+      'a time axis was asked to draw again',
+      { id: 'c', type: 'line', category: 'day', series: ['units'], axis: 'time' },
+      (grid) => {
+        grid.updateChart('c', { type: 'column', stack: 'stacked' });
+        grid.filters = { units: { kind: 'number', op: 'gt', value: 10 } };
+      },
+    ],
+  ];
+  for (const [what, chart, act] of rightAfter) {
+    it(`is released at once when it is removed right after ${what}`, async () => {
+      const once = async (): Promise<void> => {
+        const grid = make([chart]);
+        Object.assign(grid, withDates);
+        document.body.appendChild(grid);
+        await settled(grid);
+        expect(marks(grid, 'c').length > 0).to.equal(true);
+        await act(grid);
+        grid.remove();
+        // A few frames, not seconds: what a removal leaves running is over by then.
+        await frame();
+        await frame();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      };
+      await once();
+      await once();
+      const start = await heap();
+      for (let i = 0; i < ROUNDS; i++) await once();
+      const end = await heap();
+      const nodes = end.nodes - start.nodes;
+      const listeners = end.listeners - start.listeners;
+      expect(nodes < NODES, `nodes grew by ${nodes}`).to.equal(true);
+      expect(listeners < LISTENERS, `listeners grew by ${listeners}`).to.equal(true);
+    });
+  }
+
   for (const placement of ['below', 'side', 'dialog'] as const) {
     it(`taken out and put back, a chart ${placement === 'dialog' ? 'in a dialog' : `${placement} the rows`} is shown and follows the grid`, async () => {
       const grid = make([

@@ -154,6 +154,32 @@ function stringList(value: unknown): string[] | undefined {
 /** Thrown to leave the traversal once the issue limit is reached. */
 const HALT = Symbol('halt');
 
+/** One map per contract; the contracts are the entries of the generated catalog. */
+const WITHHELD = new WeakMap<object, { readonly [name: string]: string } | undefined>();
+
+/**
+ * The names a contract explains for the whole element (`notProperties`, `hostOnly`), for an
+ * object inside a property that does not know such a key: an option of a method written into
+ * `pagination` is refused with the same reason as at the top of the element.
+ */
+function withheldKeys(contract: {
+  readonly hostOnly?: { readonly [name: string]: string };
+  readonly notProperties?: { readonly [name: string]: string };
+}): { readonly [name: string]: string } | undefined {
+  if (WITHHELD.has(contract)) return WITHHELD.get(contract);
+  const names: Record<string, string> = Object.create(null);
+  let any = false;
+  for (const reasons of [contract.hostOnly, contract.notProperties]) {
+    for (const name of Object.keys(reasons ?? {})) {
+      names[name] = (reasons as { readonly [name: string]: string })[name];
+      any = true;
+    }
+  }
+  const result = any ? names : undefined;
+  WITHHELD.set(contract, result);
+  return result;
+}
+
 function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResult {
   const issues: AgentUiValidationIssue[] = [];
   const maxDepth = limit(policy.maxDepth, DEFAULT_MAX_DEPTH, LIMITS.maxDepthCeiling);
@@ -405,6 +431,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
               registry,
               LIMITS.maxIssues,
               values,
+              withheldKeys(contract),
             )
           : copyJson(raw, propertyPath);
       } catch (error) {

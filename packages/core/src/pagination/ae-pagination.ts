@@ -1,6 +1,7 @@
 import { LitElement, html } from 'lit';
-import { property, state } from 'lit/decorators.js';
+import { property } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
+import { pageModel, type PageModel } from './pages';
 import { paginationStyles } from './styles';
 
 /**
@@ -8,9 +9,9 @@ import { paginationStyles } from './styles';
  *
  * @element ae-pagination
  *
- * @property {number} currentPage - The current active page (1-indexed)
- * @property {number} totalPages - The total number of pages
- * @property {number} siblingCount - Number of page buttons to show on each side of current page
+ * @property {number} currentPage - The current active page (1-indexed). A page outside 1 to `totalPages` is shown as the nearest page that exists; the property keeps the value it was given.
+ * @property {number} totalPages - The total number of pages: a whole number from 0 to 9,007,199,254,740,991. Without pages no page button is drawn.
+ * @property {number} siblingCount - Number of page buttons on each side of the current page in the middle of the range: a whole number from 0 to 10, a larger number counts as 10. Near the first or last page the buttons without room on one side are drawn on the other; the element draws at most 25 page buttons and gaps.
  * @property {boolean} showFirstLast - Whether to show first/last page buttons
  * @property {boolean} showPrevNext - Whether to show previous/next buttons
  * @property {string} size - The size of the pagination (sm, md, lg)
@@ -54,73 +55,14 @@ export class AePagination extends LitElement {
   @property({ type: String, attribute: 'aria-label' })
   accessor ariaLabel = 'Pagination';
 
-  @state()
-  private accessor pages: (number | 'ellipsis')[] = [];
-
-  updated(changedProperties: Map<string, unknown>) {
-    super.updated(changedProperties);
-
-    if (
-      changedProperties.has('currentPage') ||
-      changedProperties.has('totalPages') ||
-      changedProperties.has('siblingCount')
-    ) {
-      this.pages = this.generatePages();
-    }
-  }
-
-  connectedCallback() {
-    super.connectedCallback();
-    this.pages = this.generatePages();
-  }
-
-  private generatePages(): (number | 'ellipsis')[] {
-    const pages: (number | 'ellipsis')[] = [];
-    const totalNumbers = this.siblingCount * 2 + 3; // siblings + current + first + last
-    const totalBlocks = totalNumbers + 2; // + 2 ellipsis
-
-    if (this.totalPages <= totalBlocks) {
-      // Show all pages
-      for (let i = 1; i <= this.totalPages; i++) {
-        pages.push(i);
-      }
-    } else {
-      const leftSiblingIndex = Math.max(this.currentPage - this.siblingCount, 1);
-      const rightSiblingIndex = Math.min(this.currentPage + this.siblingCount, this.totalPages);
-
-      const showLeftEllipsis = leftSiblingIndex > 2;
-      const showRightEllipsis = rightSiblingIndex < this.totalPages - 1;
-
-      if (!showLeftEllipsis && showRightEllipsis) {
-        const leftItemCount = 3 + 2 * this.siblingCount;
-        for (let i = 1; i <= leftItemCount; i++) {
-          pages.push(i);
-        }
-        pages.push('ellipsis');
-        pages.push(this.totalPages);
-      } else if (showLeftEllipsis && !showRightEllipsis) {
-        pages.push(1);
-        pages.push('ellipsis');
-        const rightItemCount = 3 + 2 * this.siblingCount;
-        for (let i = this.totalPages - rightItemCount + 1; i <= this.totalPages; i++) {
-          pages.push(i);
-        }
-      } else {
-        pages.push(1);
-        pages.push('ellipsis');
-        for (let i = leftSiblingIndex; i <= rightSiblingIndex; i++) {
-          pages.push(i);
-        }
-        pages.push('ellipsis');
-        pages.push(this.totalPages);
-      }
-    }
-
-    return pages;
+  /** The numbers as they are drawn and reported; see `pageModel`. */
+  private get model(): PageModel {
+    return pageModel(this.currentPage, this.totalPages, this.siblingCount);
   }
 
   private handlePageChange(page: number) {
-    if (page < 1 || page > this.totalPages || page === this.currentPage) {
+    const { current, total } = this.model;
+    if (page < 1 || page > total || page === current) {
       return;
     }
 
@@ -135,11 +77,11 @@ export class AePagination extends LitElement {
   }
 
   private handlePrevious() {
-    this.handlePageChange(this.currentPage - 1);
+    this.handlePageChange(this.model.current - 1);
   }
 
   private handleNext() {
-    this.handlePageChange(this.currentPage + 1);
+    this.handlePageChange(this.model.current + 1);
   }
 
   private handleFirst() {
@@ -147,12 +89,13 @@ export class AePagination extends LitElement {
   }
 
   private handleLast() {
-    this.handlePageChange(this.totalPages);
+    this.handlePageChange(this.model.total);
   }
 
   render() {
-    const isFirstPage = this.currentPage === 1;
-    const isLastPage = this.currentPage === this.totalPages;
+    const { current, total, pages } = this.model;
+    const isFirstPage = current <= 1;
+    const isLastPage = current >= total;
 
     return html`
       <nav part="base" class="pagination-base" role="navigation" aria-label="${this.ariaLabel}">
@@ -207,7 +150,7 @@ export class AePagination extends LitElement {
                 `
               : ''
           }
-          ${this.pages.map((page) =>
+          ${pages.map((page) =>
             page === 'ellipsis'
               ? html`
                   <li part="item" class="pagination-item">
@@ -218,8 +161,8 @@ export class AePagination extends LitElement {
                   <li part="item" class="pagination-item">
                     <button
                       part="button"
-                      class="pagination-button ${page === this.currentPage ? 'active' : ''}"
-                      aria-current="${page === this.currentPage ? 'page' : 'false'}"
+                      class="pagination-button ${page === current ? 'active' : ''}"
+                      aria-current="${page === current ? 'page' : 'false'}"
                       @click="${() => this.handlePageChange(page)}"
                       aria-label="Page ${page}"
                     >
