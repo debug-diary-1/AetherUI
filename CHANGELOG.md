@@ -90,6 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `ae-datatable` page footer follows filtering and page size changes instead of showing the counts from the last data assignment.
 - `<ae-grid>` is released at once when it is removed from the page right after a value was chosen in a chart that filters the grid (`filterByCategory`). A timer that waited to announce the filter used to keep the removed grid for five seconds.
 - `<ae-grid>` warns in the console, once per chart and reason, when `filterByCategory` is set on a chart that cannot filter the grid: a scatter chart, `aggregate: 'none'`, a `rows` stretch, a chart of the pivot, a chart without a category column and a chart over server-side rows. It used to ignore the setting silently.
+- Charts docked in a narrow `<ae-grid>` no longer make the dock scroll sideways. Charts below the rows that do not fit side by side at 16rem each stand under one another, and a chart is never wider than its dock, for one to eight charts from 280 px up, left to right and right to left.
 
 ## [0.4.1] - 2026-12-17
 

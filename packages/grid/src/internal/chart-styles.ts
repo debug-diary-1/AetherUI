@@ -61,16 +61,23 @@ export const chartCss = `
     pointer-events: auto;
   }
 
+  /* Charts stand side by side where each has its smallest width and under one another where
+     they do not: the dock wraps and scrolls down, and has nothing to scroll across, however
+     narrow the grid and however many charts. */
   .chart-dock {
     display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
     box-sizing: border-box;
     width: 100%;
     height: 100%;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .chart-dock[data-placement='side'] {
     flex-direction: column;
+    flex-wrap: nowrap;
   }
 
   .chart {
@@ -79,7 +86,7 @@ export const chartCss = `
     flex: 1 1 0;
     flex-direction: column;
     box-sizing: border-box;
-    min-width: 16rem;
+    min-width: min(16rem, 100%);
     min-height: 12rem;
     padding: 0.375rem 0.5rem;
     overflow: hidden;
@@ -88,13 +95,18 @@ export const chartCss = `
     background: var(--_chart-bg);
   }
 
-  .chart-dock > .chart + .chart {
+  /* A line between neighbours, across and down, whichever way the charts wrapped: every chart
+     has one at its start and at its top, and those at the edge of the dock lie outside it. */
+  .chart-dock > .chart {
+    margin-block-start: -1px;
+    margin-inline-start: -1px;
+    border-block-start: 1px solid var(--_border);
     border-inline-start: 1px solid var(--_border);
   }
 
-  .chart-dock[data-placement='side'] > .chart + .chart {
-    border-inline-start: 0;
-    border-block-start: 1px solid var(--_border);
+  /* Under the rows a chart is as high as the dock, also when it stands in a second row. */
+  .chart-dock[data-placement='below'] > .chart {
+    height: calc(100% + 1px);
   }
 
   .chart-dialog {
