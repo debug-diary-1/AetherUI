@@ -19,6 +19,9 @@ function textOf(i: number): string {
   if (i >= 1000 && i < 1400) return `\ufeffЖ ${i}`;
   if (i >= 1400 && i < 1800) return `\ufeffz ${i}`;
   if (i === 30) return `${'x'.repeat(2100)} tailneedle`;
+  // Queries that begin again inside themselves, narrow and wide.
+  if (i === 78) return 'aaaab abab ababac';
+  if (i === 94) return 'жжжжя жяжя жяжяжю';
   if (i === 62) return `${MANY} tail`;
   if (i === 46) return `${'Ж'.repeat(2100)} tailneedle`;
   switch (i % 16) {
@@ -188,6 +191,10 @@ describe('readers of calculated text kept in buffers', () => {
     ['\u0085\u009f', {}],
     ['"hi", 59', {}],
     ['is nowhere', {}],
+    ['AAAB', {}],
+    ['ababac', { matchCase: true }],
+    ['жжжя', {}],
+    ['ЖЯЖЯЖЮ', {}],
     ['\ufeffж 1399', { wholeCell: true }],
     ['\ufeffz 14', {}],
     // More different characters than are compared as code units.
@@ -304,5 +311,45 @@ describe('readers of calculated text kept in buffers', () => {
         difference(await bytes(grid, CALCULATED, options), await bytes(grid, DATA, options)),
       ).to.equal(null);
     }
+  });
+
+  it('sorts by them as by the data when more cells were written than a stretch has rows', async function () {
+    this.timeout(240000);
+    // Cells written empty: they stay beside the buffers however many they are, and go to the
+    // Worker with the buffers when the column's keys are wanted there.
+    for (let from = 20_000; from < 30_000; from += 100) {
+      const edits: Array<{ rowId: number; columnId: string; value: unknown }> = [];
+      for (let row = from; row < from + 100; row++) {
+        edits.push(
+          { rowId: row, columnId: 't', value: '' },
+          { rowId: row, columnId: 'u', value: ratioOf('', fails(row)) },
+          { rowId: row, columnId: 'up', value: '' },
+          { rowId: row, columnId: 'lo', value: '' },
+        );
+      }
+      // (Cells that were empty already are not written.)
+      grid.applyEdits(edits);
+    }
+    await grid.whenIdle();
+    expect(grid.getCellElement(0, 'x')?.textContent).to.equal('row, 0');
+    const order = async (column: string, direction: 'asc' | 'desc') => {
+      grid.sort = [{ column, direction }];
+      await grid.whenIdle();
+      return bytes(grid, ['x'], {});
+    };
+    for (const [calculated, plain] of [
+      ['upper', 'up'],
+      ['ratio', 'u'],
+    ]) {
+      for (const direction of ['asc', 'desc'] as const) {
+        expect(
+          difference(await order(calculated, direction), await order(plain, direction)),
+          `${calculated} ${direction}`,
+        ).to.equal(null);
+      }
+    }
+    grid.sort = [];
+    await grid.whenIdle();
+    await sameCounts();
   });
 });
