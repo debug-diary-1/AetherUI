@@ -1523,6 +1523,8 @@ describe('ae-grid fourth-round fixes', () => {
         const at = button.getBoundingClientRect();
         await mouse(at.left + at.width / 2, at.top + at.height / 2);
         await until(() => notice(grid) === null, 'the notice to close');
+        // The press moved focus to the button, and the button is gone: focus is in the cell.
+        expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
         // Escape in a cell closes one that stays, too.
         await fromMenu(grid, 'pdf');
         await until(() => seen.done.length === 2, 'the second export', 20_000);

@@ -333,19 +333,21 @@ export const ExportNotice = {
       // It takes no focus: the active cell keeps it.
       await expect(focusedElement()).toBe(grid.getCellElement(0, 'site'));
 
-      // Cancel: no file, no `ae-grid-export`, and the grid says so.
+      // Cancel: no file, no `ae-grid-export`, and the grid says so. The notice goes at once,
+      // while the page that was being deflated is still held, and focus is back in the cell.
       await userEvent.click(part(grid, 'export-cancel'));
-      first.hold.restore();
-      await waitFor(() => expect(notice()).toBeNull());
+      await expect(notice()).toBeNull();
       await expect(announced()).toBe('Export cancelled');
+      await expect(focusedElement()).toBe(grid.getCellElement(0, 'site'));
+      first.hold.restore();
 
       // Escape in a cell cancels a running export as well.
       const second = await startsPdf();
       await waitFor(() => expect(notice()).toBeTruthy(), { timeout: 5000 });
       await userEvent.keyboard('{Escape}');
-      second.hold.restore();
-      await waitFor(() => expect(notice()).toBeNull());
+      await expect(notice()).toBeNull();
       await expect(announced()).toBe('Export cancelled');
+      second.hold.restore();
       await expect(saved).toEqual([]);
       await expect(exported).toEqual([]);
     } finally {

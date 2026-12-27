@@ -38,7 +38,7 @@ import {
   walkChunked,
   walkSync,
 } from './cell-io.js';
-import { Slicer, abortError } from './chunked.js';
+import { Slicer, abortError, abortable } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
   CellNote,
@@ -1809,6 +1809,15 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
     const what = 'exportCsv options';
     const plan = planExport(input, what);
+    return abortable(writeCsv(plan, what), plan.signal);
+  }
+
+  /**
+   * The three writers below do the work of an export whose plan is made. The promise a caller
+   * holds is the work or the signal, whichever is first (`abortable`): an export that is
+   * stopped rejects at once, wherever its work is waiting.
+   */
+  async function writeCsv(plan: ExportPlan, what: string): Promise<Blob> {
     const writer = new CsvWriter(plan.shot, {
       delimiter: pick(plan.options, 'delimiter', [',', ';', '\t'] as const, ',', what),
       bom: flag(plan.options, 'bom', false, what),
@@ -1835,34 +1844,45 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
     const what = 'exportXlsx options';
     const plan = planExport(input, what, 'xlsx');
+    return abortable(writeXlsx(plan, what), plan.signal);
+  }
+
+  async function writeXlsx(plan: ExportPlan, what: string): Promise<Blob> {
     const writer = new XlsxWriter(plan.shot, {
       sheetName: sheetName(plan.options.sheetName),
       headers: plan.headers,
       raw: plan.raw,
       compress: flag(plan.options, 'compress', true, what),
-      locale: host.locale,
+      locale: (host as GridHost).locale,
       outline: plan.outline,
     });
-    const slicer = new Slicer(plan.signal);
-    const maxRows = Math.min(
-      XLSX_MAX_ROWS,
-      Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
-    );
-    startExport('xlsx', plan, maxRows);
-    await writer.prepare(slicer, maxRows);
-    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
-    const walked = await walkChunked(
-      plan.shot,
-      writer,
-      slicer,
-      maxRows,
-      progressReporter('xlsx', plan.rows),
-    );
-    const parts = await writer.finish();
-    const blob = new Blob(parts as BlobPart[], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
+    // A sheet that is being compressed is dropped when the export is stopped.
+    const stop = (): void => writer.cancel();
+    plan.signal?.addEventListener('abort', stop);
+    try {
+      const slicer = new Slicer(plan.signal);
+      const maxRows = Math.min(
+        XLSX_MAX_ROWS,
+        Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
+      );
+      startExport('xlsx', plan, maxRows);
+      await writer.prepare(slicer, maxRows);
+      if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
+      const walked = await walkChunked(
+        plan.shot,
+        writer,
+        slicer,
+        maxRows,
+        progressReporter('xlsx', plan.rows),
+      );
+      const parts = await writer.finish();
+      const blob = new Blob(parts as BlobPart[], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
+    } finally {
+      plan.signal?.removeEventListener('abort', stop);
+    }
   }
 
   // ---------------------------------------------------------------- PDF export slice
@@ -1887,9 +1907,13 @@ export function rangesLayer(): GridLayer & RangesApi {
 
   async function exportPdf(input?: AeGridPdfExportOptions): Promise<Blob> {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
-    const h = host;
     const what = 'exportPdf options';
     const plan = planExport(input, what, 'pdf');
+    return abortable(writePdf(plan, what), plan.signal);
+  }
+
+  async function writePdf(plan: ExportPlan, what: string): Promise<Blob> {
+    const h = host as GridHost;
     const raw = plan.options;
     let width = PDF_PAGE_SIZES.a4[0];
     let height = PDF_PAGE_SIZES.a4[1];
@@ -1949,6 +1973,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       );
     }
     const writer = new PdfWriter(plan.shot, {
+      signal: plan.signal,
       maxPages,
       width,
       height,
