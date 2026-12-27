@@ -383,6 +383,18 @@ export interface CoreCalc {
 /** The error a computation ends with when its text results pass `CoreCalc.cap`. */
 export const CALC_TEXT_CAP = 'calc-text-cap';
 
+/**
+ * A stretch of text rows in two buffers instead of a string a row, as the Worker hands the text
+ * of a calculated column to the page (see internal/packed-text.ts): `ends[k]` is where row k
+ * ends in `bytes`, with the top bit set for a row stored wide (two bytes a UTF-16 code unit, low
+ * byte first, from an even offset); other rows take a byte a code unit. A row without bytes is
+ * blank.
+ */
+export interface CorePackedText {
+  ends: Uint32Array;
+  bytes: Uint8Array;
+}
+
 export interface CoreCalcResult {
   /** Keys of the column: text, or numbers with NaN for a blank or failed row. */
   data: Float64Array | Array<string | null>;
@@ -403,6 +415,9 @@ export interface CoreCalcResult {
 export interface PipelineCore {
   /** Calculated columns slice: compute a column from stored key columns. */
   calc(spec: CoreCalc): CoreCalcResult;
+  /** Calculated columns slice: text rows as two buffers, and back (`CorePackedText`). */
+  packText(rows: ArrayLike<string | null>): CorePackedText;
+  unpackText(packed: CorePackedText): Array<string | null>;
   setColumn(id: string, column: KeyColumn): void;
   /**
    * Receive rows `at..` of a column that arrives in parts; `at` 0 starts the column. Text unless
@@ -3684,6 +3699,74 @@ export function pipelineCore(): PipelineCore {
     return result;
   }
 
+  /** Text rows as two buffers (`CorePackedText`): nothing for the page's engine to collect. */
+  function packText(rows: ArrayLike<string | null>): CorePackedText {
+    const n = rows.length;
+    const ends = new Uint32Array(n);
+    let size = 0;
+    for (let k = 0; k < n; k++) {
+      const text = rows[k];
+      if (text) {
+        if (CALC_WIDE.test(text)) {
+          size += (size & 1) + 2 * text.length;
+          ends[k] = size + 0x80000000;
+        } else {
+          size += text.length;
+          ends[k] = size;
+        }
+      } else ends[k] = size;
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (let k = 0; k < n; k++) {
+      const text = rows[k];
+      if (!text) continue;
+      const length = text.length;
+      if (ends[k] >= 0x80000000) {
+        at += at & 1;
+        for (let j = 0; j < length; j++) {
+          const unit = text.charCodeAt(j);
+          bytes[at++] = unit & 255;
+          bytes[at++] = unit >> 8;
+        }
+      } else {
+        for (let j = 0; j < length; j++) bytes[at++] = text.charCodeAt(j);
+      }
+    }
+    return { ends: ends, bytes: bytes };
+  }
+
+  /** The rows of a `CorePackedText`, as text again. */
+  function unpackText(packed: CorePackedText): Array<string | null> {
+    const ends = packed.ends;
+    const bytes = packed.bytes;
+    const out: Array<string | null> = [];
+    const units: number[] = [];
+    let at = 0;
+    for (let k = 0; k < ends.length; k++) {
+      const end = ends[k] & 0x7fffffff;
+      if (end === at) {
+        out.push(null);
+        continue;
+      }
+      const wide = ends[k] >= 0x80000000;
+      let text = '';
+      let p = wide ? at + (at & 1) : at;
+      while (p < end) {
+        units.length = 0;
+        if (wide) {
+          for (; units.length < 4096 && p < end; p += 2) units.push(bytes[p] | (bytes[p + 1] << 8));
+        } else {
+          for (; units.length < 4096 && p < end; p++) units.push(bytes[p]);
+        }
+        text += String.fromCharCode.apply(null, units);
+      }
+      out.push(text);
+      at = end;
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------- end calculated columns slice
 
   // ---------------------------------------------------------------- charts slice
@@ -3854,6 +3937,8 @@ export function pipelineCore(): PipelineCore {
 
   return {
     calc: calc,
+    packText: packText,
+    unpackText: unpackText,
     chart: chartValues,
     distinct: distinctValues,
     setColumn: function (id, column) {
@@ -3915,7 +4000,10 @@ export function workerSource(): string {
     pipelineCore.toString() +
     ')();onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
-    'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows,m.k);' +
+    // Calculated columns slice: text of a calculated column comes back as it went, in buffers
+    // (`p`), with the rows that read otherwise (`w`: a row and its text, in turns).
+    'else if(m.t==="part"){var o=m.rows;if(m.p){o=core.unpackText(m.p);' +
+    'for(var e=0;e<m.w.length;e+=2)o[m.w[e]]=m.w[e+1]}core.appendColumn(m.id,m.n,m.at,o,m.k)}' +
     'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
     'else if(m.t==="drop")core.drop(m.id);' +
@@ -3935,8 +4023,10 @@ export function workerSource(): string {
     // Calculated columns slice: the rows asked for of a column (`from`..`to`) go back under the
     // id of the request; numbers are transferred. The page asks for a stretch of rows at a
     // time, so a sort or filter asked for meanwhile is answered between two stretches.
+    // Text goes back in two buffers (`pack`), not as a string a row.
     'else if(m.t==="calc"){try{var q=core.calc(m.spec),u=q.data,k=q.codes,x=[];' +
-    'if(u.buffer)x.push(u.buffer);if(k)x.push(k.buffer);postMessage({c:m.id,data:u,codes:k,size:q.size},x)}' +
+    'if(u.buffer)x.push(u.buffer);else if(m.pack){u=core.packText(u);x.push(u.ends.buffer,u.bytes.buffer)}' +
+    'if(k)x.push(k.buffer);postMessage({c:m.id,data:u,codes:k,size:q.size},x)}' +
     'catch(err){postMessage({c:m.id,error:String(err)})}}' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
     'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +

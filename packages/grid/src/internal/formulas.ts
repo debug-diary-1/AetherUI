@@ -68,7 +68,9 @@ function calculatedSource(inner: RowSource, pipeline: Pipeline): RowSource {
       if (!field.startsWith(CALC_FIELD)) return inner.column?.(field);
       // A computed number column is a typed array of its values: the pipeline uses it as it is.
       const result = results.get(field.slice(CALC_FIELD.length));
-      return result && result.type === 'number' && result.data ? result.data : undefined;
+      return result && result.type === 'number' && result.data instanceof Float64Array
+        ? result.data
+        : undefined;
     },
   };
   // A calculated cell has no place in the data to write to.
