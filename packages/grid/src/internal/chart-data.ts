@@ -190,6 +190,13 @@ function placeInTime(h: GridHost, model: ChartModel): void {
 
 function finish(h: GridHost, model: ChartModel): ChartModel {
   const spec = model.spec;
+  // Every point of a scatter chart has an x. A model that was not read row by row (a chart of
+  // the pivot, of categories while a pivot is on display) places its points one after another.
+  if (spec.type === 'scatter') {
+    for (const series of model.series) {
+      series.x ??= Array.from(series.values, (_value, at) => at + 1);
+    }
+  }
   placeInTime(h, model);
   for (let c = 0; c < model.categories.length; c++) model.categories[c] = clip(model.categories[c]);
   for (const series of model.series) series.label = clip(series.label);
@@ -595,13 +602,19 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   const source = h.dataSource;
   const values = await pending;
   if (!values || h.dataSource !== source) return null;
+  // A scatter chart comes here while a pivot is on display (its rows are not to be read one by
+  // one then): a point per x value, at that x.
+  const xs: number[] = [];
+  const date = category.type === 'date';
   for (let c = 0; c < values.first.length; c++) {
     const key = c === values.blank ? undefined : source.value(values.first[c], category);
     model.categories.push(c === values.blank ? h.msg('chartBlank') : h.format(key, category));
     model.keys.push(keyOf(key));
+    xs.push(c === values.blank ? NaN : date ? toEpoch(key) : toNumber(key));
   }
   for (let s = 0; s < model.series.length; s++) {
     model.series[s].values = Array.from(values.values[asked.indexOf(cols[s])]);
+    if (spec.type === 'scatter') model.series[s].x = [...xs];
   }
   model.crossing = crossing;
   if (filtered && values.passing) model.selected = Array.from(values.passing, (rows) => rows > 0);

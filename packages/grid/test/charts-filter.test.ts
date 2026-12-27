@@ -1103,6 +1103,30 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
         expect(said('w-pivot')).to.deep.equal([
           '[ae-grid] chart "w-pivot": filterByCategory was ignored: a chart of the pivot has no category column of the data to filter by',
         ]);
+        // Charts of rows of the data while the pivot is on display: each one either filters
+        // (it is drawn by category then, whatever its type) or has said once why it does not.
+        const before = warned.length;
+        grid.charts = [
+          {
+            id: 'p-xy',
+            type: 'scatter',
+            category: 'units',
+            series: ['cost'],
+            filterByCategory: true,
+          },
+          { id: 'p-each', type: 'line', category: 'region', aggregate: 'none', ...on },
+          { id: 'p-rows', category: 'region', rows: { start: 0, end: 20 }, ...on },
+          { id: 'p-fine', category: 'region', ...on },
+        ];
+        await settled(grid);
+        for (const id of ['p-xy', 'p-each', 'p-rows', 'p-fine']) {
+          await dataOf(grid, id);
+          const crossing = plotOf(grid, id).classList.contains('chart-crossing');
+          expect(said(id).length, id).to.equal(crossing ? 0 : 1);
+        }
+        expect(plotOf(grid, 'p-fine').classList.contains('chart-crossing')).to.equal(true);
+        expect(plotOf(grid, 'p-rows').classList.contains('chart-crossing')).to.equal(false);
+        expect(warned.length - before <= 3).to.equal(true);
       } finally {
         console.warn = original;
       }

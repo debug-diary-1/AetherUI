@@ -92,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `<ae-grid>` warns in the console, once per chart and reason, when `filterByCategory` is set on a chart that cannot filter the grid: a scatter chart, `aggregate: 'none'`, a `rows` stretch, a chart of the pivot, a chart without a category column and a chart over server-side rows. It used to ignore the setting silently.
 - Charts docked in a narrow `<ae-grid>` no longer make the dock scroll sideways. Charts below the rows that do not fit side by side at 16rem each stand under one another, and a chart is never wider than its dock, for one to eight charts from 280 px up, left to right and right to left.
 - The legend of a chart shows every entry wherever the plot can spare the room (ten series at 390 px stood in a box of 119 px that showed eight). Where the plot cannot, the legend keeps to its bounds and a button under it (`part="chart-legend-toggle"`, messages `chartLegendAll` and `chartLegendLess`) shows all of it in the room of the plot; Escape or the button gives the room back. A chart panel too short for its tools and a row of its legend grows and its dock scrolls, instead of cutting the legend off.
+- A `scatter` chart in `<ae-grid>` is drawn while a pivot is on display, as a point per x value with the sum of its rows, and a scatter chart of the pivot places its points one after another. Both used to fail with an error and leave an empty panel.
 
 ## [0.4.1] - 2026-12-17
 

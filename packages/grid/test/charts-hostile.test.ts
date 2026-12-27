@@ -661,6 +661,86 @@ describe('ae-grid charts: large and hostile input', () => {
       expect(doc.querySelector('title')?.textContent).to.include('<script>');
     });
 
+    it('every type of chart is drawn while a pivot is on display, also one that reads rows', async () => {
+      const rows = Array.from({ length: 240 }, (_, i) => ({
+        name: `n${i % 6}`,
+        kind: `k${i % 3}`,
+        n: (i * 7) % 11,
+        m: i % 5,
+      }));
+      const failures: string[] = [];
+      const onError = (event: ErrorEvent) => {
+        failures.push(String(event.message));
+        event.preventDefault();
+      };
+      const onRejection = (event: PromiseRejectionEvent) => {
+        failures.push(String(event.reason));
+        event.preventDefault();
+      };
+      window.addEventListener('error', onError);
+      window.addEventListener('unhandledrejection', onRejection);
+      try {
+        const grid = await mount(
+          {
+            columns: [...simple, { id: 'kind', header: 'Kind' }],
+            data: rows,
+            pivot: {
+              rows: [{ column: 'name' }],
+              values: [{ column: 'n', aggregate: 'sum' }],
+            },
+          } as never,
+          SIZE,
+        );
+        await grid.whenIdle();
+        const types = ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] as const;
+        for (const type of types) {
+          const charts: AeGridChart[] = [
+            { id: 'rows', type, category: type === 'scatter' ? 'm' : 'name', series: ['n'] },
+            {
+              id: 'each',
+              type,
+              category: type === 'scatter' ? 'm' : 'name',
+              series: ['n'],
+              aggregate: 'none',
+            },
+            { id: 'pivot', type, source: 'pivot' },
+          ];
+          grid.charts = charts;
+          await grid.whenIdle();
+          for (const chart of charts) {
+            const data = await dataOf(grid, chart.id as string);
+            const what = `${type} ${chart.id}`;
+            expect(data.type, what).to.equal(type);
+            // Drawn, or said why not: never a panel that stayed empty after an error.
+            const drawn = marks(grid, chart.id as string).length;
+            const said = emptyText(grid, chart.id as string);
+            expect(drawn > 0 || said !== '', what).to.equal(true);
+            for (const series of data.series) {
+              expect(series.values.length, what).to.equal(data.categories.length);
+              if (series.x) expect(series.x.length, what).to.equal(data.categories.length);
+            }
+          }
+          // A scatter chart of rows of the data, read while the pivot is shown: a point per
+          // x value, at that x, with the sum of the rows that have it.
+          if (type === 'scatter') {
+            const data = await dataOf(grid, 'rows');
+            const sums = new Map<number, number>();
+            for (const row of rows) sums.set(row.m, (sums.get(row.m) ?? 0) + row.n);
+            const points = new Map(
+              (data.series[0].x as number[]).map((x, at) => [x, data.series[0].values[at]]),
+            );
+            expect(points).to.deep.equal(sums);
+            expect(marks(grid, 'rows').length).to.equal(5);
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(failures).to.deep.equal([]);
+      } finally {
+        window.removeEventListener('error', onError);
+        window.removeEventListener('unhandledrejection', onRejection);
+      }
+    });
+
     it('many changes in a row end in the last state', async () => {
       const rows = Array.from({ length: 300 }, (_, i) => ({ name: `n${i % 6}`, n: i, m: i % 5 }));
       const grid = await mount({ columns: simple, data: rows }, SIZE);
