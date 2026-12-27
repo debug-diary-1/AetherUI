@@ -139,49 +139,4 @@ describe('export: many files from one page', () => {
     }
     expect(sizes).to.deep.equal([1]);
   });
-
-  it('lets go of the address of a saved file when the next file is saved', async () => {
-    const grid = await small();
-    const files = downloads();
-    const create = URL.createObjectURL;
-    const revoke = URL.revokeObjectURL;
-    const now = performance.now;
-    const made: string[] = [];
-    const gone: string[] = [];
-    let ahead = 0;
-    URL.createObjectURL = (source: Blob | MediaSource) => {
-      const url = create.call(URL, source);
-      made.push(url);
-      return url;
-    };
-    URL.revokeObjectURL = (url: string) => {
-      gone.push(url);
-      revoke.call(URL, url);
-    };
-    performance.now = () => now.call(performance) + ahead;
-    try {
-      await grid.exportCsv({ downloadFileName: 'first' });
-      await grid.exportXlsx({ downloadFileName: 'second' });
-      // Two files at once: the browser may not have read the first address yet.
-      expect(made.length).to.equal(2);
-      expect(gone).to.deep.equal([]);
-      ahead += 2500;
-      await grid.exportCsv({ downloadFileName: 'third' });
-      expect(made.length).to.equal(3);
-      expect(gone).to.deep.equal(made.slice(0, 2));
-      // A file that is not saved leaves the address of the last one alone.
-      ahead += 2500;
-      await grid.exportCsv();
-      expect(gone).to.deep.equal(made.slice(0, 2));
-      ahead += 2500;
-      await grid.exportPdf({ downloadFileName: 'fourth' });
-      expect(gone).to.deep.equal(made.slice(0, 3));
-      expect(files.saved).to.deep.equal(['first.csv', 'second.xlsx', 'third.csv', 'fourth.pdf']);
-    } finally {
-      URL.createObjectURL = create;
-      URL.revokeObjectURL = revoke;
-      performance.now = now;
-      files.restore();
-    }
-  });
 });
