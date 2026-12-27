@@ -136,6 +136,25 @@ describe('<ae-grid> PDF export: the page count announced before the file', () =>
     expect(view.start.pageCount).to.equal(page.start.pageCount);
   });
 
+  it('calls the count of several ranges an estimate, which can be above the file or below', async () => {
+    const grid = await mount({ columns, data: records(60), rowId: 'id', cellSelection: 'range' });
+    const wide = { startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'note' };
+    const narrow = { startRow: 5, endRow: 44, startColumn: 'id', endColumn: 'id' };
+    // A short range over two sheets first: every row is counted on two sheets, and the long
+    // range of one column takes half of that.
+    grid.ranges = [wide, narrow] as never;
+    await grid.whenIdle();
+    const above = await exported(grid, { pageSize: SHEET, scope: 'range', fit: 'split' });
+    expect(above.start.pageCountExact).to.equal(false);
+    expect(above.start.pageCount as number).to.be.greaterThan(above.done.pageCount as number);
+    // The other way round every row is counted on one sheet, and each range starts a page.
+    grid.ranges = [narrow, wide] as never;
+    await grid.whenIdle();
+    const below = await exported(grid, { pageSize: SHEET, scope: 'range', fit: 'split' });
+    expect(below.start.pageCountExact).to.equal(false);
+    expect(below.start.pageCount as number).to.be.lessThan(below.done.pageCount as number);
+  });
+
   it('counts the rows that are written of a range over group rows, and of a tree', async () => {
     const grid = await mount({
       columns,

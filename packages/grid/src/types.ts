@@ -1418,7 +1418,8 @@ export interface AeGridExportStartEventDetail {
   /**
    * PDF only: how many pages those rows take, whatever `maxPages` is. With `pageCountExact` it
    * is the number of pages the file will have (or would have without `maxPages`); otherwise an
-   * estimate that counts every row as one line on one table.
+   * estimate that counts every row as one line on one table, which the file can exceed (`wrap`,
+   * `groupPageBreaks`), stay under (rows cut by the limit of cells) or either (several ranges).
    */
   pageCount?: number;
   /**
