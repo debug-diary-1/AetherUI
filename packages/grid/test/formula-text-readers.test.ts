@@ -14,6 +14,9 @@ const ROWS = 60_000;
 
 /** Text with everything a reader treats specially, in turns. */
 function textOf(i: number): string {
+  // Longer than a cell shows: what is cut off is not found, and is written to a file.
+  if (i === 30) return `${'x'.repeat(2100)} tailneedle`;
+  if (i === 46) return `${'Ж'.repeat(2100)} tailneedle`;
   switch (i % 16) {
     case 0:
       return `plain ${i}`;
@@ -172,6 +175,8 @@ describe('readers of calculated text kept in buffers', () => {
     ['\u0085\u009f', {}],
     ['"hi", 59', {}],
     ['is nowhere', {}],
+    ['tailneedle', {}],
+    ['xxxx', { matchCase: true }],
     ['writ', {}],
     ['😀 5999', {}],
     ['\ud83d', {}],

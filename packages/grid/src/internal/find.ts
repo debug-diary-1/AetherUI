@@ -12,10 +12,11 @@ import type { AeGridFind, AeGridFindEventDetail, AeGridResolvedRange } from '../
 import { announce } from './announce.js';
 import { showsItsText } from './cell-render.js';
 import { Slicer } from './chunked.js';
-import type { CellRef, Col, GridHost, RowSource, RowView } from './contracts.js';
+import type { CellRef, Col, GridHost, PackedColumn, RowSource, RowView } from './contracts.js';
 import { dateWriter, DateWriterRetired, isoEpoch } from './find-dates.js';
 import type { DateWriter } from './find-dates.js';
 import { toEpoch } from './format.js';
+import { RAW_BLANK, RAW_UNITS } from './packed-text.js';
 import { h as make, openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { warn } from './warn.js';
@@ -48,11 +49,10 @@ interface Spec {
 interface Matcher {
   test(text: string): boolean;
   /**
-   * Whether the query occurs anywhere in a text made of the texts of many cells, one after the
-   * other: where it does not, none of those cells passes `test`. Absent for a query that could
-   * match what is not in such a text (see `spanRule`).
+   * The query as classes of code units, for a reader that has the code units of a cell and no
+   * text of it (`unitsMatch`). Absent, or null, for a query that cannot be put that way.
    */
-  within?(text: string): boolean;
+  units?(): UnitPattern | null;
   /** Start and end offsets of the matching pieces of a text that passes `test`. */
   pieces(text: string): number[];
 }
@@ -108,30 +108,123 @@ function toJson(spec: Spec): AeGridFind {
  * change its length). An escaped literal cannot backtrack.
  */
 /**
- * Whether a query can be ruled out for many cells at once by looking for it in their texts put
- * one after the other (`Matcher.within`). Not one with half a surrogate pair, which next to the
- * end of another cell's text can become a whole character, and not one with the mark that a
- * long text is cut with for display, which is in no value.
+ * A query as find compares it with code units. `classOf` gives the class of a code unit (0: it
+ * is in no part of the query), which is the same for the units the query takes for the same
+ * character (`k`, `K` and the Kelvin sign, when case is ignored); `pattern` is the class of each
+ * unit of the query.
  */
-function spanRule(query: string): boolean {
-  return !/[\ud800-\udfff\u2026]/.test(query);
+interface UnitPattern {
+  classOf: Uint16Array;
+  pattern: Uint16Array;
+  whole: boolean;
 }
 
-/** Rows that are read one after the other before find reads a calculated text column in spans. */
-const SPAN_RUN = 4;
+const ESCAPE = /[.*+?^${}()|[\]\\/]/g;
+
+/**
+ * The classes of a query, or null for one that is not compared unit by unit: one with half a
+ * surrogate pair (a character beyond the first 65,536 is one to the expression and two units
+ * here), and one with the mark that a long text is cut with for display, which is in no value.
+ * The expression that ignores case compares character by character, each with the ones that
+ * fold to the same; which those are is asked of the expression itself, unit by unit, once.
+ */
+function unitPattern(query: string, spec: Spec): UnitPattern | null {
+  if (/[\ud800-\udfff\u2026]/.test(query)) return null;
+  const classOf = new Uint16Array(65536);
+  const pattern = new Uint16Array(query.length);
+  if (spec.matchCase) {
+    let classes = 0;
+    for (let j = 0; j < query.length; j++) {
+      const code = query.charCodeAt(j);
+      if (classOf[code] === 0) classOf[code] = ++classes;
+      pattern[j] = classOf[code];
+    }
+    return { classOf, pattern, whole: spec.wholeCell };
+  }
+  try {
+    // The characters of the query, one of each class, with the expression for each.
+    const own: RegExp[] = [];
+    const sources: string[] = [];
+    const seen = new Map<string, number>();
+    for (let j = 0; j < query.length; j++) {
+      const char = query[j];
+      let klass = seen.get(char);
+      if (klass === undefined) {
+        klass = own.findIndex((one) => one.test(char)) + 1;
+        if (klass === 0) {
+          const source = char.replace(ESCAPE, '\\$&');
+          sources.push(source);
+          own.push(new RegExp(source, 'iu'));
+          klass = own.length;
+        }
+        seen.set(char, klass);
+      }
+      pattern[j] = klass;
+    }
+    const any = new RegExp(sources.join('|'), 'iu');
+    for (let code = 0; code < 65536; code++) {
+      // (Half a pair is no character of the query.)
+      if (code === 0xd800) code = 0xe000;
+      const char = String.fromCharCode(code);
+      if (any.test(char)) classOf[code] = own.findIndex((one) => one.test(char)) + 1;
+    }
+  } catch {
+    return null;
+  }
+  return { classOf, pattern, whole: spec.wholeCell };
+}
+
+/**
+ * Whether the code units of a cell can match the query: with `wide`, two bytes a unit, the low
+ * one first. What the text of the cell would be told by `Matcher.test`, without the text, for a
+ * cell that shows its value as it is.
+ */
+function unitsMatch(
+  query: UnitPattern,
+  bytes: Uint8Array,
+  from: number,
+  end: number,
+  wide: boolean,
+): boolean {
+  const { classOf, pattern } = query;
+  const n = pattern.length;
+  const first = pattern[0];
+  if (!wide) {
+    const count = end - from;
+    if (query.whole ? count !== n : count < n) return false;
+    for (let p = from, last = end - n; p <= last; p++) {
+      if (classOf[bytes[p]] !== first) continue;
+      let j = 1;
+      while (j < n && classOf[bytes[p + j]] === pattern[j]) j++;
+      if (j === n) return true;
+    }
+    return false;
+  }
+  const count = (end - from) >> 1;
+  if (query.whole ? count !== n : count < n) return false;
+  for (let p = from, last = end - 2 * n; p <= last; p += 2) {
+    if (classOf[bytes[p] | (bytes[p + 1] << 8)] !== first) continue;
+    let j = 1;
+    for (let at = p + 2; j < n; j++, at += 2) {
+      if (classOf[bytes[at] | (bytes[at + 1] << 8)] !== pattern[j]) break;
+    }
+    if (j === n) return true;
+  }
+  return false;
+}
 
 function makeMatcher(spec: Spec): Matcher | null {
   const query = spec.query;
   if (query === '') return null;
-  const joined = spanRule(query);
+  let asUnits: UnitPattern | null | undefined;
+  const units = (): UnitPattern | null => (asUnits ??= unitPattern(query, spec));
   if (spec.matchCase) {
-    const within = joined ? (text: string) => text.includes(query) : undefined;
     if (spec.wholeCell) {
-      return { test: (text) => text === query, within, pieces: (text) => [0, text.length] };
+      return { test: (text) => text === query, units, pieces: (text) => [0, text.length] };
     }
     return {
       test: (text) => text.includes(query),
-      within,
+      units,
       pieces(text) {
         const out: number[] = [];
         let at = text.indexOf(query);
@@ -143,14 +236,12 @@ function makeMatcher(spec: Spec): Matcher | null {
       },
     };
   }
-  const escaped = query.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const escaped = query.replace(ESCAPE, '\\$&');
   let test: RegExp;
   let all: RegExp;
-  let any: RegExp;
   try {
     test = new RegExp(spec.wholeCell ? `^(?:${escaped})$` : escaped, 'iu');
     all = new RegExp(escaped, 'giu');
-    any = new RegExp(escaped, 'iu');
   } catch {
     // A lone surrogate cannot be part of a Unicode pattern: compare lower-cased text instead.
     const lower = query.toLowerCase();
@@ -162,7 +253,7 @@ function makeMatcher(spec: Spec): Matcher | null {
   }
   return {
     test: (text) => test.test(text),
-    within: joined ? (text) => any.test(text) : undefined,
+    units,
     pieces(text) {
       if (spec.wholeCell) return [0, text.length];
       const out: number[] = [];
@@ -656,15 +747,15 @@ function cellTests(
       const text = h.displayText(source, col);
       return text !== '' && matcher.test(text);
     };
-    // Calculated text that is kept in buffers (packed-text.ts) and shown as it is: where the
-    // rows are read in their order, a span of them is one text, and a query that is nowhere in
-    // it is in none of its cells. A cell shows its value, cut when it is very long, so what
-    // matches a cell is in its value. The rows that do not show what the span holds (a row in
-    // error shows its marker, a written cell its new text) are asked one by one, and so are all
-    // rows of a span the query does occur in.
-    const within = matcher.within;
+    // Calculated text that is kept in buffers (packed-text.ts) and shown as it is: the query is
+    // compared with the code units of a cell, in whatever order the rows come, and no text is
+    // made of a cell that cannot match. A cell shows its value, cut when it is very long, so
+    // what matches a cell is in its value. The cells that do not show what the buffers hold (a
+    // row in error shows its marker, a written cell its new text) are asked the general way,
+    // and so is a cell whose units match: the text of the cell has the last word.
+    const units = matcher.units;
     if (
-      within &&
+      units &&
       col.formula !== undefined &&
       col.type === 'text' &&
       col.format === null &&
@@ -673,41 +764,27 @@ function cellTests(
       h.shownSource.packed
     ) {
       let version = -1;
-      let previous = -2;
-      let run = 0;
-      let from = 0;
-      let until = 0;
-      let clear = false;
+      let packed: PackedColumn | undefined;
+      let query: UnitPattern | null | undefined;
       return (source) => {
-        if (version !== h.contentVersion) {
+        if (!packed || packed.data.retired || version !== h.contentVersion) {
           version = h.contentVersion;
-          until = 0;
-          run = 0;
+          packed = h.shownSource.packed?.(col);
+          if (!packed) return general(source);
         }
-        if (source >= from && source < until) return clear ? false : general(source);
-        run = source === previous + 1 ? run + 1 : 0;
-        previous = source;
-        if (run < SPAN_RUN) return general(source);
-        const packed = h.shownSource.packed?.(col);
-        const text = packed ? packed.data.span(source) : null;
-        if (!packed || text === null) return general(source);
-        from = source;
-        until = packed.data.spanUntil;
-        previous = until - 1;
-        clear = !within(text);
-        if (clear) {
-          const { codes } = packed;
-          const written = packed.data.written;
-          if (codes) for (let k = from; k < until && clear; k++) clear = codes[k] === 0;
-          if (clear && written) {
-            if (written.size > until - from) {
-              for (let k = from; k < until && clear; k++) clear = !written.has(k);
-            } else {
-              for (const k of written.keys()) if (k >= from && k < until) clear = false;
-            }
-          }
-        }
-        return clear ? false : general(source);
+        const codes = packed.codes;
+        if (codes !== null && codes[source] !== 0) return general(source);
+        const data = packed.data;
+        const kind = data.raw(source);
+        // (A blank cell shows nothing.)
+        if (kind === RAW_BLANK) return false;
+        if (kind !== RAW_UNITS) return general(source);
+        if (query === undefined) query = units();
+        if (query === null) return general(source);
+        return (
+          unitsMatch(query, data.rawBytes, data.rawFrom, data.rawEnd, data.rawWide) &&
+          general(source)
+        );
       };
     }
     // A renderer may show another field or a name of its own; text needs no formatting.

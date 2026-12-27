@@ -114,6 +114,37 @@ function textOf(units: Uint8Array | Uint16Array): string {
 }
 
 /** A text column in stretches of rows, filled front to back, with the cells written since. */
+/** Arrays to make the text of a short row from, by its length: no array is made for a row. */
+const SHORT = 48;
+const shorts: number[][] = [];
+for (let n = 0; n <= SHORT; n++) shorts.push(Array.from({ length: n }, () => 0));
+const one: Array<string | null> = [];
+
+/** The text of one row: what a reader in no order (a paint, a sorted view) asks for. */
+function single(stretch: Stretch, row: number): string | null {
+  const { ends, bytes } = stretch;
+  const end = ends[row] & END;
+  let at = row === 0 ? 0 : ends[row - 1] & END;
+  if (end === at) return null;
+  const wide = ends[row] >= WIDE;
+  if (wide) at += at & 1;
+  const count = wide ? (end - at) >> 1 : end - at;
+  if (count > SHORT) {
+    one.length = 0;
+    unpackRows(stretch, row, row, one);
+    return one[0];
+  }
+  const units = shorts[count];
+  if (wide) for (let k = 0; k < count; k++, at += 2) units[k] = bytes[at] | (bytes[at + 1] << 8);
+  else for (let k = 0; k < count; k++) units[k] = bytes[at + k];
+  return String.fromCharCode.apply(null, units);
+}
+
+/** What `PackedText.raw` answers. */
+export const RAW_OTHER = 0;
+export const RAW_BLANK = 1;
+export const RAW_UNITS = 2;
+
 export class PackedText {
   readonly rowCount: number;
   /** The stretches, in the order of their rows and without gaps. */
@@ -123,7 +154,6 @@ export class PackedText {
   /** Cells written after the column was computed (an edit of a cell the formula reads). */
   written: Map<number, string | null> | null = null;
   private last: Stretch | null = null;
-  private one: Array<string | null> = [];
   // A reader that goes through the column row by row (an export, find, the keys of a sort made
   // here) gets its rows from one text for a block of them, which costs a fraction of making
   // each row's text from its bytes; a reader of single rows (a paint) does not pay for a block.
@@ -163,7 +193,7 @@ export class PackedText {
   }
 
   /** Make the rows from `first` of a stretch into one text, as many as a block holds. */
-  private block(stretch: Stretch, first: number): void {
+  private block(stretch: Stretch, first: number, limit: number): void {
     const { ends, bytes } = stretch;
     const begin = first === 0 ? 0 : ends[first - 1] & END;
     const at = this.blockAt;
@@ -171,7 +201,7 @@ export class PackedText {
     let wide = false;
     let units = 0;
     let from = begin;
-    for (let k = first; k < ends.length && rows < BLOCK_ROWS; k++) {
+    for (let k = first; k < ends.length && rows < limit; k++) {
       const end = ends[k] & END;
       if (rows > 0 && end - begin > BLOCK_BYTES) break;
       at[rows++] = units;
@@ -214,13 +244,10 @@ export class PackedText {
     this.previous = index;
     let k = row - this.blockFirst;
     if (this.blockIn !== stretch || k < 0 || k >= this.blockRows) {
-      if (this.run < RUN) {
-        const one = this.one;
-        one.length = 0;
-        unpackRows(stretch, row, row, one);
-        return one[0];
-      }
-      this.block(stretch, row);
+      if (this.run < RUN) return single(stretch, row);
+      // As many rows as the run is long so far, twice: a short run (equal keys of a sort keep
+      // their rows together) does not pay for a whole block.
+      this.block(stretch, row, Math.min(BLOCK_ROWS, 2 * this.run));
       k = 0;
     }
     const from = this.blockAt[k];
@@ -229,44 +256,27 @@ export class PackedText {
   }
 
   /**
-   * For a reader that can rule out many rows at once (find): the text of the rows from `index`
-   * to `spanUntil`, one after the other without anything between them, as they were computed
-   * (a cell written since is not in it; see `written`). Null where the column has no row. The
-   * rows of the span are then read from the same text by `get`.
+   * For a reader of code units (the CSV export, find): where the units of a row are, without
+   * making text of them. `RAW_OTHER` for a row that is not what the buffers hold (written since,
+   * or no row of the column), `RAW_BLANK` for a blank one; else `RAW_UNITS`, and `rawBytes`,
+   * `rawFrom` and `rawEnd` are the row: a byte a code unit, or, with `rawWide`, two bytes a code
+   * unit, the low one first.
    */
-  span(index: number): string | null {
+  raw(index: number): number {
+    if (this.written !== null && this.written.has(index)) return RAW_OTHER;
     const stretch = this.stretchOf(index);
-    if (!stretch) return null;
-    const row = index - stretch.from;
-    if (this.blockIn !== stretch || row !== this.blockFirst) this.block(stretch, row);
-    this.spanUntil = index + this.blockRows;
-    return this.blockText;
-  }
-
-  /** After `span(index)`: the first row behind the span. */
-  spanUntil = 0;
-
-  /**
-   * For a writer of bytes (the CSV export): where the code units of a row are, without making
-   * text of them. False for a row that is not what the buffers hold (written since) or is
-   * blank; `rawBytes`, `rawFrom` and `rawEnd` are the row otherwise: a byte a code unit, or,
-   * with `rawWide`, two bytes a code unit, the low one first.
-   */
-  raw(index: number): boolean {
-    if (this.written !== null && this.written.has(index)) return false;
-    const stretch = this.stretchOf(index);
-    if (!stretch) return false;
+    if (!stretch) return RAW_OTHER;
     const row = index - stretch.from;
     const end = stretch.ends[row] & END;
     let from = row === 0 ? 0 : stretch.ends[row - 1] & END;
-    if (from === end) return false;
+    if (from === end) return RAW_BLANK;
     const wide = stretch.ends[row] >= WIDE;
     if (wide) from += from & 1;
     this.rawBytes = stretch.bytes;
     this.rawFrom = from;
     this.rawEnd = end;
     this.rawWide = wide;
-    return true;
+    return RAW_UNITS;
   }
 
   rawBytes: Uint8Array = EMPTY;

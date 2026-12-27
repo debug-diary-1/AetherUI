@@ -3,6 +3,7 @@ import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import type { Col, PackedColumn } from './contracts.js';
 import { cellValue, formattedText, guardFormula, rawText, startsPlain } from './cell-io.js';
 import { FileParts } from './chunked.js';
+import { RAW_BLANK, RAW_UNITS } from './packed-text.js';
 
 export interface CsvWriterOptions {
   delimiter: ',' | ';' | '\t';
@@ -103,14 +104,17 @@ export class CsvWriter implements RowSink {
   /**
    * Write a cell of a packed column from its code units, as UTF-8. False (and nothing written)
    * for a cell that is not what the buffers hold or that the guard has to look at: a row in
-   * error or written since, a blank, and, where formulas are guarded, text whose first
+   * error or written since, and, where formulas are guarded, text whose first
    * character starts a formula or may (see `startsPlain`).
    */
   private bytes(column: PackedColumn, sourceIndex: number): boolean {
     const codes = column.codes;
     if (codes !== null && codes[sourceIndex] !== 0) return false;
     const text = column.data;
-    if (!text.raw(sourceIndex)) return false;
+    const kind = text.raw(sourceIndex);
+    // (A blank cell is an empty field.)
+    if (kind === RAW_BLANK) return true;
+    if (kind !== RAW_UNITS) return false;
     const source = text.rawBytes;
     const from = text.rawFrom;
     const end = text.rawEnd;
