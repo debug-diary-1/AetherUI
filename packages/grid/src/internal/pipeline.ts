@@ -2936,11 +2936,24 @@ export class Pipeline {
           if (code !== 0) other.push(j, ROW_MARKERS[code]);
         }
       }
-      if (data.written) {
-        for (const [index, value] of data.written) {
-          if (index < stretch.from || index >= stretch.from + count) continue;
+      const written = data.written;
+      if (written) {
+        const add = (index: number, value: string | null) => {
           const code = codes ? codes[index] : 0;
           other.push(index - stretch.from, code !== 0 ? ROW_MARKERS[code] : value);
+        };
+        if (written.size <= count) {
+          for (const [index, value] of written) {
+            if (index >= stretch.from && index < stretch.from + count) add(index, value);
+          }
+        } else {
+          // More written cells than the stretch has rows (cells written empty count nothing
+          // against what makes a column compute again, so they can be many): ask its rows,
+          // or every stretch would go through all of them.
+          for (let index = stretch.from; index < stretch.from + count; index++) {
+            const value = written.get(index);
+            if (value !== undefined) add(index, value);
+          }
         }
       }
       const ends = stretch.ends.slice();
