@@ -347,6 +347,18 @@ export function formattedText(snapshot: CellSnapshot, value: unknown, col: Col):
 }
 
 /**
+ * The digits of a finite number, as `String()` gives them. For a number with a fraction (and a
+ * whole one beyond 31 bits) they are made by `JSON.stringify`, which writes the same text: the
+ * engine keeps the text `String()` makes of such a number in a table, where it outlives the
+ * collections of short-lived objects, and the millions of them an export of a million rows
+ * makes then have to be collected with everything else on the page, in long tasks. Whole
+ * numbers of up to 31 bits are not kept that way, and `String()` is twice as fast for them.
+ */
+export function numberText(value: number): string {
+  return (value | 0) === value ? String(value) : JSON.stringify(value);
+}
+
+/**
  * Unformatted text of a value: numbers as digits, booleans as `true`/`false`, dates as ISO 8601,
  * text as it is stored. The returned object is reused by the next call.
  */
@@ -357,7 +369,7 @@ export function rawText(snapshot: CellSnapshot, value: unknown, col: Col): CellT
       if (col.type === 'date') {
         out.text = Math.abs(value) <= 8.64e15 ? isoText(value) : '';
       } else {
-        out.text = Number.isFinite(value) ? String(value) : '';
+        out.text = Number.isFinite(value) ? numberText(value) : '';
       }
       return out;
     case 'bigint':

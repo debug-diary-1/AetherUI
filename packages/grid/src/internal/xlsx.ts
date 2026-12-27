@@ -4,7 +4,8 @@
  * headers, dates and number formats). No DOM, so it also runs outside a browser.
  */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
-import { cellValue, formattedText, isNumericText, walkChunked } from './cell-io.js';
+import { cellValue, formattedText, isNumericText, numberText, walkChunked } from './cell-io.js';
+import { FileParts } from './chunked.js';
 import type { Slicer } from './chunked.js';
 import type { Col } from './contracts.js';
 import { BlockSpans } from './export-extras.js';
@@ -13,20 +14,48 @@ import { warn } from './warn.js';
 
 // ---------------------------------------------------------------- ZIP
 
+/**
+ * Tables for a CRC-32 that takes eight bytes a step: the first 256 entries are the usual table
+ * (one byte a step), entry `k * 256 + n` is the checksum of byte `n` followed by `k` zero bytes.
+ */
 const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
+  const table = new Uint32Array(8 * 256);
   for (let n = 0; n < 256; n++) {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
     table[n] = c >>> 0;
   }
+  for (let k = 1; k < 8; k++) {
+    for (let n = 0; n < 256; n++) {
+      const before = table[(k - 1) * 256 + n];
+      table[k * 256 + n] = ((before >>> 8) ^ table[before & 0xff]) >>> 0;
+    }
+  }
   return table;
 })();
 
-/** Continue a CRC-32. Start with 0xffffffff; the checksum is the final value XOR 0xffffffff. */
+/**
+ * Continue a CRC-32. Start with 0xffffffff; the checksum is the final value XOR 0xffffffff.
+ * Eight bytes a step (the sheet of a million rows is more than a gigabyte of XML, and a byte a
+ * step was a sixth of the time of the export), the rest one by one.
+ */
 function crc32(state: number, bytes: Uint8Array): number {
+  const T = CRC_TABLE;
   let c = state;
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  let i = 0;
+  for (const end = bytes.length - 7; i < end; i += 8) {
+    const one = c ^ (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24));
+    c =
+      T[1792 + (one & 0xff)] ^
+      T[1536 + ((one >>> 8) & 0xff)] ^
+      T[1280 + ((one >>> 16) & 0xff)] ^
+      T[1024 + (one >>> 24)] ^
+      T[768 + bytes[i + 4]] ^
+      T[512 + bytes[i + 5]] ^
+      T[256 + bytes[i + 6]] ^
+      T[bytes[i + 7]];
+  }
+  for (; i < bytes.length; i++) c = T[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
   return c >>> 0;
 }
 
@@ -59,7 +88,8 @@ function deflateAvailable(): boolean {
 class ZipFile {
   private crc = 0xffffffff;
   private size = 0;
-  private chunks: Uint8Array[] = [];
+  /** The data of the file as it will stand in the archive, handed over as it comes. */
+  private data = new FileParts();
   private packed = 0;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -82,7 +112,7 @@ class ZipFile {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) return;
-        this.chunks.push(value);
+        this.data.add(value);
         this.packed += value.length;
       }
     })();
@@ -105,12 +135,22 @@ class ZipFile {
     return this.size;
   }
 
+  /**
+   * Whether the bytes given to `write()` have been read when it is done, so that the caller
+   * may use their buffer again: a stored file copies them, and the browser's own compressor
+   * deflates a chunk when it is written. Anything that stands in for the compressor (a
+   * polyfill, a wrapper) may keep the chunk for later, and is given buffers of its own.
+   */
+  get takesBytes(): boolean {
+    return !this.writer || this.zip.nativeDeflate;
+  }
+
   /** Append bytes. Await the result: a compressed file applies backpressure. */
   write(bytes: Uint8Array): Promise<void> | void {
     this.crc = crc32(this.crc, bytes);
     this.size += bytes.length;
     if (this.writer) return this.writer.write(bytes);
-    this.chunks.push(bytes);
+    this.data.add(bytes);
     this.packed += bytes.length;
   }
 
@@ -121,7 +161,7 @@ class ZipFile {
     }
     this.zip.place(
       this.name,
-      this.chunks,
+      this.data.finish(),
       (this.crc ^ 0xffffffff) >>> 0,
       this.size,
       this.packed,
@@ -136,12 +176,15 @@ class ZipFile {
  * descriptors.
  */
 export class ZipWriter {
-  private parts: Uint8Array[] = [];
+  private parts: BlobPart[] = [];
   private entries: ZipEntry[] = [];
   private offset = 0;
   private readonly time: number;
   private readonly date: number;
   readonly canDeflate = deflateAvailable();
+  /** The compressor is the browser's own, not something a page put in its place. */
+  readonly nativeDeflate =
+    this.canDeflate && /\[native code\]/.test(Function.prototype.toString.call(CompressionStream));
   /** The file begun last. */
   private open: ZipFile | null = null;
 
@@ -185,7 +228,7 @@ export class ZipWriter {
   /** Append a finished file: local header, then its data. */
   place(
     name: string,
-    chunks: Uint8Array[],
+    chunks: BlobPart[],
     crc: number,
     size: number,
     packed: number,
@@ -213,7 +256,7 @@ export class ZipWriter {
   }
 
   /** Write the central directory and return all parts of the archive in order. */
-  finish(): Uint8Array[] {
+  finish(): BlobPart[] {
     const start = this.offset;
     let size = 0;
     for (const entry of this.entries) {
@@ -257,6 +300,8 @@ const MS_PER_DAY = 86400000;
 /** Days between 1899-12-30 (serial 0) and 1970-01-01. */
 const EPOCH_SERIAL = 25569;
 const PIECE = 131072;
+/** Characters of sheet XML that are gathered as text before they are encoded. */
+const TEXT_PIECE = 8192;
 
 /** Cell spanning slice: merged regions written at most; spreadsheets get slow far below this. */
 export const XLSX_MAX_MERGES = 100_000;
@@ -423,6 +468,17 @@ export class XlsxWriter implements RowSink {
   private readonly styles = new Map<Col, ColumnStyle>();
   private readonly names: string[] = [];
   private xml = '';
+  /** The piece of the sheet that is being filled, and the bytes of it that are. */
+  private piece: Uint8Array | null = null;
+  private used = 0;
+  /**
+   * Pieces that were written and are free to be filled again, and those that `drain()` will
+   * free. Without them every piece is a new buffer, a gigabyte and more for a million rows,
+   * and the browser frees a buffer that went through a stream only in a full collection:
+   * those came every few seconds, each a long task on a page that holds that many rows.
+   */
+  private spare: Uint8Array[] = [];
+  private lent: Uint8Array[] = [];
   private pending: Uint8Array[] = [];
   private queued = 0;
   private rowNumber = 0;
@@ -587,12 +643,43 @@ export class XlsxWriter implements RowSink {
     await walkChunked(snapshot, sink, slicer, maxRows);
   }
 
+  /**
+   * Encode what was written since the last call into the piece of the sheet that is being
+   * filled, once it is some rows of text (`TEXT_PIECE`) or with `force`, which also closes the
+   * piece so that `drain()` takes it. (No character spans two calls: the text ends with a
+   * closed element.)
+   */
   private flush(force: boolean): void {
-    if (!force && this.xml.length < PIECE) return;
-    const bytes = encoder.encode(this.xml);
+    if (!force && this.xml.length < TEXT_PIECE) return;
+    const xml = this.xml;
     this.xml = '';
-    this.pending.push(bytes);
-    this.queued += bytes.length;
+    if (xml) {
+      // A character is three bytes at most (a pair of surrogates is four for two).
+      const need = xml.length * 3;
+      if (need > PIECE) {
+        this.cut();
+        const bytes = encoder.encode(xml);
+        this.pending.push(bytes);
+        this.queued += bytes.length;
+      } else {
+        if (this.piece && this.used + need > this.piece.length) this.cut();
+        const piece = (this.piece ??= this.spare.pop() ?? new Uint8Array(PIECE));
+        const written = encoder.encodeInto(xml, piece.subarray(this.used)).written;
+        this.used += written;
+        this.queued += written;
+      }
+    }
+    if (force) this.cut();
+  }
+
+  /** Close the piece that is being filled: it is handed to the archive as it is. */
+  private cut(): void {
+    if (this.piece && this.used > 0) {
+      this.pending.push(this.piece.subarray(0, this.used));
+      if (this.sheet.takesBytes) this.lent.push(this.piece);
+    }
+    this.piece = null;
+    this.used = 0;
   }
 
   /** Write the header row of a block. Called by `row` for the first block; call it directly when there are no rows. */
@@ -674,7 +761,9 @@ export class XlsxWriter implements RowSink {
           if (!tooBigForNumberCell(value)) number = Number(value);
         }
         if (number !== null) {
-          if (Number.isFinite(number)) xml += `<c r="${ref}"${style.style}><v>${number}</v></c>`;
+          if (Number.isFinite(number)) {
+            xml += `<c r="${ref}"${style.style}><v>${numberText(number)}</v></c>`;
+          }
           continue;
         }
       } else if (style.kind === 'd') {
@@ -713,12 +802,17 @@ export class XlsxWriter implements RowSink {
   async drain(): Promise<void> {
     const pending = this.pending;
     this.pending = [];
-    this.queued = 0;
+    // What is in the piece that is being filled stays queued.
+    this.queued = this.used;
+    const lent = this.lent;
+    this.lent = [];
     for (const bytes of pending) await this.sheet.write(bytes);
+    // Written: the archive has read them (`takesBytes`), so they can be filled again.
+    for (const piece of lent) this.spare.push(piece);
   }
 
   /** Close the sheet and the archive. Returns the parts of the file in order. */
-  async finish(): Promise<Uint8Array[]> {
+  async finish(): Promise<BlobPart[]> {
     this.xml += '</sheetData>';
     // Cell spanning slice: the merged regions, cut to the rows that were written.
     const merges = this.merges;

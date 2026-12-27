@@ -216,6 +216,42 @@ describe('<ae-grid> export: the bytes of a file', function () {
     );
   });
 
+  it('Excel through a compressor that a page put in place and that reads its chunks later', async () => {
+    // The writer fills its buffers again once they are written, but only for the browser's own
+    // compressor, which deflates a chunk when it is written. This one keeps every chunk until
+    // the file is closed: what it then reads must still be what was written.
+    const Real = window.CompressionStream;
+    let kept = 0;
+    window.CompressionStream = class {
+      readonly writable: WritableStream;
+      readonly readable: ReadableStream;
+      constructor(format: CompressionFormat) {
+        const chunks: Uint8Array[] = [];
+        const late = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk) {
+            chunks.push(chunk);
+            kept++;
+          },
+          flush(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+          },
+        });
+        this.writable = late.writable;
+        this.readable = late.readable.pipeThrough(new Real(format));
+      }
+    } as unknown as typeof CompressionStream;
+    try {
+      const blob = await atOneMoment(() => grid.exportXlsx());
+      expect(kept).to.be.greaterThan(5);
+      // The file of the defaults, to the byte.
+      expect(await digest(blob)).to.equal(
+        '208780 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet b022c66f1526cb571aed2de8',
+      );
+    } finally {
+      window.CompressionStream = Real;
+    }
+  });
+
   it('files of several megabytes, which are handed over in more than one part', async () => {
     const large = await mount({ columns, data: records(70_000), rowId: 'id', locale: 'en-US' });
     expect(await digest(await large.exportCsv())).to.equal(

@@ -1937,7 +1937,10 @@ export function rangesLayer(): GridLayer & RangesApi {
     const stop = (): void => writer.cancel();
     plan.signal?.addEventListener('abort', stop);
     try {
-      const slicer = new Slicer(plan.signal);
+      // A slice of rows is followed by the compression of what it wrote, in the same task and
+      // on this thread: slices are shorter than elsewhere so that the two stay well under
+      // 50 ms together.
+      const slicer = new Slicer(plan.signal, 6);
       const maxRows = Math.min(
         XLSX_MAX_ROWS,
         Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
@@ -1953,7 +1956,7 @@ export function rangesLayer(): GridLayer & RangesApi {
         progressReporter('xlsx', plan.rows),
       );
       const parts = await writer.finish();
-      const blob = new Blob(parts as BlobPart[], {
+      const blob = new Blob(parts, {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);

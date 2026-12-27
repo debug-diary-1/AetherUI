@@ -1,6 +1,7 @@
 /** CSV (RFC 4180) writer for export. No DOM. */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import { cellValue, formattedText, guardFormula, rawText } from './cell-io.js';
+import { FileParts } from './chunked.js';
 
 export interface CsvWriterOptions {
   delimiter: ',' | ';' | '\t';
@@ -11,15 +12,18 @@ export interface CsvWriterOptions {
   headers: boolean;
 }
 
-const PIECE = 262144;
+/** Characters of records that are gathered as text before they are encoded. */
+const PIECE = 16384;
 
 /**
- * Collects records as text pieces of bounded size (never one string for the whole file). Every
- * record ends with CRLF; a field is quoted when it contains the delimiter, a quote, a line break,
+ * Writes records as UTF-8 a few kilobytes of text at a time (`FileParts`): the text of a large
+ * file is never held as text, and no step at the end has the whole file to encode. A piece
+ * ends with a record, so it is encoded as it would be inside the whole text. Every record ends
+ * with CRLF; a field is quoted when it contains the delimiter, a quote, a line break,
  * or starts or ends with a space.
  */
 export class CsvWriter implements RowSink {
-  private parts: string[] = [];
+  private readonly parts = new FileParts();
   private buffer: string;
   private readonly quote: RegExp;
   private headed = false;
@@ -40,10 +44,12 @@ export class CsvWriter implements RowSink {
 
   private record(fields: string[]): void {
     this.buffer += `${fields.join(this.options.delimiter)}\r\n`;
-    if (this.buffer.length > PIECE) {
-      this.parts.push(this.buffer);
-      this.buffer = '';
-    }
+    if (this.buffer.length > PIECE) this.flush();
+  }
+
+  private flush(): void {
+    if (this.buffer) this.parts.text(this.buffer);
+    this.buffer = '';
   }
 
   /** Write the header record of a block. Called by `row` for the first block; call it directly when there are no rows. */
@@ -73,9 +79,8 @@ export class CsvWriter implements RowSink {
   }
 
   /** The pieces of the file, in order. */
-  finish(): string[] {
-    if (this.buffer) this.parts.push(this.buffer);
-    this.buffer = '';
-    return this.parts;
+  finish(): BlobPart[] {
+    this.flush();
+    return this.parts.finish();
   }
 }
