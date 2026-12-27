@@ -712,10 +712,13 @@ export class PdfWriter implements RowSink {
    * holds fewer than the pages after it, which start with the header lines when they are
    * repeated and with nothing when they are not. With `wrap` (rows of several lines) or page
    * breaks before groups it is a lower bound: every row counted as one line, no break forced.
+   * A file has at least one page: without rows the header stands on one, and without a table
+   * `finish()` writes an empty one.
    */
   estimatePages(rows: number): number {
     const table = this.table;
-    if (!table) return rows > 0 ? 1 : 0;
+    // No table (no column to write): `finish()` still writes a page, an empty one.
+    if (!table) return 1;
     if (rows <= 0) return table.bands.length;
     const { options } = this;
     const rowHeight = table.lineHeight + 2 * table.padY;

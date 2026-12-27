@@ -300,9 +300,13 @@ export const ExportNotice = {
     const saved = [];
     const restore = replaceDownloads(saved);
     // The export deflates its pages; while that is held, the export cannot finish, so the
-    // notice and Cancel are met whatever the speed of the machine.
+    // notice and Cancel are met whatever the speed of the machine. Every hold is released
+    // when the play ends, however it ends: compression that stays held would be held for
+    // the stories that run after this one in the same document.
+    const holds = [];
     const startsPdf = async () => {
       const hold = holdCompression();
+      holds.push(hold);
       const started = nextEvent(grid, 'ae-grid-export-start');
       await expect(grid.openContextMenu(0, 'site')).toBe(true);
       await waitFor(() => expect(menuItem(grid, 'Export', 'context-menu')).toBeTruthy());
@@ -351,6 +355,8 @@ export const ExportNotice = {
       await expect(saved).toEqual([]);
       await expect(exported).toEqual([]);
     } finally {
+      // The newest first: each puts back what it found.
+      for (const hold of holds.reverse()) hold.restore();
       restore();
       grid.removeEventListener('ae-grid-export', count);
     }

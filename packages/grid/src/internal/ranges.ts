@@ -78,6 +78,8 @@ const MAX_HTML_CELLS = 200_000;
 const MAX_PASTE_CELLS = 200_000;
 const MAX_PASTE_CHARS = 16_000_000;
 const MAX_EXPORT_CELLS = 50_000_000;
+/** View rows that are counted one by one to know how many an export writes. */
+const MAX_COUNTED_ROWS = 200_000;
 /** Column ids an export's `columns` option is read for. */
 const MAX_EXPORT_COLUMN_IDS = 2000;
 /** Characters of the `title` of a PDF. */
@@ -1648,6 +1650,12 @@ export function rangesLayer(): GridLayer & RangesApi {
     downloadFileName: string | null;
     columns: number;
     rows: number;
+    /**
+     * Rows the walk will write: `rows` less the rows of the view that have no cells for this
+     * export (group rows and the total row without `groupRows`, rows that are not loaded).
+     * `null` when that was not counted: more than `MAX_COUNTED_ROWS` rows of such a view.
+     */
+    written: number | null;
     /** Deepest outline level of the rows when group rows are written; 0 otherwise. */
     outline: number;
     options: Record<string, unknown>;
@@ -1664,6 +1672,29 @@ export function rangesLayer(): GridLayer & RangesApi {
       if (levels[i] > deepest) deepest = levels[i];
     }
     return deepest;
+  }
+
+  /**
+   * How many rows of a snapshot the walkers write, by the test they make themselves. A view of
+   * data rows only (the current view without group rows, all of it loaded) needs no count;
+   * any other is counted row by row up to `MAX_COUNTED_ROWS`, and not at all beyond.
+   */
+  function writtenRows(shot: CellSnapshot, total: number, dataOnly: boolean): number | null {
+    const view = shot.view;
+    if (dataOnly && !view.loadedSpans) return total;
+    if (total > MAX_COUNTED_ROWS) return null;
+    let rows = 0;
+    for (const block of shot.blocks) {
+      const spans = view.loadedSpans
+        ? view.loadedSpans(block.top, block.bottom)
+        : [[block.top, block.bottom]];
+      for (const [top, bottom] of spans) {
+        for (let v = top; v <= bottom; v++) {
+          if (view.sourceAt(v) >= 0 || (!!shot.summary && shot.summary(v, block))) rows++;
+        }
+      }
+    }
+    return rows;
   }
 
   function planExport(
@@ -1761,6 +1792,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       },
     );
     blocks = shot.blocks as Block[];
+    const rows = rowTotal(blocks);
     return {
       shot,
       outline: groupRows ? outlineDepth(view) : 0,
@@ -1769,7 +1801,8 @@ export function rangesLayer(): GridLayer & RangesApi {
       signal,
       downloadFileName: name,
       columns: widest(blocks),
-      rows: rowTotal(blocks),
+      rows,
+      written: writtenRows(shot, rows, view === h.dataView && scope === 'view'),
       options: raw,
     };
   }
@@ -2082,10 +2115,18 @@ export function rangesLayer(): GridLayer & RangesApi {
     // The size is known before the first row is written: the page is laid out, the rows counted.
     // The count is the one the writer arrives at when every row is one line on a table of its
     // own; otherwise it is an estimate, and the event says so.
+    // Rows of the view that this export does not write (a group row without `groupRows`) take
+    // no room: the pages are those of the rows the walk writes, where that is known.
     const wrap = flag(raw, 'wrap', false, what);
+    const written = plan.written ?? plan.rows;
     startExport('pdf', plan, maxRows, {
-      count: writer.estimatePages(plan.rows),
-      exact: !wrap && !groupBreaks && plan.shot.blocks.length <= 1 && plan.rows <= maxRows,
+      count: writer.estimatePages(written),
+      exact:
+        !wrap &&
+        !groupBreaks &&
+        plan.shot.blocks.length <= 1 &&
+        plan.written !== null &&
+        written <= maxRows,
       max: maxPages,
     });
     const walked = await walkChunked(
