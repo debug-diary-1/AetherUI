@@ -59,6 +59,10 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
   let button: HTMLButtonElement | null = null;
   /** The notice shows the end of an export (cut short), not one that runs. */
   let ended = false;
+  /** The notice is where its text and the grid want it. */
+  let placed = false;
+  /** Watches the size of the grid while the notice shows. */
+  let resized: ResizeObserver | null = null;
   let listening: HTMLElement | null = null;
 
   const label = (format: Format) => format.toUpperCase();
@@ -76,6 +80,8 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     popup = null;
     text = bar = button = null;
     ended = false;
+    resized?.disconnect();
+    resized = null;
     if (!open) return;
     const root = open.el.getRootNode() as ShadowRoot | Document;
     const held = open.el.contains(root.activeElement);
@@ -98,7 +104,13 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     const h = hostOf();
     const run = running;
     if (!h || !run || !text || !bar) return;
-    text.textContent = progressText(h, run);
+    const said = progressText(h, run);
+    if (said !== text.textContent) {
+      text.textContent = said;
+      // A longer count makes the notice wider: it is placed again, or it grows over the
+      // inline end of the grid.
+      placed = false;
+    }
     if (run.open) {
       // No value: the bar shows that work goes on, not how far it is.
       bar.removeAttribute('value');
@@ -106,6 +118,14 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
       bar.max = Math.max(1, run.rowCount);
       bar.value = Math.min(run.rowsDone, bar.max);
     }
+    place();
+  }
+
+  /** Put the notice where its text and the grid, as they are now, want it. */
+  function place(): void {
+    if (placed || !popup) return;
+    placed = true;
+    popup.reposition();
   }
 
   /** A header cell owns the popup: the grid may only own rows and cells. */
@@ -163,14 +183,28 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
       persistent: true,
       alignEnd: true,
       maxWidth: () => grid.getBoundingClientRect().width,
+      // Never over an edge of the grid, whatever its texts are and however they grow.
+      bounds: () => grid.getBoundingClientRect(),
       onClose: () => {
         popup = null;
         text = bar = button = null;
+        resized?.disconnect();
+        resized = null;
       },
     });
     popup.el.classList.add('export-notice');
+    placed = false;
     paint();
-    popup.reposition();
+    place();
+    // The popup follows the window by itself; a grid that changes size in a window that does
+    // not (a side panel opens) moves the notice too.
+    if (typeof ResizeObserver !== 'undefined') {
+      resized = new ResizeObserver(() => {
+        placed = false;
+        place();
+      });
+      resized.observe(grid);
+    }
     if (said) announce(h.msg('exportProgressAnnounce', { format: label(run.format) }));
   }
 
@@ -269,7 +303,8 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     });
     bar.hidden = true;
     button.textContent = h.msg('exportClose');
-    popup.reposition();
+    placed = false;
+    place();
   }
 
   return {

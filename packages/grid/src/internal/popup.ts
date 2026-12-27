@@ -46,6 +46,12 @@ export interface PopupOptions {
   alignEnd?: boolean;
   /** Widest the popup may be, in CSS pixels (the find bar stays inside the grid). */
   maxWidth?(): number;
+  /**
+   * A box the popup must not leave (the notice of an export stays inside the grid), where the
+   * window lets it. The popup is then measured at its own width, not at the width its last
+   * place left it, so a text that grows moves the popup and does not push it over the edge.
+   */
+  bounds?(): DOMRect | null;
 }
 
 export interface Popup {
@@ -89,6 +95,10 @@ export function openPopup(options: PopupOptions): Popup {
 
   const reposition = () => {
     if (!open) return;
+    // A fixed box is as wide as its content only up to the edge of the window, counted from
+    // where it is: measured where it was placed last, it is narrower (and taller) than it
+    // will be. A popup with bounds is measured from the start of the window.
+    if (options.bounds) el.style.left = '0px';
     const anchor = options.anchor();
     if (!anchor) {
       close(false);
@@ -100,8 +110,14 @@ export function openPopup(options: PopupOptions): Popup {
     el.style.maxHeight = `${Math.max(120, viewHeight - 2 * MARGIN)}px`;
     const widest = options.maxWidth ? options.maxWidth() : viewWidth;
     el.style.maxWidth = `${Math.max(160, Math.min(widest, viewWidth) - 2 * MARGIN)}px`;
-    const width = el.offsetWidth;
-    const height = el.offsetHeight;
+    let width = el.offsetWidth;
+    let height = el.offsetHeight;
+    if (options.bounds) {
+      // The whole of a size that is not a whole number of pixels.
+      const box = el.getBoundingClientRect();
+      width = Math.ceil(box.width);
+      height = Math.ceil(box.height);
+    }
     // Below the anchor; above it when it does not fit below and there is more room above.
     let top = anchor.bottom + GAP;
     if (top + height > viewHeight - MARGIN && anchor.top - GAP - height >= MARGIN) {
@@ -114,6 +130,23 @@ export function openPopup(options: PopupOptions): Popup {
     if (options.rtl && left < MARGIN) left = anchor.left;
     if (options.alignEnd) left = options.rtl ? anchor.left : anchor.right - width;
     left = Math.max(MARGIN, Math.min(left, viewWidth - MARGIN - width));
+    const bounds = options.bounds ? options.bounds() : null;
+    if (bounds) {
+      // Inside the box and the window; where the two leave less room than the popup needs,
+      // its inline start stays in.
+      const first = Math.max(bounds.left, MARGIN);
+      const last = Math.min(bounds.right, viewWidth - MARGIN) - width;
+      left = options.rtl
+        ? Math.min(Math.max(left, first), last)
+        : Math.max(first, Math.min(left, last));
+      const highest = Math.max(bounds.top, MARGIN);
+      const lowest = Math.min(bounds.bottom, viewHeight - MARGIN) - height;
+      top = Math.max(highest, Math.min(top, lowest));
+      // Whole pixels that do not reach over an edge the measured width stops short of.
+      el.style.left = `${options.rtl ? Math.ceil(left) : Math.floor(left)}px`;
+      el.style.top = `${Math.floor(top)}px`;
+      return;
+    }
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${Math.round(top)}px`;
   };

@@ -1520,6 +1520,22 @@ describe('ae-grid fourth-round fixes', () => {
         await wait(700);
         const button = cancelButton(grid) as HTMLButtonElement;
         expect(button.textContent).to.equal('Close');
+        // Inside the grid, also when the grid becomes as narrow as a small phone.
+        const overflow = () => {
+          const box = (notice(grid) as HTMLElement).getBoundingClientRect();
+          const within = grid.getBoundingClientRect();
+          return [within.left - box.left, box.right - within.right, box.bottom - within.bottom]
+            .map((px) => Math.max(0, Math.round(px)))
+            .join();
+        };
+        expect(overflow()).to.equal('0,0,0');
+        for (const width of ['280px', '']) {
+          grid.style.width = width;
+          await wait(100);
+          expect(overflow(), width).to.equal('0,0,0');
+          const el = notice(grid) as HTMLElement;
+          expect(el.scrollWidth - el.clientWidth, width).to.equal(0);
+        }
         const at = button.getBoundingClientRect();
         await mouse(at.left + at.width / 2, at.top + at.height / 2);
         await until(() => notice(grid) === null, 'the notice to close');

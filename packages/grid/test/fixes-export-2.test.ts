@@ -1,11 +1,13 @@
 /**
  * Faults of exports, each as its mechanism at a small size: Cancel while a part of the file is
- * being compressed.
+ * being compressed, the notice of an export from the menu against the edges of the grid, number
+ * options outside their range, and what an export tells the console.
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridExportEventDetail, AeGridExportStartEventDetail } from '../src/index';
+import { SCHEMES, contrast, resetScheme, scan, useScheme } from './accessibility';
 import { mount, press, root } from './helpers';
-import { keyPress, mouseClick as mouse } from './input';
+import { keyPress, mouseClick as mouse, viewport } from './input';
 
 type Format = 'csv' | 'xlsx' | 'pdf';
 const FORMATS: Format[] = ['csv', 'xlsx', 'pdf'];
@@ -134,6 +136,8 @@ const run = (grid: AeGrid, format: Format, options: Record<string, unknown> = {}
 
 const live = () => document.querySelector('[data-ae-grid-announcer]')?.textContent ?? '';
 const notice = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[part~="export-progress"]');
+const noticeText = (grid: AeGrid) =>
+  root(grid).querySelector('[part~="export-progress-text"]')?.textContent ?? '';
 const noticeButton = (grid: AeGrid) =>
   root(grid).querySelector<HTMLButtonElement>('[part~="export-cancel"]');
 
@@ -299,6 +303,198 @@ describe('<ae-grid> export: Cancel while a part of the file is compressed', () =
       expect(document.activeElement === grid).to.equal(true);
     } finally {
       stand.restore();
+    }
+  });
+});
+
+describe('<ae-grid> export: the notice stays inside the grid', () => {
+  const LONG = {
+    exportStarting:
+      'Der Export nach {format} wird gerade vorbereitet, bitte einen Augenblick Geduld',
+    exportProgress:
+      'Der Export nach {format} läuft: bisher wurden {done} von insgesamt {total} Zeilen geschrieben',
+    exportCancel: 'Exportvorgangabbrechen',
+  };
+
+  interface Edges {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    scroll: number;
+    /** Past an edge of the window. */
+    window: number;
+    frames: number;
+  }
+
+  /**
+   * An export from the menu whose count grows by two characters while the notice shows; the
+   * notice is measured against the grid in every frame. What it reaches past each edge, at most.
+   */
+  async function measured(
+    width: number,
+    dir: 'ltr' | 'rtl',
+    messages?: Record<string, string>,
+    format: Format = 'csv',
+  ): Promise<Edges> {
+    // 160 rows between two looks at the clock, an eighth of a second: the notice comes up at
+    // some hundred rows and is still there when a thousand are written.
+    const rows = slowRows(4000);
+    const grid = await mount(
+      { columns, data: rows.data, rowId: 'id', locale: 'en-US', ...(messages ? { messages } : {}) },
+      { width, height: 300 },
+    );
+    if (dir === 'rtl') {
+      grid.setAttribute('dir', 'rtl');
+      await grid.whenIdle();
+    }
+    const files = downloads();
+    const worst: Edges = { left: 0, right: 0, top: 0, bottom: 0, scroll: 0, window: 0, frames: 0 };
+    const texts = new Set<number>();
+    // A PDF waits at its first page until the notice is up: it comes up with its first words,
+    // before any count.
+    const hold = format === 'pdf' ? holdCompression() : null;
+    try {
+      rows.slow.ms = 0.8;
+      await fromMenu(grid, format);
+      await until(() => notice(grid) !== null, 'the notice');
+      if (hold) {
+        expect(noticeText(grid)).to.match(/…$|bitte/);
+        texts.add(noticeText(grid).length);
+        hold.restore();
+      }
+      for (;;) {
+        const el = notice(grid);
+        if (!el) break;
+        const box = el.getBoundingClientRect();
+        const within = grid.getBoundingClientRect();
+        worst.left = Math.max(worst.left, within.left - box.left);
+        worst.right = Math.max(worst.right, box.right - within.right);
+        worst.top = Math.max(worst.top, within.top - box.top);
+        worst.bottom = Math.max(worst.bottom, box.bottom - within.bottom);
+        worst.scroll = Math.max(worst.scroll, el.scrollWidth - el.clientWidth);
+        const page = document.documentElement;
+        worst.window = Math.max(
+          worst.window,
+          -box.left,
+          box.right - page.clientWidth,
+          box.bottom - page.clientHeight,
+        );
+        worst.frames++;
+        texts.add(noticeText(grid).length);
+        // The count has grown from three characters to five: the rest may go fast.
+        if (/1,\d{3} /.test(noticeText(grid)) && worst.frames > 4) rows.slow.ms = 0;
+        await frame();
+      }
+      expect(texts.size, 'the text grew while the notice showed').to.be.greaterThan(1);
+      return worst;
+    } finally {
+      rows.slow.ms = 0;
+      hold?.restore();
+      files.restore();
+    }
+  }
+
+  const round = (edges: Edges) =>
+    `left ${Math.max(0, Math.round(edges.left))}, right ${Math.max(0, Math.round(edges.right))}, top ${Math.max(0, Math.round(edges.top))}, bottom ${Math.max(0, Math.round(edges.bottom))}, scroll ${edges.scroll}, window ${Math.max(0, Math.round(edges.window))}`;
+  const INSIDE = 'left 0, right 0, top 0, bottom 0, scroll 0, window 0';
+
+  before(() => viewport(1400, 700));
+  after(() => viewport());
+
+  for (const width of [280, 320, 390, 768, 1280]) {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      it(`at ${width} px, ${dir}, while the count grows`, async () => {
+        expect(round(await measured(width, dir))).to.equal(INSIDE);
+      });
+    }
+  }
+
+  for (const width of [280, 390, 1280]) {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      it(`at ${width} px, ${dir}, with long translated texts`, async () => {
+        expect(round(await measured(width, dir, LONG))).to.equal(INSIDE);
+      });
+    }
+  }
+
+  for (const width of [280, 390]) {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      it(`at ${width} px, ${dir}, from its first words to a count`, async () => {
+        expect(round(await measured(width, dir, undefined, 'pdf'))).to.equal(INSIDE);
+      });
+    }
+  }
+
+  describe('in a window as wide as a phone', () => {
+    before(() => viewport(390, 700));
+    after(() => viewport(1400, 700));
+
+    // A grid that fills the window, and one that is wider than the window is: the notice is
+    // in the part of the grid that can be seen.
+    for (const width of [374, 640]) {
+      for (const dir of ['ltr', 'rtl'] as const) {
+        it(`at ${width} px, ${dir}, while the count grows`, async () => {
+          expect(document.documentElement.clientWidth).to.equal(390);
+          expect(round(await measured(width, dir))).to.equal(INSIDE);
+        });
+
+        it(`at ${width} px, ${dir}, with long translated texts`, async () => {
+          expect(round(await measured(width, dir, LONG))).to.equal(INSIDE);
+        });
+
+        it(`at ${width} px, ${dir}, from its first words to a count`, async () => {
+          expect(round(await measured(width, dir, undefined, 'pdf'))).to.equal(INSIDE);
+        });
+      }
+    }
+  });
+
+  it('stays in the part of a grid that is in the window, and passes the scan in every scheme', async () => {
+    // A grid taller than the window: its last rows are below the fold. Its export lasts
+    // longer than the scans do (it is cancelled at the end).
+    const rows = slowRows(90_000);
+    const grid = await mount(
+      { columns, data: rows.data, rowId: 'id', locale: 'en-US' },
+      { width: 390, height: 1200 },
+    );
+    const files = downloads();
+    try {
+      rows.slow.ms = 0.8;
+      await fromMenu(grid, 'csv');
+      await until(() => notice(grid) !== null, 'the notice');
+      const box = (notice(grid) as HTMLElement).getBoundingClientRect();
+      const within = grid.getBoundingClientRect();
+      expect(box.bottom <= document.documentElement.clientHeight, 'in the window').to.equal(true);
+      expect(
+        box.top >= within.top && box.left >= within.left && box.right <= within.right,
+      ).to.equal(true);
+      const parts = ['export-progress-text', 'export-cancel'].map(
+        (part) => root(grid).querySelector(`[part~="${part}"]`) as HTMLElement,
+      );
+      for (const scheme of SCHEMES) {
+        // With the system's colors only, and themed as an application themes it.
+        for (const themed of [false, true]) {
+          await useScheme(grid, scheme, themed);
+          const where = `${scheme}${themed ? ', themed' : ''}`;
+          expect(await scan(grid), where).to.deep.equal([]);
+          if (scheme !== 'forced') {
+            for (const part of parts) {
+              expect(contrast(part), `${part.getAttribute('part')}, ${where}`).to.be.at.least(4.5);
+            }
+          }
+          // It was the notice that was scanned: the export still runs.
+          expect(parts.every((part) => part.isConnected) && notice(grid) !== null, where).to.equal(
+            true,
+          );
+        }
+      }
+      await keyPress('Escape');
+      await until(() => notice(grid) === null, 'the notice to close');
+    } finally {
+      rows.slow.ms = 0;
+      files.restore();
+      await resetScheme(grid);
     }
   });
 });
