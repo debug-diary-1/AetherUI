@@ -38,7 +38,7 @@ export const limits = {
   maxPatternLength: 256,
   /** Characters in the `value` or `defaultValue` of a text input that also sets `pattern`. */
   maxPatternSubjectLength: 256,
-  /** Page buttons `ae-pagination` shows on each side of the current page (`MAX_SIBLING_COUNT`). */
+  /** The largest `siblingCount` `ae-pagination` takes (`MAX_SIBLING_COUNT`); it draws 25 entries at most. */
   maxSiblingCount: 10,
   /** Pages of `ae-pagination`: the largest whole number that is exact (`MAX_TOTAL_PAGES`). */
   maxPages: 9_007_199_254_740_991,
@@ -223,7 +223,7 @@ export default [
       siblingCount: count(0, limits.maxSiblingCount),
     },
     notes: [
-      `\`siblingCount\` is a whole number from 0 to ${limits.maxSiblingCount}: the element shows at most ${limits.maxSiblingCount} page buttons on each side of the current page, ${2 * limits.maxSiblingCount + 5} page buttons and gaps in all. \`totalPages\` is a whole number from 0 to ${thousands(limits.maxPages)} and \`currentPage\` from 1 to the same; a \`currentPage\` beyond \`totalPages\` is shown as the last page. ${outOfRange}`,
+      `\`siblingCount\` is a whole number from 0 to ${limits.maxSiblingCount}, and the element draws at most ${2 * limits.maxSiblingCount + 5} page buttons and gaps in all. In the middle of the range that is \`siblingCount\` pages on each side of the current page; near the first or last page the pages that have no room on one side are drawn on the other, so the row keeps its length: page 1 of 80 with 10 siblings shows pages 1 to 23, a gap and page 80. \`totalPages\` is a whole number from 0 to ${thousands(limits.maxPages)} and \`currentPage\` from 1 to the same; a \`currentPage\` beyond \`totalPages\` is shown as the last page. ${outOfRange}`,
     ],
   },
   {

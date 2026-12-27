@@ -88,7 +88,7 @@ defineAePagination();
 |----------|-----------|------|---------|-------------|
 | `currentPage` | `current-page` | `number` | `1` | The current page, counted from 1 |
 | `totalPages` | `total-pages` | `number` | `1` | The number of pages |
-| `siblingCount` | `sibling-count` | `number` | `1` | Page buttons on each side of the current page, 0 to 10 |
+| `siblingCount` | `sibling-count` | `number` | `1` | Page buttons on each side of the current page in the middle of the range, 0 to 10 |
 | `showFirstLast` | `show-first-last` | `boolean` | `false` | Show the first and last page buttons |
 | `showPrevNext` | `show-prev-next` | `boolean` | `true` | Show the previous and next buttons |
 | `size` | `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Size of the buttons |
@@ -101,7 +101,7 @@ bounded number of buttons whatever it is given:
 
 | Property | Range | Outside the range |
 |----------|-------|-------------------|
-| `siblingCount` | 0 to 10 | A larger number counts as 10, a negative number as 0. With 10 the element draws 25 page buttons and gaps, the most it ever draws. |
+| `siblingCount` | 0 to 10 | A larger number counts as 10, a negative number as 0. With 10 the element draws 25 page buttons and gaps, the most it ever draws. Near the first or last page the buttons without room on one side are drawn on the other, so the row keeps its length: page 1 of 80 shows pages 1 to 23, a gap and page 80. |
 | `totalPages` | 0 to 9,007,199,254,740,991 | A larger number counts as the largest; a negative number as 0. With 0 pages no page button is drawn and every button is disabled. |
 | `currentPage` | 1 to `totalPages` | A page outside the range is shown as the nearest page that exists; the property keeps the value it was given. Previous, next, first and last work from the page that is shown. |
 

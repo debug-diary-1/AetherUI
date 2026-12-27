@@ -260,7 +260,25 @@ describe('ae-pagination', () => {
       expect(numbers(el)).to.deep.equal(['1', '…', '10', '…', '20']);
     });
 
-    it('honours at most 10 siblings on each side', async () => {
+    it('keeps the length of the row at an end of the range', async () => {
+      // The siblings that do not fit before page 1 are drawn after it.
+      const el = await fixture<AePagination>(html`
+        <ae-pagination current-page="1" total-pages="80" sibling-count="10"></ae-pagination>
+      `);
+      const first = numbers(el);
+      expect(first).to.have.length(25);
+      expect(first.slice(0, 23)).to.deep.equal(Array.from({ length: 23 }, (_, i) => String(i + 1)));
+      expect(first.slice(-2)).to.deep.equal(['…', '80']);
+
+      el.currentPage = 80;
+      await settled(el);
+      const last = numbers(el);
+      expect(last).to.have.length(25);
+      expect(last.slice(0, 3)).to.deep.equal(['1', '…', '58']);
+      expect(last.at(-1)).to.equal('80');
+    });
+
+    it('takes a sibling count of at most 10', async () => {
       const el = await fixture<AePagination>(html`
         <ae-pagination current-page="40" total-pages="80" sibling-count="10"></ae-pagination>
       `);

@@ -14722,7 +14722,7 @@ export const componentGuide = [
     "description": "A pagination component for navigating through pages of content.",
     "slots": [],
     "notes": [
-      "`siblingCount` is a whole number from 0 to 10: the element shows at most 10 page buttons on each side of the current page, 25 page buttons and gaps in all. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+      "`siblingCount` is a whole number from 0 to 10, and the element draws at most 25 page buttons and gaps in all. In the middle of the range that is `siblingCount` pages on each side of the current page; near the first or last page the pages that have no room on one side are drawn on the other, so the row keeps its length: page 1 of 80 with 10 siblings shows pages 1 to 23, a gap and page 80. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
     ]
   },
   {

@@ -98,7 +98,7 @@ Every numeric property has a range, declared with the lists in `packages/core/ag
 | `ae-popover` `offset` | -10,000 to 10,000 pixels |
 | `ae-treeview` `indentSize` | 0 to 1,000 pixels |
 
-The first four rows are the ranges the elements keep to themselves, whoever sets the property: `<ae-pagination>` draws at most 10 page buttons on each side of the current page (25 page buttons and gaps in all) and shows a `currentPage` beyond `totalPages` as the last page, and a toast or tooltip timer runs for at most 2,147,483,647 ms, the longest time a browser timer keeps. A document that passes is therefore drawn as written. The other rows are numbers the browser takes as they are (a length, a distance, a bound of a native control); their ranges are far wider than any use and keep out a number that only a mistake produces. `maxItems` ends at 10,000 because `options` holds no more entries than that.
+The first four rows are the ranges the elements keep to themselves, whoever sets the property: `<ae-pagination>` takes a `siblingCount` of at most 10 and draws at most 25 page buttons and gaps in all (near the first or last page the buttons without room on one side are drawn on the other) and shows a `currentPage` beyond `totalPages` as the last page, and a toast or tooltip timer runs for at most 2,147,483,647 ms, the longest time a browser timer keeps. A document that passes is therefore drawn as written. The other rows are numbers the browser takes as they are (a length, a distance, a bound of a native control); their ranges are far wider than any use and keep out a number that only a mistake produces. `maxItems` ends at 10,000 because `options` holds no more entries than that.
 
 ## Ids
 

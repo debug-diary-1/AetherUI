@@ -8,7 +8,11 @@
  * to a number that was passed in, so its length depends on `MAX_SIBLING_COUNT` alone.
  */
 
-/** Most page buttons shown on each side of the current page; a larger `siblingCount` counts as this. */
+/**
+ * The largest `siblingCount`; a larger one counts as this. It limits the number itself, not the
+ * buttons on one side: near an end of the range the row keeps its length, so page 1 can have
+ * up to `2 * MAX_SIBLING_COUNT + 2` pages after it. What is drawn is bounded by `MAX_PAGE_ENTRIES`.
+ */
 export const MAX_SIBLING_COUNT = 10;
 /** Most pages; a larger `totalPages` counts as this. Whole numbers are exact up to here. */
 export const MAX_TOTAL_PAGES = Number.MAX_SAFE_INTEGER;
