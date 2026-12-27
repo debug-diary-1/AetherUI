@@ -2196,3 +2196,73 @@ test('the ranges of the core contract are the ones the elements keep to', async 
   // A list in a document holds no more entries than this, so a larger limit would do nothing.
   assert.deepEqual(range('ae-autocomplete', 'maxItems'), ['integer', 0, limits.maxOptions]);
 });
+
+test('the grid README and the catalog name the same events', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const readme = await read('../packages/grid/README.md');
+  const listed = grid.events.map((event) => event.name);
+
+  // The table under "## Events" is the list of what the grid fires.
+  const start = readme.indexOf('\n## Events\n');
+  assert.ok(start > 0, 'the grid README has an "Events" section');
+  const section = readme.slice(start, readme.indexOf('\n## ', start + 1));
+  const documented = [...section.matchAll(/^\| `(ae-grid-[a-z-]+)` \|/gm)].map((match) => match[1]);
+  assert.equal(new Set(documented).size, documented.length, 'an event is in the table once');
+
+  // Events the grid fires that the catalog leaves out on purpose. There are none: an event a
+  // document cannot use is listed with `action: false` instead, so a model can read about it.
+  const notListed = [];
+  assert.deepEqual(
+    documented.filter((name) => !notListed.includes(name)).sort(),
+    [...listed].sort(),
+    'the table of the README and the catalog name the same events',
+  );
+  for (const name of notListed) assert.ok(!listed.includes(name), name);
+  assert.equal(listed.length, 47);
+
+  // The README names the events that cannot be actions, and they are the contract's.
+  const sentence = readme
+    .split('\n')
+    .find((line) => line.startsWith('- **Events.** All events can be mapped to actions except'));
+  assert.ok(sentence, 'the grid README says which events cannot be actions');
+  const told = sentence.slice(0, sentence.indexOf('The catalog ('));
+  const withheld = [...told.matchAll(/`(ae-grid-[a-z-]+)`/g)]
+    .map((match) => match[1])
+    // Named as what a document maps instead.
+    .filter(
+      (name) =>
+        !['ae-grid-context-menu-action', 'ae-grid-export', 'ae-grid-view-change'].includes(name),
+    );
+  assert.deepEqual([...new Set(withheld)].sort(), [...gridContract.nonActionEvents].sort());
+  assert.deepEqual(
+    grid.events
+      .filter((event) => event.action === false)
+      .map((event) => event.name)
+      .sort(),
+    [...gridContract.nonActionEvents].sort(),
+  );
+
+  // No text names an event the grid does not fire. Other names of that shape are listed here:
+  // custom properties (`--ae-grid-...`) are left out by the pattern.
+  const otherNames = new Set([
+    // The `type` of the rows a drag carries, and part of its media type.
+    'ae-grid-rows',
+  ]);
+  for (const path of [
+    '../packages/grid/README.md',
+    '../packages/agent/README.md',
+    '../packages/mcp/README.md',
+    '../packages/docs/src/content/docs/agentic-ui/generate-safely.mdx',
+    '../packages/docs/src/content/docs/components/grid.mdx',
+    '../CHANGELOG.md',
+  ]) {
+    const text = await read(path);
+    for (const match of text.matchAll(/(?:^|[^-a-z])(ae-grid-[a-z]+(?:-[a-z]+)*)/gm)) {
+      const name = match[1];
+      assert.ok(
+        listed.includes(name) || otherNames.has(name),
+        `${path} names ${name}, which the grid does not fire`,
+      );
+    }
+  }
+});

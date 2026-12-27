@@ -1175,3 +1175,21 @@ test('explains an export option written inside a property of the grid', async ()
     assert.ok(issue.message.endsWith(reason));
   });
 });
+
+test('lists every event of the grid and marks the ones that cannot be actions', async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-grid' },
+    });
+    const events = result.structuredContent.component.events;
+    assert.equal(events.length, 47);
+    const names = events.map((event) => event.name);
+    // Listed, although no document can map it: it exists to be canceled by the page.
+    assert.ok(names.includes('ae-grid-export-start'));
+    assert.equal(events.find((event) => event.name === 'ae-grid-export-start').action, false);
+    assert.equal(events.filter((event) => event.action === false).length, 16);
+    assert.ok(names.includes('ae-grid-cell-edit'));
+    assert.equal(events.find((event) => event.name === 'ae-grid-cell-edit').action, undefined);
+  });
+});

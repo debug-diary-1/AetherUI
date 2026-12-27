@@ -623,7 +623,7 @@ describe('ae-grid pivot: rows, header and accessibility', () => {
     });
     const events = collect<AeGridPivotEventDetail>(grid, 'ae-grid-pivot');
     const views = collect<AeGridViewChangeEventDetail>(grid, 'ae-grid-view-change');
-    const edits = collect(grid, 'ae-grid-cell-edit-request');
+    const edits = collect(grid, 'ae-grid-cell-edit');
     grid.pivot = simple;
     await grid.whenIdle();
     expect(events).to.deep.equal([
