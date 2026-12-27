@@ -688,6 +688,47 @@ test('DataTable honours a page size set before its data', async (t) => {
   }
 });
 
+test('DataTable draws whole pages in bounded time whatever its page size is', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.id = 'sized';
+    table.paginated = true;
+    table.filterable = false;
+    table.columns = window.columns;
+    table.data = window.rows(23);
+    document.querySelector('#surface').append(table);
+  `,
+    1,
+    '<main id="surface"></main>',
+  );
+  const table = page.locator('#sized');
+  const started = Date.now();
+  for (const [size, rows, pages] of [
+    [0.4, 1, 23],
+    [2.7, 2, 12],
+    ['4', 4, 6],
+    [3e15, 23, 1],
+    [1e300, 23, 1],
+    ['Infinity', 23, 1],
+    [-5, 23, 1],
+    ['NaN', 23, 1],
+    ['several', 23, 1],
+    [null, 23, 1],
+  ]) {
+    await table.evaluate(async (element, value) => {
+      element.pageSize = value === 'Infinity' ? Infinity : value === 'NaN' ? NaN : value;
+      await element.updateComplete;
+    }, size);
+    await expect(table.locator('ae-datatable-row'), `page size ${size}`).toHaveCount(rows);
+    await expect(table.getByText(`Page 1 of ${pages}`, { exact: true })).toBeVisible();
+    await expect(table.getByText(`Showing 1-${rows} of 23 items`, { exact: true })).toBeVisible();
+  }
+  // Seconds, not frames: the ten updates take a fraction of this.
+  assert.ok(Date.now() - started < 30_000);
+});
+
 test('DataTable keeps its page size and a valid page when data is re-assigned', async (t) => {
   const page = await consumer(
     t,

@@ -29,6 +29,7 @@ import './ae-datatable-cell';
  * @property {boolean} paginated - Whether to split rows into pages and show page controls. When false (the default) every row is rendered.
  * @property {number} pageSize - Number of rows per page while paginated (default 10). It can be set before or after data and is kept when data is re-assigned;
  * changing it returns to the first page. The current page is kept across data changes and clamped to the last page that still exists.
+ * A fraction counts as the whole number below it (at least 1); a size that is not a positive number shows every row on one page.
  * @property {string} emptyMessage - Message to display when there is no data
  * @property {boolean} resizable - Whether columns can be resized
  *
@@ -186,7 +187,10 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
    */
   private syncPagination() {
     this.controller.setPaginationEnabled(this.paginated);
-    this.controller.setPageSize(this.pageSize);
+    // A whole number of rows: a fraction counts as the whole number below it, and at least 1.
+    // A size that is not a positive number keeps meaning one page that holds every row.
+    const size = Number(this.pageSize);
+    this.controller.setPageSize(size > 0 ? Math.max(1, Math.trunc(size)) : size);
   }
 
   /**
@@ -382,7 +386,8 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
     }
 
     const { page, pageSize, totalItems, totalPages } = this.controller.getPaginationState();
-    const start = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
+    // The first page starts at the first row whatever the size is (an endless size has one page).
+    const start = totalItems === 0 ? 0 : page <= 1 ? 1 : (page - 1) * pageSize + 1;
     const end = pageSize > 0 ? Math.min(page * pageSize, totalItems) : totalItems;
 
     return html`
