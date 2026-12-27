@@ -15,7 +15,11 @@ const ROWS = 60_000;
 /** Text with everything a reader treats specially, in turns. */
 function textOf(i: number): string {
   // Longer than a cell shows: what is cut off is not found, and is written to a file.
+  // A run of rows that begin with a byte order mark, which a decoder of text may drop.
+  if (i >= 1000 && i < 1400) return `\ufeffЖ ${i}`;
+  if (i >= 1400 && i < 1800) return `\ufeffz ${i}`;
   if (i === 30) return `${'x'.repeat(2100)} tailneedle`;
+  if (i === 62) return `${MANY} tail`;
   if (i === 46) return `${'Ж'.repeat(2100)} tailneedle`;
   switch (i % 16) {
     case 0:
@@ -69,6 +73,10 @@ function textOf(i: number): string {
 }
 const fails = (i: number) => i % 500 === 3;
 
+/** A hundred different letters. */
+let MANY = '';
+for (let k = 0; k < 100; k++) MANY += String.fromCharCode(0x4e00 + k);
+
 const columns: AeGridColumn[] = [
   { id: 'd', type: 'number', width: 50 },
   { id: 'x', width: 60 },
@@ -81,9 +89,14 @@ const columns: AeGridColumn[] = [
   { id: 'ratio', type: 'text', formula: 'CONCAT([t], "/", 1 / [d])', width: 100 },
   { id: 'upper', type: 'text', formula: 'UPPER([t])', width: 100 },
   { id: 'lower', type: 'text', formula: 'LOWER([t])', width: 100 },
+  // With a renderer: a file gets the value, find reads what the cell shows.
+  { id: 'tb', field: 't', width: 100, cell: { kind: 'badge' } },
+  { id: 'tl', field: 't', width: 100, cell: { kind: 'link' } },
+  { id: 'badge', type: 'text', formula: 'CONCAT([t], "")', width: 100, cell: { kind: 'badge' } },
+  { id: 'link', type: 'text', formula: 'CONCAT([t], "")', width: 100, cell: { kind: 'link' } },
 ];
-const CALCULATED = ['same', 'ratio', 'upper', 'lower'];
-const DATA = ['t', 'u', 'up', 'lo'];
+const CALCULATED = ['same', 'ratio', 'upper', 'lower', 'badge', 'link'];
+const DATA = ['t', 'u', 'up', 'lo', 'tb', 'tl'];
 
 const ratioOf = (text: string, failed: boolean) => (failed ? '#DIV/0!' : `${text}/1`);
 
@@ -175,6 +188,11 @@ describe('readers of calculated text kept in buffers', () => {
     ['\u0085\u009f', {}],
     ['"hi", 59', {}],
     ['is nowhere', {}],
+    ['\ufeffж 1399', { wholeCell: true }],
+    ['\ufeffz 14', {}],
+    // More different characters than are compared as code units.
+    [`${MANY} tail`, {}],
+    [MANY.slice(3, 80), { matchCase: true }],
     ['tailneedle', {}],
     ['xxxx', { matchCase: true }],
     ['writ', {}],
@@ -202,7 +220,7 @@ describe('readers of calculated text kept in buffers', () => {
     this.timeout(120000);
     await sameCounts();
     // The counts are of something: one that is known.
-    const some = await found(grid, 'needle 5', CALCULATED, { wholeCell: true });
+    const some = await found(grid, 'needle 5', CALCULATED.slice(0, 4), { wholeCell: true });
     let expected = 0;
     for (let i = 0; i < ROWS; i++) {
       const text = textOf(i);
@@ -280,7 +298,7 @@ describe('readers of calculated text kept in buffers', () => {
     await grid.whenIdle();
     expect(grid.getCellElement(0, 'upper')?.textContent).to.equal('WRIT NEEDLE 5');
     await sameCounts();
-    expect((await found(grid, 'writ', CALCULATED)).matchCount).to.equal(12);
+    expect((await found(grid, 'writ', CALCULATED.slice(0, 4))).matchCount).to.equal(12);
     for (const options of [{}, { guardFormulas: false }]) {
       expect(
         difference(await bytes(grid, CALCULATED, options), await bytes(grid, DATA, options)),

@@ -83,7 +83,8 @@ const narrowDecoder = typeof TextDecoder === 'undefined' ? null : new TextDecode
 const wideDecoder =
   typeof TextDecoder === 'undefined' || new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1
     ? null
-    : new TextDecoder('utf-16le');
+    : // (Without `ignoreBOM` a decoder drops U+FEFF at the start of what it is given.)
+      new TextDecoder('utf-16le', { ignoreBOM: true });
 /** Below this many code units a decoder costs more than it saves. */
 const DECODE_FROM = 64;
 

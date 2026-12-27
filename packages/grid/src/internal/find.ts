@@ -119,6 +119,9 @@ interface UnitPattern {
   whole: boolean;
 }
 
+/** The different characters of a query, case ignored, that are compared as code units. */
+const MAX_UNIT_CLASSES = 64;
+
 const ESCAPE = /[.*+?^${}()|[\]\\/]/g;
 
 /**
@@ -161,6 +164,9 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
       }
       pattern[j] = klass;
     }
+    // Each class is an expression, and each unit is asked of them: a query of a thousand
+    // different characters would take 80 ms here, and is compared as text instead.
+    if (own.length > MAX_UNIT_CLASSES) return null;
     const any = new RegExp(sources.join('|'), 'iu');
     for (let code = 0; code < 65536; code++) {
       // (Half a pair is no character of the query.)
