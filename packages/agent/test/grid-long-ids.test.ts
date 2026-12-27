@@ -115,6 +115,79 @@ describe('@aetherui-kit/agent with <ae-grid>: column ids as long as the grid kee
     expect(refused({ view: { columnWidths: { [id]: 120 } } })).to.have.length(1);
   });
 
+  it('refuses group ids that the grid would cut to the same id', async function () {
+    this.timeout(30_000);
+    // 201 units each, different in the last one: the grid keeps 200 and has one group.
+    const first = `${astral(100)}a`;
+    const second = `${astral(100)}b`;
+    const groups = (a: string, b: string) => ({
+      ...sheet(32, 'w3'),
+      columnGroups: [
+        { id: a, children: ['plain', 'end'], collapsible: true },
+        { id: b, children: ['w5', 'w6'], collapsible: true },
+      ],
+      view: { collapsedColumnGroups: [b] },
+    });
+
+    // Short ids: the folded group leaves one wide column out and the cell stays whole.
+    const short = groups('totals', 'pair');
+    expect(covered(await direct(short))).to.equal(ROWS);
+    expect(issues(short)).to.deep.equal([]);
+
+    // Long ids: the grid ignores the second group, its columns stay, the cell is cut.
+    const long = groups(first, second);
+    expect(covered(await direct(long))).to.equal(4096);
+    expect(issues(long)).to.deep.equal([
+      'limit-exceeded $.root.props.columnGroups[0].id',
+      'limit-exceeded $.root.props.columnGroups[1].id',
+      'limit-exceeded $.root.props.view.collapsedColumnGroups[0]',
+    ]);
+
+    // 200 units are kept as written and fold.
+    const kept = groups(`${astral(99)}xa`, `${astral(99)}xb`);
+    expect(covered(await direct(kept))).to.equal(ROWS);
+    expect(issues(kept)).to.deep.equal([]);
+  });
+
+  it('counts units for the other ids the grid measures in units', () => {
+    const base = sheet(4, 'w3');
+    const refused = (props: Record<string, unknown>): string[] =>
+      issues({ ...base, ...props }).filter((issue) => issue.startsWith('limit-exceeded'));
+    // 33 characters in 66 units, where the grid takes 64: within the limit of characters.
+    const id = astral(33);
+    const fits = astral(32);
+    const chart = (name: string) => ({ charts: [{ id: name, series: ['amount'] }] });
+    const amounts = {
+      columns: [{ id: 'id' }, { id: 'amount', type: 'number' }],
+      data: [{ id: 'r0', amount: 4 }],
+    };
+    expect(refused({ ...amounts, ...chart(id) })).to.deep.equal([
+      'limit-exceeded $.root.props.charts[0].id',
+    ]);
+    expect(issues({ ...base, ...amounts, ...chart(fits) })).to.deep.equal([]);
+
+    const menu = (name: string) => ({ contextMenu: { items: [{ id: name, label: 'Open' }] } });
+    expect(refused(menu(id))).to.deep.equal([
+      'limit-exceeded $.root.props.contextMenu.items[0].id',
+    ]);
+    expect(issues({ ...base, ...menu(fits) })).to.deep.equal([]);
+
+    const button = (action: string) => ({
+      columns: [{ id: 'id' }, { id: 'open', cell: { kind: 'button', action, label: 'Open' } }],
+      data: [{ id: 'r0' }],
+    });
+    expect(refused(button(id))).to.deep.equal([
+      'limit-exceeded $.root.props.columns[1].cell.action',
+    ]);
+    expect(issues({ ...base, ...button(fits) })).to.deep.equal([]);
+
+    const note = (rowId: string) => ({ notes: [{ rowId, columnId: 'region', text: 'Checked' }] });
+    expect(refused(note(astral(101)))).to.deep.equal([
+      'limit-exceeded $.root.props.notes[0].rowId',
+    ]);
+    expect(issues({ ...base, ...note(astral(100)) })).to.deep.equal([]);
+  });
+
   it('keeps ordinary ids of any script', () => {
     for (const id of ['Umsatz (netto)', '売上高', 'x'.repeat(200), 'é'.repeat(200)])
       expect(issues(sheet(4, id)), id.slice(0, 12)).to.deep.equal([]);

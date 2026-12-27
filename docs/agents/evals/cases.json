@@ -19933,5 +19933,65 @@
       "issuePaths": ["$.root.props.columns[1].id", "$.root.props.view.hidden[0]"],
       "issueCount": 2
     }
+  },
+  {
+    "id": "reject-grid-group-ids-over-200-units",
+    "prompt": "Put the columns into two groups named with long rows of compass symbols and fold the second.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "region"
+            },
+            {
+              "id": "amount",
+              "type": "number"
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭a",
+              "children": ["region"],
+              "collapsible": true
+            },
+            {
+              "id": "🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭b",
+              "children": ["amount"],
+              "collapsible": true
+            }
+          ],
+          "view": {
+            "collapsedColumnGroups": [
+              "🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭b"
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": [
+        "$.root.props.columnGroups[0].id",
+        "$.root.props.columnGroups[1].id",
+        "$.root.props.view.collapsedColumnGroups[0]"
+      ],
+      "issueCount": 3
+    }
   }
 ]

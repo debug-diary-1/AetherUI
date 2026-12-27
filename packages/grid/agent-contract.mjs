@@ -702,7 +702,13 @@ const cellOfAnyKind = {
     ),
     variant('button', [], {
       label: text(limits.maxButtonLabelLength),
-      action: { type: 'string', minLength: 1, maxLength: limits.maxCellActionLength },
+      // The grid cuts an action at this many UTF-16 units (`MAX_ACTION`).
+      action: {
+        type: 'string',
+        minLength: 1,
+        maxLength: limits.maxCellActionLength,
+        'x-maxUnits': limits.maxCellActionLength,
+      },
     }),
   ),
   'x-refusedValues': {
@@ -1029,7 +1035,14 @@ const pinnedRows = {
   properties: { top: pinnedBand, bottom: pinnedBand },
 };
 
-const columnGroupId = { type: 'string', minLength: 1, maxLength: limits.maxNameLength };
+// The grid keeps the first 200 UTF-16 units of a group id (`MAX_TEXT` in `column-groups.ts`) and
+// ignores a second group of an id, so two longer ids that differ after that would be one group.
+const columnGroupId = {
+  type: 'string',
+  minLength: 1,
+  maxLength: limits.maxNameLength,
+  'x-maxUnits': limits.maxNameLength,
+};
 /**
  * A group of columns under a spanning header cell. Groups nest, and JSON Schema as used here
  * has no recursion, so the schema is written out once per level: a group on the last level
@@ -1125,7 +1138,13 @@ const menuCustomItem = {
   additionalProperties: false,
   required: ['id', 'label'],
   properties: {
-    id: { type: 'string', minLength: 1, maxLength: limits.maxMenuIdLength },
+    // The grid leaves out an item whose id has more UTF-16 units than this (`MAX_MENU_ID`).
+    id: {
+      type: 'string',
+      minLength: 1,
+      maxLength: limits.maxMenuIdLength,
+      'x-maxUnits': limits.maxMenuIdLength,
+    },
     label: menuLabel,
     icon: menuIcon,
     disabled: boolean,
@@ -1188,7 +1207,8 @@ const notes = {
     additionalProperties: false,
     required: ['rowId', 'columnId', 'text'],
     properties: {
-      rowId,
+      // The grid leaves out a note whose row id has more UTF-16 units than this (`MAX_NOTE_ID`).
+      rowId: { ...rowId, 'x-maxUnits': limits.maxNameLength },
       columnId,
       text: text(limits.maxCellTextLength),
       author: text(limits.maxNoteAuthorLength),
@@ -1330,6 +1350,8 @@ const chartKeys = {
     type: 'string',
     minLength: 1,
     maxLength: limits.maxChartIdLength,
+    // The grid gives a chart a name of its own when the id has more UTF-16 units than this.
+    'x-maxUnits': limits.maxChartIdLength,
     'x-defines': 'chart',
   },
   type: { enum: ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] },

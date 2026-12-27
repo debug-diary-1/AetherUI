@@ -2971,6 +2971,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 64,
+                      "x-maxUnits": 64,
                       "x-defines": "chart"
                     },
                     "type": {
@@ -3190,6 +3191,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 64,
+                      "x-maxUnits": 64,
                       "x-defines": "chart"
                     },
                     "type": {
@@ -3378,6 +3380,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 64,
+                      "x-maxUnits": 64,
                       "x-defines": "chart"
                     },
                     "type": {
@@ -3598,6 +3601,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-defines": "column-group"
                 },
                 "header": {
@@ -3622,6 +3626,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-defines": "column-group"
                       },
                       "header": {
@@ -3646,6 +3651,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-defines": "column-group"
                             },
                             "header": {
@@ -3670,6 +3676,7 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 200,
+                                    "x-maxUnits": 200,
                                     "x-defines": "column-group"
                                   },
                                   "header": {
@@ -3694,6 +3701,7 @@
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-defines": "column-group"
                                         },
                                         "header": {
@@ -5093,7 +5101,8 @@
                         "action": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 64
+                          "maxLength": 64,
+                          "x-maxUnits": 64
                         }
                       },
                       "x-refusedKeys": {
@@ -5624,7 +5633,8 @@
                         "id": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 64
+                          "maxLength": 64,
+                          "x-maxUnits": 64
                         },
                         "label": {
                           "type": "string",
@@ -5737,7 +5747,8 @@
                                   "id": {
                                     "type": "string",
                                     "minLength": 1,
-                                    "maxLength": 64
+                                    "maxLength": 64,
+                                    "x-maxUnits": 64
                                   },
                                   "label": {
                                     "type": "string",
@@ -5850,7 +5861,8 @@
                                             "id": {
                                               "type": "string",
                                               "minLength": 1,
-                                              "maxLength": 64
+                                              "maxLength": 64,
+                                              "x-maxUnits": 64
                                             },
                                             "label": {
                                               "type": "string",
@@ -6925,7 +6937,8 @@
                     "string",
                     "number"
                   ],
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-maxUnits": 200
                 },
                 "columnId": {
                   "type": "string",
@@ -8651,6 +8664,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column-group"
                 }
               },
@@ -10143,6 +10157,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
+                          "x-maxUnits": 64,
                           "x-defines": "chart"
                         },
                         "type": {
@@ -10362,6 +10377,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
+                          "x-maxUnits": 64,
                           "x-defines": "chart"
                         },
                         "type": {
@@ -10550,6 +10566,7 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
+                          "x-maxUnits": 64,
                           "x-defines": "chart"
                         },
                         "type": {
