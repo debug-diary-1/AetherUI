@@ -258,6 +258,9 @@ const fieldName = {
   type: 'string',
   minLength: 1,
   maxLength: limits.maxNameLength,
+  // The grid keeps the first 200 UTF-16 units of a column id and compares the ids of a view
+  // as written, so a longer id would not be the id the grid has (`MAX_TEXT` in `columns.ts`).
+  'x-maxUnits': limits.maxNameLength,
   'x-keyPath': true,
 };
 /**
@@ -281,6 +284,7 @@ const columnId = {
   type: 'string',
   minLength: 1,
   maxLength: limits.maxNameLength,
+  'x-maxUnits': limits.maxNameLength,
   'x-ref': 'column',
 };
 /**
@@ -815,13 +819,18 @@ const keyed = (value) => ({
 /** An object whose keys are column ids. */
 const keyedByColumn = (value) => ({
   ...keyed(value),
-  propertyNames: { maxLength: limits.maxNameLength, 'x-ref': 'column' },
+  propertyNames: {
+    maxLength: limits.maxNameLength,
+    'x-maxUnits': limits.maxNameLength,
+    'x-ref': 'column',
+  },
 });
 /** An object whose keys are ids of columns on display (see `shownColumnId`). */
 const keyedByShownColumn = (value) => ({
   ...keyed(value),
   propertyNames: {
     maxLength: limits.maxNameLength,
+    'x-maxUnits': limits.maxNameLength,
     'x-ref': 'column',
     'x-generatedPrefixes': generatedColumnIdPrefixes,
     'x-generatedMaxLength': limits.maxGeneratedIdLength,

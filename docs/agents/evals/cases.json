@@ -19859,5 +19859,79 @@
       "issuePaths": ["$.root.props.columns[1].xKey", "$.root.props.columns[1].yKey"],
       "issueCount": 2
     }
+  },
+  {
+    "id": "grid-column-id-of-100-symbols",
+    "prompt": "Name the amount column with a row of one hundred compass symbols.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭",
+              "field": "amount",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true
+    }
+  },
+  {
+    "id": "reject-grid-column-id-over-200-units",
+    "prompt": "Name the amount column with a row of 101 compass symbols and hide it in the view.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭",
+              "field": "amount",
+              "type": "number"
+            }
+          ],
+          "view": {
+            "hidden": [
+              "🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭🧭"
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[1].id", "$.root.props.view.hidden[0]"],
+      "issueCount": 2
+    }
   }
 ]

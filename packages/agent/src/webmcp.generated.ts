@@ -35,6 +35,10 @@ export const agentUiSchema = {
       "rule": "Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. Only the columns the grid shows count: not a column that is hidden (`hidden: true`, or listed in `view.hidden`), nor one that a folded column group leaves out; with a pivot every column counts. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell."
     },
     {
+      "id": "text-units",
+      "rule": "Text and keys marked \"x-maxUnits\" have at most that many UTF-16 code units, next to \"maxLength\", which counts characters: a character outside the Basic Multilingual Plane (an emoji, for one) is one character and two units. A grid keeps the first 200 units of a column id, so a longer id would not be the id a view, a column group or a filter refers to."
+    },
+    {
       "id": "intl",
       "rule": "Text marked \"x-intl\" is a language tag, currency code or time zone that `Intl` accepts."
     },
@@ -1873,6 +1877,7 @@ export const agentUiSchema = {
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -1912,6 +1917,7 @@ export const agentUiSchema = {
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -1965,6 +1971,7 @@ export const agentUiSchema = {
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -2010,6 +2017,7 @@ export const agentUiSchema = {
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -2041,6 +2049,7 @@ export const agentUiSchema = {
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "op": {
@@ -2123,6 +2132,7 @@ export const agentUiSchema = {
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -2162,6 +2172,7 @@ export const agentUiSchema = {
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -2215,6 +2226,7 @@ export const agentUiSchema = {
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -2260,6 +2272,7 @@ export const agentUiSchema = {
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -2291,6 +2304,7 @@ export const agentUiSchema = {
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "op": {
@@ -2373,6 +2387,7 @@ export const agentUiSchema = {
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -2412,6 +2427,7 @@ export const agentUiSchema = {
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -2465,6 +2481,7 @@ export const agentUiSchema = {
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -2510,6 +2527,7 @@ export const agentUiSchema = {
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -2541,6 +2559,7 @@ export const agentUiSchema = {
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "op": {
@@ -2623,6 +2642,7 @@ export const agentUiSchema = {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -2662,6 +2682,7 @@ export const agentUiSchema = {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -2715,6 +2736,7 @@ export const agentUiSchema = {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -2760,6 +2782,7 @@ export const agentUiSchema = {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -2791,6 +2814,7 @@ export const agentUiSchema = {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "op": {
@@ -2873,6 +2897,7 @@ export const agentUiSchema = {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -2912,6 +2937,7 @@ export const agentUiSchema = {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -2965,6 +2991,7 @@ export const agentUiSchema = {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -3010,6 +3037,7 @@ export const agentUiSchema = {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -3041,6 +3069,7 @@ export const agentUiSchema = {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "op": {
@@ -3117,6 +3146,7 @@ export const agentUiSchema = {
           "maxProperties": 200,
           "propertyNames": {
             "maxLength": 200,
+            "x-maxUnits": 200,
             "x-ref": "column",
             "not": {
               "enum": [
@@ -3279,6 +3309,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "series": {
@@ -3287,6 +3318,7 @@ export const agentUiSchema = {
                     "items": {
                       "type": "string",
                       "minLength": 1,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -3363,6 +3395,7 @@ export const agentUiSchema = {
                     "items": {
                       "type": "string",
                       "minLength": 1,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -3596,6 +3629,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "series": {
@@ -3604,6 +3638,7 @@ export const agentUiSchema = {
                     "items": {
                       "type": "string",
                       "minLength": 1,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -3680,6 +3715,7 @@ export const agentUiSchema = {
                     "items": {
                       "type": "string",
                       "minLength": 1,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -3882,6 +3918,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "series": {
@@ -3890,6 +3927,7 @@ export const agentUiSchema = {
                     "items": {
                       "type": "string",
                       "minLength": 1,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -3965,6 +4003,7 @@ export const agentUiSchema = {
                     "items": {
                       "type": "string",
                       "minLength": 1,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -4208,6 +4247,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         }
                                       },
@@ -4221,6 +4261,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         }
                                       }
@@ -4230,6 +4271,7 @@ export const agentUiSchema = {
                                     },
                                     "minLength": 1,
                                     "maxLength": 200,
+                                    "x-maxUnits": 200,
                                     "x-ref": "column"
                                   }
                                 },
@@ -4243,6 +4285,7 @@ export const agentUiSchema = {
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 200,
+                                    "x-maxUnits": 200,
                                     "x-ref": "column"
                                   }
                                 }
@@ -4252,6 +4295,7 @@ export const agentUiSchema = {
                               },
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             }
                           },
@@ -4265,6 +4309,7 @@ export const agentUiSchema = {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             }
                           }
@@ -4274,6 +4319,7 @@ export const agentUiSchema = {
                         },
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     },
@@ -4287,6 +4333,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     }
@@ -4296,6 +4343,7 @@ export const agentUiSchema = {
                   },
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 }
               },
@@ -4309,6 +4357,7 @@ export const agentUiSchema = {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 }
               }
@@ -4354,6 +4403,7 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true,
                 "x-defines": "column",
                 "x-reservedPrefixes": [
@@ -4377,6 +4427,7 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true,
                 "not": {
                   "type": "string",
@@ -4691,6 +4742,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true,
                         "not": {
                           "type": "string",
@@ -4887,6 +4939,7 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true,
                 "not": {
                   "type": "string",
@@ -5263,6 +5316,7 @@ export const agentUiSchema = {
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "tone": {
@@ -5373,6 +5427,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true,
                         "not": {
                           "type": "string",
@@ -5531,6 +5586,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true,
                         "not": {
                           "type": "string",
@@ -5541,6 +5597,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true,
                         "not": {
                           "type": "string",
@@ -5661,6 +5718,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-keyPath": true,
                     "not": {
                       "type": "string",
@@ -5674,6 +5732,7 @@ export const agentUiSchema = {
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-keyPath": true,
                       "not": {
                         "type": "string",
@@ -5701,6 +5760,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true,
                         "not": {
                           "type": "string",
@@ -6066,6 +6126,7 @@ export const agentUiSchema = {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-keyPath": true,
                               "not": {
                                 "type": "string",
@@ -6558,6 +6619,7 @@ export const agentUiSchema = {
                 ],
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true,
                 "additionalProperties": false,
                 "required": [
@@ -6568,6 +6630,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-keyPath": true,
                     "not": {
                       "type": "string",
@@ -6633,6 +6696,7 @@ export const agentUiSchema = {
           "maxProperties": 200,
           "propertyNames": {
             "maxLength": 200,
+            "x-maxUnits": 200,
             "x-ref": "column",
             "not": {
               "enum": [
@@ -7334,6 +7398,7 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7372,6 +7437,7 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "orderBy": {
@@ -7385,6 +7451,7 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "direction": {
@@ -7443,6 +7510,7 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "text": {
@@ -7612,6 +7680,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   }
                 },
@@ -7635,6 +7704,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   }
                 },
@@ -7658,6 +7728,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "aggregate": {
@@ -7716,6 +7787,7 @@ export const agentUiSchema = {
               "startColumn": {
                 "type": "string",
                 "minLength": 1,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7734,6 +7806,7 @@ export const agentUiSchema = {
               "endColumn": {
                 "type": "string",
                 "minLength": 1,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7756,6 +7829,7 @@ export const agentUiSchema = {
           "type": "string",
           "minLength": 0,
           "maxLength": 200,
+          "x-maxUnits": 200,
           "x-keyPath": true,
           "not": {
             "type": "string",
@@ -7806,6 +7880,7 @@ export const agentUiSchema = {
           "type": "string",
           "minLength": 0,
           "maxLength": 200,
+          "x-maxUnits": 200,
           "x-keyPath": true,
           "not": {
             "type": "string",
@@ -7898,6 +7973,7 @@ export const agentUiSchema = {
               "column": {
                 "type": "string",
                 "minLength": 1,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7990,6 +8066,7 @@ export const agentUiSchema = {
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
+              "x-maxUnits": 200,
               "x-keyPath": true,
               "not": {
                 "type": "string",
@@ -8000,6 +8077,7 @@ export const agentUiSchema = {
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
+              "x-maxUnits": 200,
               "x-keyPath": true,
               "not": {
                 "type": "string",
@@ -8042,6 +8120,7 @@ export const agentUiSchema = {
                   "column": {
                     "type": "string",
                     "minLength": 1,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -8113,6 +8192,7 @@ export const agentUiSchema = {
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "not": {
                   "enum": [
@@ -8798,6 +8878,7 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -8818,6 +8899,7 @@ export const agentUiSchema = {
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -8856,6 +8938,7 @@ export const agentUiSchema = {
                   "items": {
                     "type": "string",
                     "minLength": 1,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -8878,6 +8961,7 @@ export const agentUiSchema = {
                   "items": {
                     "type": "string",
                     "minLength": 1,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -8902,6 +8986,7 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -8953,6 +9038,7 @@ export const agentUiSchema = {
                   "startColumn": {
                     "type": "string",
                     "minLength": 1,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -8971,6 +9057,7 @@ export const agentUiSchema = {
                   "endColumn": {
                     "type": "string",
                     "minLength": 1,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -9003,6 +9090,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "orderBy": {
@@ -9016,6 +9104,7 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "direction": {
@@ -9089,6 +9178,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     },
@@ -9112,6 +9202,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     },
@@ -9135,6 +9226,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "aggregate": {
@@ -9170,6 +9262,7 @@ export const agentUiSchema = {
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "not": {
                   "enum": [
@@ -9356,6 +9449,7 @@ export const agentUiSchema = {
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -9395,6 +9489,7 @@ export const agentUiSchema = {
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -9448,6 +9543,7 @@ export const agentUiSchema = {
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -9493,6 +9589,7 @@ export const agentUiSchema = {
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -9524,6 +9621,7 @@ export const agentUiSchema = {
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "op": {
@@ -9606,6 +9704,7 @@ export const agentUiSchema = {
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -9645,6 +9744,7 @@ export const agentUiSchema = {
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -9698,6 +9798,7 @@ export const agentUiSchema = {
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -9743,6 +9844,7 @@ export const agentUiSchema = {
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -9774,6 +9876,7 @@ export const agentUiSchema = {
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "op": {
@@ -9856,6 +9959,7 @@ export const agentUiSchema = {
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -9895,6 +9999,7 @@ export const agentUiSchema = {
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -9948,6 +10053,7 @@ export const agentUiSchema = {
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -9993,6 +10099,7 @@ export const agentUiSchema = {
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -10024,6 +10131,7 @@ export const agentUiSchema = {
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "op": {
@@ -10106,6 +10214,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -10145,6 +10254,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -10198,6 +10308,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -10243,6 +10354,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -10274,6 +10386,7 @@ export const agentUiSchema = {
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "op": {
@@ -10356,6 +10469,7 @@ export const agentUiSchema = {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -10395,6 +10509,7 @@ export const agentUiSchema = {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -10448,6 +10563,7 @@ export const agentUiSchema = {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -10493,6 +10609,7 @@ export const agentUiSchema = {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -10524,6 +10641,7 @@ export const agentUiSchema = {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "op": {
@@ -10756,6 +10874,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "series": {
@@ -10764,6 +10883,7 @@ export const agentUiSchema = {
                         "items": {
                           "type": "string",
                           "minLength": 1,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -10840,6 +10960,7 @@ export const agentUiSchema = {
                         "items": {
                           "type": "string",
                           "minLength": 1,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -11073,6 +11194,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "series": {
@@ -11081,6 +11203,7 @@ export const agentUiSchema = {
                         "items": {
                           "type": "string",
                           "minLength": 1,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -11157,6 +11280,7 @@ export const agentUiSchema = {
                         "items": {
                           "type": "string",
                           "minLength": 1,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -11359,6 +11483,7 @@ export const agentUiSchema = {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "series": {
@@ -11367,6 +11492,7 @@ export const agentUiSchema = {
                         "items": {
                           "type": "string",
                           "minLength": 1,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -11442,6 +11568,7 @@ export const agentUiSchema = {
                         "items": {
                           "type": "string",
                           "minLength": 1,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"

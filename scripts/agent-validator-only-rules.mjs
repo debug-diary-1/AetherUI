@@ -63,6 +63,13 @@ export const validatorOnlyRules = [
       /^(?:Columns that merge rows |The columns a grid shows have at most )/.test(issue.message),
   },
   {
+    id: 'text-units',
+    rule: 'Text and keys marked "x-maxUnits" have at most that many UTF-16 code units, next to "maxLength", which counts characters: a character outside the Basic Multilingual Plane (an emoji, for one) is one character and two units. A grid keeps the first 200 units of a column id, so a longer id would not be the id a view, a column group or a filter refers to.',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' &&
+      /^(?:Text|Keys) must be at most \d+ UTF-16 code units long: /.test(issue.message),
+  },
+  {
     id: 'intl',
     rule: 'Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts.',
     matches: (issue) =>
