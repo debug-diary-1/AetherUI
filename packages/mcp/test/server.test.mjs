@@ -443,6 +443,19 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
       maxRun: 8192,
       maxWork: 262144,
       maxTests: 4096,
+      // Which columns the grid lays out: only those count.
+      shown: {
+        hiddenKey: 'hidden',
+        viewKey: 'view',
+        viewHiddenKey: 'hidden',
+        orderKey: 'columnOrder',
+        groupsKey: 'columnGroups',
+        childrenKey: 'children',
+        foldableKey: 'collapsible',
+        showsKey: 'collapsedShows',
+        foldedKey: 'collapsedColumnGroups',
+        everyColumnWhen: [['pivot'], ['view', 'pivot']],
+      },
     });
     assert.deepEqual(component.agent.columnRules.outsideRows, ['rowDrop']);
     assert.match(component.agent.notes.join('\n'), /Components of the page are not available/);
