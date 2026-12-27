@@ -296,6 +296,26 @@ function startsFormula(text: string): boolean {
   return first.length > 0 && startsFormulaCode(first.charCodeAt(0));
 }
 
+const plainStarts = new Uint8Array(65536);
+
+/**
+ * Whether no text that begins with this code unit starts a formula, so that `guardFormula`
+ * leaves it as it is whatever follows: the unit is no half of a pair (the character is then not
+ * known from its first unit), nothing `DROPPED` describes (what follows it would decide), and
+ * does not start a formula by itself, which is all `startsFormula` asks of a first character
+ * that is not dropped. For a writer that has the code units of a
+ * cell and no text of it.
+ */
+export function startsPlain(code: number): boolean {
+  let known = plainStarts[code];
+  if (known === 0) {
+    const text = String.fromCharCode(code);
+    known = plainStarts[code] =
+      (code >= 0xd800 && code <= 0xdfff) || startsFormula(text) || DROPPED.test(text) ? 2 : 1;
+  }
+  return known === 1;
+}
+
 /**
  * Neutralize a text cell that a spreadsheet would run as a formula. The one guard of every
  * flavour: the plain-text and HTML flavours of a copy and of a cut, and the delimited exports.

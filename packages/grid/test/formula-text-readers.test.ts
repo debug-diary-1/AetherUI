@@ -20,7 +20,21 @@ function textOf(i: number): string {
     case 1:
       return `caf\u00e9 \u0080\u0085\u009f\u00ff ${i}`;
     case 2:
-      return `Привет ${i}`;
+      // Stored wide.
+      switch ((i >> 4) % 4) {
+        case 0:
+          // A pair, half a pair, quotes and the delimiters.
+          return `Привет 😀 "${i}" \ude00 €;,`;
+        case 1:
+          // A space at the end; letters whose low bytes are those of a quote and a comma.
+          return `ТЬ ${i} `;
+        case 2:
+          // Spaces in front of what starts a formula, and of what does not.
+          return i % 3 === 0 ? `  =Жук${i}` : `  Жук;,\t${i}`;
+        default:
+          // A full-width equals sign.
+          return `\uff1d${i}`;
+      }
     case 3:
       return `say "hi", ${i}`;
     case 4:
@@ -151,7 +165,10 @@ describe('readers of calculated text kept in buffers', () => {
     ['#div/0!', {}],
     ['#DIV/0!', { wholeCell: true }],
     ['/1', {}],
-    ['привет 4000', {}],
+    ['привет', {}],
+    ['"2"', {}],
+    ['ть 18 ', { wholeCell: true }],
+    ['€;', { matchCase: true }],
     ['\u0085\u009f', {}],
     ['"hi", 59', {}],
     ['is nowhere', {}],

@@ -248,28 +248,31 @@ export class PackedText {
 
   /**
    * For a writer of bytes (the CSV export): where the code units of a row are, without making
-   * text of them. False for a row that is not what the buffers hold (written since), is blank,
-   * or is stored wide; `rawBytes`, `rawFrom` and `rawEnd` are the row otherwise, a byte a code
-   * unit.
+   * text of them. False for a row that is not what the buffers hold (written since) or is
+   * blank; `rawBytes`, `rawFrom` and `rawEnd` are the row otherwise: a byte a code unit, or,
+   * with `rawWide`, two bytes a code unit, the low one first.
    */
   raw(index: number): boolean {
     if (this.written !== null && this.written.has(index)) return false;
     const stretch = this.stretchOf(index);
     if (!stretch) return false;
     const row = index - stretch.from;
-    const end = stretch.ends[row];
-    if (end >= WIDE) return false;
-    const from = row === 0 ? 0 : stretch.ends[row - 1] & END;
+    const end = stretch.ends[row] & END;
+    let from = row === 0 ? 0 : stretch.ends[row - 1] & END;
     if (from === end) return false;
+    const wide = stretch.ends[row] >= WIDE;
+    if (wide) from += from & 1;
     this.rawBytes = stretch.bytes;
     this.rawFrom = from;
     this.rawEnd = end;
+    this.rawWide = wide;
     return true;
   }
 
   rawBytes: Uint8Array = EMPTY;
   rawFrom = 0;
   rawEnd = 0;
+  rawWide = false;
 
   set(index: number, value: string | null): void {
     if (this.written === null) this.written = new Map();

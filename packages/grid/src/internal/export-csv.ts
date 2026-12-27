@@ -1,7 +1,7 @@
 /** CSV (RFC 4180) writer for export. No DOM. */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import type { Col, PackedColumn } from './contracts.js';
-import { cellValue, formattedText, guardFormula, rawText } from './cell-io.js';
+import { cellValue, formattedText, guardFormula, rawText, startsPlain } from './cell-io.js';
 import { FileParts } from './chunked.js';
 
 export interface CsvWriterOptions {
@@ -101,10 +101,10 @@ export class CsvWriter implements RowSink {
   }
 
   /**
-   * Write a cell of a packed column from its bytes. False (and nothing written) for a cell that
-   * is not simply its bytes in the file: a row in error or written since, a blank, text stored
-   * wide, and, where formulas are guarded, text that starts one or whose first character after
-   * spaces is not printable ASCII.
+   * Write a cell of a packed column from its code units, as UTF-8. False (and nothing written)
+   * for a cell that is not what the buffers hold or that the guard has to look at: a row in
+   * error or written since, a blank, and, where formulas are guarded, text whose first
+   * character starts a formula or may (see `startsPlain`).
    */
   private bytes(column: PackedColumn, sourceIndex: number): boolean {
     const codes = column.codes;
@@ -114,49 +114,99 @@ export class CsvWriter implements RowSink {
     const source = text.rawBytes;
     const from = text.rawFrom;
     const end = text.rawEnd;
+    const wide = text.rawWide;
+    const first = wide ? source[from] | (source[from + 1] << 8) : source[from];
     if (this.options.guard) {
-      // `startsFormula`: spaces in front are passed over, and of the printable ASCII characters
-      // only four start a formula. Whatever else comes first is for the guard itself to judge.
+      // The guard passes over spaces in front (`DROPPED`), and so does this.
+      const step = wide ? 2 : 1;
       let p = from;
-      while (p < end && source[p] === 32) p++;
-      if (p < end) {
-        const first = source[p];
-        if (first < 33 || first > 126) return false;
-        if (first === 61 || first === 43 || first === 45 || first === 64) return false;
+      while (p < end && source[p] === 32 && (!wide || source[p + 1] === 0)) p += step;
+      if (p < end && !startsPlain(wide ? source[p] | (source[p + 1] << 8) : source[p])) {
+        return false;
       }
     }
     const delimiter = this.delimiterCode;
     // As `field` does: in quotes when it holds a quote, the delimiter or a line break, or has
     // a space at either end; a quote inside is written twice.
-    let quoted = source[from] === 32 || source[end - 1] === 32;
-    let high = 0;
+    let quoted = first === 32;
     let quotes = 0;
-    for (let p = from; p < end; p++) {
-      const code = source[p];
-      if (code >= 128) high++;
-      else if (code === 34) quotes++;
-      else if (code === 13 || code === 10 || code === delimiter) quoted = true;
-    }
-    if (quotes > 0) quoted = true;
-    // Text gathered so far comes first.
-    this.flushShort();
-    const target = this.parts.reserve(end - from + high + quotes + 2);
-    if (!target) return false;
-    let at = this.parts.mark;
-    if (quoted) target[at++] = 34;
-    if (high === 0 && quotes === 0) {
-      for (let p = from; p < end; p++) target[at++] = source[p];
-    } else {
-      // A code unit from U+0080 to U+00FF is two bytes of UTF-8.
+    let at: number;
+    let target: Uint8Array | null;
+    if (!wide) {
+      if (source[end - 1] === 32) quoted = true;
+      let high = 0;
       for (let p = from; p < end; p++) {
         const code = source[p];
+        if (code >= 128) high++;
+        else if (code === 34) quotes++;
+        else if (code === 13 || code === 10 || code === delimiter) quoted = true;
+      }
+      if (quotes > 0) quoted = true;
+      // Text gathered so far comes first.
+      this.flushShort();
+      target = this.parts.reserve(end - from + high + quotes + 2);
+      if (!target) return false;
+      at = this.parts.mark;
+      if (quoted) target[at++] = 34;
+      if (high === 0 && quotes === 0) {
+        for (let p = from; p < end; p++) target[at++] = source[p];
+      } else {
+        // A code unit from U+0080 to U+00FF is two bytes of UTF-8.
+        for (let p = from; p < end; p++) {
+          const code = source[p];
+          if (code < 128) {
+            target[at++] = code;
+            if (code === 34) target[at++] = 34;
+          } else {
+            target[at++] = 0xc0 | (code >> 6);
+            target[at++] = 0x80 | (code & 63);
+          }
+        }
+      }
+    } else {
+      if (source[end - 2] === 32 && source[end - 1] === 0) quoted = true;
+      for (let p = from; p < end; p += 2) {
+        if (source[p + 1] !== 0) continue;
+        const code = source[p];
+        if (code === 34) quotes++;
+        else if (code === 13 || code === 10 || code === delimiter) quoted = true;
+      }
+      if (quotes > 0) quoted = true;
+      this.flushShort();
+      // At most three bytes for a code unit (a pair of surrogates is four for two).
+      target = this.parts.reserve(((end - from) >> 1) * 3 + quotes + 2);
+      if (!target) return false;
+      at = this.parts.mark;
+      if (quoted) target[at++] = 34;
+      for (let p = from; p < end; p += 2) {
+        let code = source[p] | (source[p + 1] << 8);
         if (code < 128) {
           target[at++] = code;
           if (code === 34) target[at++] = 34;
-        } else {
+          continue;
+        }
+        if (code < 0x800) {
           target[at++] = 0xc0 | (code >> 6);
           target[at++] = 0x80 | (code & 63);
+          continue;
         }
+        if (code >= 0xd800 && code <= 0xdfff) {
+          const next = p + 2 < end ? source[p + 2] | (source[p + 3] << 8) : 0;
+          if (code < 0xdc00 && next >= 0xdc00 && next <= 0xdfff) {
+            const point = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+            target[at++] = 0xf0 | (point >> 18);
+            target[at++] = 0x80 | ((point >> 12) & 63);
+            target[at++] = 0x80 | ((point >> 6) & 63);
+            target[at++] = 0x80 | (point & 63);
+            p += 2;
+            continue;
+          }
+          // Half a pair: the replacement character, as the encoder of text writes it.
+          code = 0xfffd;
+        }
+        target[at++] = 0xe0 | (code >> 12);
+        target[at++] = 0x80 | ((code >> 6) & 63);
+        target[at++] = 0x80 | (code & 63);
       }
     }
     if (quoted) target[at++] = 34;
