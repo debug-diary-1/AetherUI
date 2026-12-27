@@ -4,6 +4,7 @@
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid } from '../src/index';
+import { unzipText } from './files';
 import { mount } from './helpers';
 
 const ROWS = 6000;
@@ -68,6 +69,11 @@ async function atOneMoment<T>(task: () => Promise<T>): Promise<T> {
       if (args.length === 0) super(2026, 0, 2, 3, 4, 6);
       else super(...(args as [number]));
     }
+
+    // The dates in the rows were made before: they are dates to `instanceof Date` all the same.
+    static [Symbol.hasInstance](value: unknown): boolean {
+      return value instanceof Real;
+    }
   }
   globalThis.Date = Fixed as DateConstructor;
   try {
@@ -76,6 +82,13 @@ async function atOneMoment<T>(task: () => Promise<T>): Promise<T> {
     globalThis.Date = Real;
   }
 }
+
+const sheetText = async (blob: Blob): Promise<string> =>
+  (await unzipText(blob)).get('xl/worksheets/sheet1.xml') ?? '';
+
+/** The workbook of the defaults. */
+const DEFAULT_XLSX =
+  '259518 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 4713f5b637c47e5e8efd3bf8';
 
 describe('<ae-grid> export: the bytes of a file', function () {
   this.timeout(60_000);
@@ -130,22 +143,22 @@ describe('<ae-grid> export: the bytes of a file', function () {
     [
       'the defaults',
       {},
-      '208780 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet b022c66f1526cb571aed2de8',
+      '259518 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 4713f5b637c47e5e8efd3bf8',
     ],
     [
       'no compression',
       { compress: false },
-      '1729195 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 91e074a4023b9f71e64290bb',
+      '1989982 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 9d2ea8e2fa5568823de8f06c',
     ],
     [
       'formatted values and a sheet name',
       { values: 'formatted', sheetName: 'Orders 2026' },
-      '193972 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 29d7cdc68c22488e274cf1e2',
+      '230545 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 5ca8751e2a2f3f7c2b525308',
     ],
     [
       'no headers, some columns',
       { headers: false, columns: ['text', 'when', 'big'], compress: false },
-      '942459 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 6f21a7d32c37d64d7d55bd5b',
+      '1203243 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet b52fefc5a8d201ee56846a00',
     ],
   ];
   for (const [name, options, expected] of XLSX) {
@@ -158,7 +171,7 @@ describe('<ae-grid> export: the bytes of a file', function () {
   it('Excel with group rows and totals', async () => {
     const blob = await atOneMoment(() => grouped.exportXlsx({ groupRows: true }));
     expect(await digest(blob)).to.equal(
-      '203712 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet a3a1e7aba8464e9a022a2063',
+      '236932 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet cf27fc33ea38afadf5a8819b',
     );
   });
 
@@ -216,41 +229,60 @@ describe('<ae-grid> export: the bytes of a file', function () {
     );
   });
 
-  it('Excel through a compressor that a page put in place and that reads its chunks later', async () => {
-    // The writer fills its buffers again once they are written, but only for the browser's own
-    // compressor, which deflates a chunk when it is written. This one keeps every chunk until
-    // the file is closed: what it then reads must still be what was written.
-    const Real = window.CompressionStream;
-    let kept = 0;
-    window.CompressionStream = class {
-      readonly writable: WritableStream;
-      readonly readable: ReadableStream;
-      constructor(format: CompressionFormat) {
-        const chunks: Uint8Array[] = [];
-        const late = new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk) {
-            chunks.push(chunk);
-            kept++;
-          },
-          flush(controller) {
-            for (const chunk of chunks) controller.enqueue(chunk);
-          },
-        });
-        this.writable = late.writable;
-        this.readable = late.readable.pipeThrough(new Real(format));
-      }
-    } as unknown as typeof CompressionStream;
-    try {
-      const blob = await atOneMoment(() => grid.exportXlsx());
-      expect(kept).to.be.greaterThan(5);
-      // The file of the defaults, to the byte.
-      expect(await digest(blob)).to.equal(
-        '208780 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet b022c66f1526cb571aed2de8',
-      );
-    } finally {
-      window.CompressionStream = Real;
-    }
+  it('writes the dates of the rows as date cells', async () => {
+    const text = await sheetText(await atOneMoment(() => grid.exportXlsx()));
+    // Row 1 has no date, row 2 has: a serial number in the date style, not an empty cell.
+    expect(text).to.contain('<c r="D3" s="2"><v>43832.04236111111</v></c>');
+    expect(text.slice(text.indexOf('<row r="2"'), text.indexOf('<row r="3"'))).to.not.contain(
+      '"D2"',
+    );
+    // Sixteen rows of seventeen have one.
+    expect(text.match(/<c r="D\d+" s="2"><v>\d+(\.\d+)?<\/v><\/c>/g)?.length).to.equal(
+      ROWS - Math.ceil(ROWS / 17),
+    );
   });
+
+  // The writer fills its buffers again once they are written, but only for a compressor that
+  // has read a chunk by then, as the browser's own has. These keep every chunk until the file
+  // is closed: what they then read must still be what was written. The second is the first
+  // behind `bind()`, whose source text reads `[native code]` like the browser's.
+  for (const [name, wrap] of [['a class', (late: typeof CompressionStream) => late]] as const) {
+    it(`Excel through a compressor that a page put in place and that reads its chunks later: ${name}`, async () => {
+      const Real = window.CompressionStream;
+      let kept = 0;
+      const Late = class {
+        readonly writable: WritableStream;
+        readonly readable: ReadableStream;
+        constructor(format: CompressionFormat) {
+          const chunks: Uint8Array[] = [];
+          const late = new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk) {
+              chunks.push(chunk);
+              kept++;
+            },
+            flush(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk);
+            },
+          });
+          this.writable = late.writable;
+          this.readable = late.readable.pipeThrough(new Real(format));
+        }
+      } as unknown as typeof CompressionStream;
+      window.CompressionStream = wrap(Late);
+      try {
+        const blob = await atOneMoment(() => grid.exportXlsx());
+        expect(kept).to.be.greaterThan(5);
+        // The file of the defaults, to the byte.
+        expect(await digest(blob)).to.equal(DEFAULT_XLSX);
+        // The sheet holds what was written, row by row.
+        const text = await sheetText(blob);
+        expect(text.match(/<row /g)?.length).to.equal(ROWS + 1);
+        expect(text).to.contain(`<c r="A${ROWS + 1}"><v>${ROWS - 1}</v></c>`);
+      } finally {
+        window.CompressionStream = Real;
+      }
+    });
+  }
 
   it('files of several megabytes, which are handed over in more than one part', async () => {
     const large = await mount({ columns, data: records(70_000), rowId: 'id', locale: 'en-US' });
@@ -258,10 +290,10 @@ describe('<ae-grid> export: the bytes of a file', function () {
       '6749643 text/csv;charset=utf-8 deb3e77c64b1eb9fb3e4e628',
     );
     expect(await digest(await atOneMoment(() => large.exportXlsx({ compress: false })))).to.equal(
-      '20799140 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 13cc47e3e110362ab1db9a1e',
+      '23909275 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 229d87935fd65d0565f5cabe',
     );
     expect(await digest(await atOneMoment(() => large.exportXlsx()))).to.equal(
-      '2424818 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet c4811770861ada78ccee689c',
+      '2990482 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 1e000f5936702e4bd05893a6',
     );
   });
 });
