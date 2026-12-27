@@ -197,6 +197,76 @@ describe('numeric properties with extreme values', function () {
     }
   });
 
+  it('ae-toast: a pause counts down from the longest timer, not from the number given', async () => {
+    // The delays the toast asks the browser for, read through the timer function itself.
+    const original = window.setTimeout;
+    const delays: number[] = [];
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+      if (typeof delay === 'number' && delay > 1_000_000) delays.push(delay);
+      return original(handler, delay, ...rest);
+    }) as typeof window.setTimeout;
+    try {
+      for (const duration of [Infinity, 1e300, 2 ** 40]) {
+        delays.length = 0;
+        const el = document.createElement('ae-toast') as AeToast;
+        el.duration = duration;
+        el.pauseOnHover = true;
+        document.body.append(el);
+        await el.updateComplete;
+        expect(delays, String(duration)).to.deep.equal([MAX_TIMER_DELAY]);
+
+        // Twice: the time under the pointer is not counted, the time before it is.
+        for (const round of [1, 2]) {
+          await aTimeout(40);
+          el.dispatchEvent(new MouseEvent('mouseenter'));
+          await aTimeout(40);
+          el.dispatchEvent(new MouseEvent('mouseleave'));
+          expect(delays, String(duration)).to.have.length(round + 1);
+          const left = delays[round];
+          expect(left, String(duration)).to.be.below(delays[round - 1] - 30);
+          expect(left, String(duration)).to.be.above(MAX_TIMER_DELAY - 2000);
+        }
+        el.remove();
+      }
+    } finally {
+      window.setTimeout = original;
+    }
+  });
+
+  it('ae-toast: an ordinary countdown goes on where a pause left it', async () => {
+    const el = document.createElement('ae-toast') as AeToast;
+    el.duration = 300;
+    el.pauseOnHover = true;
+    let closed = 0;
+    el.addEventListener('ae-close', () => (closed += 1));
+    document.body.append(el);
+    await aTimeout(100);
+    el.dispatchEvent(new MouseEvent('mouseenter'));
+    await aTimeout(400);
+    expect(closed, 'open while the pointer is on it').to.equal(0);
+    el.dispatchEvent(new MouseEvent('mouseleave'));
+    await aTimeout(80);
+    expect(closed, 'the rest of the time is not over').to.equal(0);
+    await aTimeout(260);
+    expect(closed).to.equal(1);
+    el.remove();
+  });
+
+  it('ae-toast: a duration of zero stays open through a pause', async () => {
+    const el = document.createElement('ae-toast') as AeToast;
+    el.duration = 0;
+    el.pauseOnHover = true;
+    let closed = 0;
+    el.addEventListener('ae-close', () => (closed += 1));
+    document.body.append(el);
+    await el.updateComplete;
+    el.dispatchEvent(new MouseEvent('mouseenter'));
+    el.dispatchEvent(new MouseEvent('mouseleave'));
+    await aTimeout(60);
+    expect(closed).to.equal(0);
+    el.remove();
+  });
+
   it('ae-toast: a short duration still closes it', async () => {
     const el = document.createElement('ae-toast') as AeToast;
     el.duration = 20;
