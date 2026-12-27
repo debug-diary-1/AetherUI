@@ -692,7 +692,7 @@ describe('ae-grid charts', () => {
       expect(marks(grid, id).length).to.be.at.most(100);
       expect(data.truncated).to.equal(true);
       expect(data.totalCategories).to.equal(5000);
-      expect(noteOf(grid, id)).to.equal('Showing 100 of 5000 rows, evenly spaced');
+      expect(noteOf(grid, id)).to.equal('Showing 100 of 5,000 rows, evenly spaced');
     });
 
     it('reads x from the first series when the category is not a number', async () => {

@@ -697,6 +697,12 @@ export const DEFAULT_MESSAGES = {
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;
+/**
+ * What fills the placeholders. A **number** is a quantity or a position (rows, cells, a page, a
+ * place in a list): the grid writes it with the digits and the grouping of its locale, the same
+ * in every text it shows or announces. Whatever is not one (a cell's value, a year, an id, a
+ * bound that is compared with what the user typed) is passed as the text it is to be read as.
+ */
 export type MessageParams = Record<string, string | number>;
 /**
  * Look a message up and fill its placeholders. `plural` is the number that picks a plural variant;
@@ -706,11 +712,17 @@ export type Msg = (key: MessageKey, params?: MessageParams, plural?: number) => 
 
 const defaults: Record<string, string> = DEFAULT_MESSAGES;
 
-function fill(text: string, params: MessageParams | undefined): string {
+function fill(
+  text: string,
+  params: MessageParams | undefined,
+  written: (value: number) => string = String,
+): string {
   if (!params || text.indexOf('{') < 0) return text;
-  return text.replace(/\{([A-Za-z0-9_]{1,32})\}/g, (whole, name: string) =>
-    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole,
-  );
+  return text.replace(/\{([A-Za-z0-9_]{1,32})\}/g, (whole, name: string) => {
+    if (!Object.prototype.hasOwnProperty.call(params, name)) return whole;
+    const value = params[name];
+    return typeof value === 'number' ? written(value) : String(value);
+  });
 }
 
 /** The messages of one grid: the defaults plus the validated overrides. */
@@ -727,7 +739,22 @@ export class MessageTable {
     if (value === this.localeTag) return;
     this.localeTag = value;
     this.rules = null;
+    this.numbers = null;
   }
+
+  private numbers: Intl.NumberFormat | null = null;
+
+  /** A quantity in a message: as the locale writes numbers, with its grouping. */
+  private written = (value: number): string => {
+    if (value !== value || value === Infinity || value === -Infinity) return String(value);
+    try {
+      this.numbers ??= new Intl.NumberFormat(this.localeTag);
+      return this.numbers.format(value);
+    } catch {
+      // An unusable locale: the plain number.
+      return String(value);
+    }
+  };
 
   /** Replace the overrides. Unknown keys, non-strings and over-long text are dropped or cut. */
   set(input: unknown): void {
@@ -793,7 +820,7 @@ export class MessageTable {
       text = this.custom.get(plural) ?? (this.custom.has(key) ? undefined : defaults[plural]);
     }
     text ??= this.custom.get(key) ?? defaults[key] ?? key;
-    return fill(text, params);
+    return fill(text, params, this.written);
   };
 }
 

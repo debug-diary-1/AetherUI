@@ -316,7 +316,7 @@ describe('ae-grid server-side tree', () => {
     const rows = grid.rowCount;
     expect(grid.setRowExpanded(closed, true)).to.equal(false);
     await settle(grid, server);
-    expect(announced()).to.equal('At most 2000 rows can be open at once. Close some first.');
+    expect(announced()).to.equal('At most 2,000 rows can be open at once. Close some first.');
     expect(grid.getRow(closed)?.tree?.expanded).to.equal(false);
     expect(grid.rowCount).to.equal(rows);
     // Room is made by closing one.

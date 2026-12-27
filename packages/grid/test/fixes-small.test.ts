@@ -11,6 +11,7 @@ import type {
 } from '../src/index';
 import { readPdf } from './files';
 import { mount, press, root } from './helpers';
+import { sales, serverGrid, settle } from './server-fake';
 
 describe('ae-grid small fixes', function () {
   this.timeout(60_000);
@@ -276,6 +277,166 @@ describe('ae-grid small fixes', function () {
         'columnCount,format,rowCount,truncated',
         'columnCount,format,rowCount,truncated',
       ]);
+    });
+  });
+
+  describe('counts in what the grid announces and labels', () => {
+    const live = () =>
+      (document.querySelector('[data-ae-grid-announcer]') as HTMLElement | null)?.textContent ?? '';
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    const REGIONS = ['North', 'South', 'East', 'West'];
+    const records = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: i,
+        region: REGIONS[i % 4],
+        group: `g${i % 1500}`,
+        units: 1 + (i % 7),
+      }));
+    const columns = [
+      { id: 'region', header: 'Region' },
+      { id: 'group' },
+      { id: 'units', type: 'number' as const },
+    ];
+    // How each locale writes the numbers of these tests.
+    const LOCALES: Array<[string, (value: number) => string]> = [
+      ['en-US', (value) => value.toLocaleString('en-US')],
+      ['de-DE', (value) => value.toLocaleString('de-DE')],
+    ];
+
+    for (const [locale, written] of LOCALES) {
+      it(`says the rows a filter leaves as the locale writes numbers (${locale})`, async () => {
+        const grid = await mount({ columns, data: records(6000), rowId: 'id', locale });
+        grid.filters = { region: { kind: 'set', values: ['North'] } };
+        await grid.whenIdle();
+        expect(written(1500)).to.not.equal('1500');
+        expect(live()).to.equal(`${written(1500)} of ${written(6000)} rows shown`);
+      });
+
+      it(`says the rows a chart's filter leaves the same way (${locale})`, async () => {
+        const grid = await mount(
+          {
+            columns,
+            data: records(6000),
+            rowId: 'id',
+            locale,
+            charts: [
+              {
+                id: 'r',
+                type: 'column',
+                category: 'region',
+                series: ['units'],
+                filterByCategory: true,
+              },
+            ],
+          },
+          { width: 1000, height: 700 },
+        );
+        for (let turn = 0; turn < 3; turn++) {
+          await grid.whenIdle();
+          await frame();
+        }
+        const data = await grid.getChartData('r');
+        const category = (data as { categories: string[] }).categories.indexOf('South');
+        const mark = root(grid).querySelector(
+          `.chart[data-chart-id="r"] .chart-mark[data-series="units"][data-category="${category}"]`,
+        ) as SVGGraphicsElement;
+        const box = mark.getBoundingClientRect();
+        mark.dispatchEvent(
+          new MouseEvent('click', {
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            clientX: box.left + box.width / 2,
+            clientY: box.top + box.height / 2,
+          }),
+        );
+        for (let turn = 0; turn < 3; turn++) {
+          await grid.whenIdle();
+          await frame();
+        }
+        expect(grid.filteredRowCount).to.equal(1500);
+        expect(live()).to.equal(
+          `Grid filtered to Region: South. ${written(1500)} of ${written(6000)} rows shown`,
+        );
+      });
+
+      it(`says the size of a pivot the same way (${locale})`, async () => {
+        const grid = await mount({ columns, data: records(6000), rowId: 'id', locale });
+        grid.pivot = {
+          rows: [{ column: 'group' }],
+          columns: [{ column: 'region' }],
+          values: [{ column: 'units', aggregate: 'sum' }],
+        };
+        await grid.whenIdle();
+        expect(live()).to.equal(`Pivot: ${written(1500)} rows, 4 value columns`);
+      });
+
+      it(`names a row by its place the same way, on its drag handle (${locale})`, async () => {
+        const grid = await mount({
+          columns,
+          data: records(1200),
+          rowId: 'id',
+          locale,
+          rowDrag: true,
+        });
+        grid.scrollToRow(1100);
+        await grid.whenIdle();
+        const handle = (grid.getCellElement(1100, 'region') as HTMLElement)
+          .closest('[role="row"]')
+          ?.querySelector('[part~="row-drag-handle"]') as HTMLElement;
+        const cell = handle.closest('[role="gridcell"]') as HTMLElement;
+        const label = handle.getAttribute('aria-label') ?? cell.getAttribute('aria-label');
+        expect(label).to.equal(`Move row ${written(1101)}`);
+      });
+
+      it(`says which rows a server could not load the same way (${locale})`, async () => {
+        const { grid, server } = await serverGrid(
+          sales(3000),
+          { rowCount: 3000, blockSize: 100 },
+          { locale },
+          { fails: (request) => request.startRow >= 2000 },
+        );
+        grid.scrollToRow(2050);
+        await settle(grid, server);
+        expect(live()).to.equal(`Rows ${written(2001)} to ${written(2100)} could not be loaded`);
+      });
+
+      it(`says the longest text an editor takes the same way (${locale})`, async () => {
+        const grid = await mount({
+          columns: [{ id: 'region', editable: true, editor: { kind: 'text', maxLength: 1200 } }],
+          data: records(4),
+          rowId: 'id',
+          locale,
+          editMode: 'apply',
+        });
+        expect(grid.startEditing(0, 'region')).to.equal(true);
+        await grid.whenIdle();
+        const input = root(grid).querySelector(
+          '[part="editor"] [part="editor-input"]',
+        ) as HTMLInputElement;
+        // (Set, not typed: the field itself takes no more than its `maxlength`.)
+        input.removeAttribute('maxlength');
+        input.value = 'x'.repeat(1201);
+        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        press(grid, 'Enter');
+        await grid.whenIdle();
+        const message = root(grid).querySelector('[part="editor-message"]') as HTMLElement;
+        expect(message.textContent).to.equal(`Must be at most ${written(1200)} characters`);
+      });
+    }
+
+    it('still picks the plural form by the number, not by its text', async () => {
+      const grid = await mount({ columns, data: records(40), rowId: 'id', locale: 'en-US' });
+      grid.addEventListener('ae-grid-column-visibility', () => {});
+      grid.setColumnVisible('units', false);
+      await grid.whenIdle();
+      grid.messages = {
+        formulaIssuesFound: '{count} many',
+        'formulaIssuesFound#one': '{count} one',
+      };
+      grid.columns = [...columns, { id: 'bad', formula: '[nothing] +' }];
+      await grid.whenIdle();
+      expect(live()).to.equal('1 one');
     });
   });
 });

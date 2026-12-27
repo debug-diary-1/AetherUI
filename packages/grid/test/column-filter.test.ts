@@ -695,7 +695,7 @@ describe('ae-grid filter row', () => {
       '> 3',
       'contains "<img src=x onerror=alert(1)>"',
       '3 values selected',
-      '10000 values selected',
+      '10,000 values selected',
     ]);
     expect(root(grid).querySelector('img')).to.equal(null);
     expect(filterInput(grid, 'joined').value).to.equal('2024-03-05');

@@ -230,11 +230,11 @@ describe('ae-grid charts: large and hostile input', () => {
       expect(data.totalCategories).to.equal(n);
       expect(data.truncated).to.equal(true);
       expect(marks(grid, id).length).to.equal(100);
-      expect(noteOf(grid, id)).to.equal('Showing 100 of 100000 categories');
+      expect(noteOf(grid, id)).to.equal('Showing 100 of 100,000 categories');
       // The note is announced too.
       expect(
         (document.querySelector('[data-ae-grid-announcer]') as HTMLElement).textContent,
-      ).to.equal('Showing 100 of 100000 categories');
+      ).to.equal('Showing 100 of 100,000 categories');
       // Asking for everything gets the most a chart draws.
       const warned = warnings();
       try {
@@ -246,7 +246,7 @@ describe('ae-grid charts: large and hostile input', () => {
       data = await dataOf(grid, id);
       expect(data.categories.length).to.equal(2000);
       expect(marks(grid, id).length).to.be.at.most(2000);
-      expect(noteOf(grid, id)).to.equal('Showing 2000 of 100000 categories');
+      expect(noteOf(grid, id)).to.equal('Showing 2,000 of 100,000 categories');
       expect(svgOf(grid, id).querySelectorAll('*').length).to.be.lessThan(9000);
     });
 
@@ -300,7 +300,7 @@ describe('ae-grid charts: large and hostile input', () => {
         expect(svgOf(grid, id).querySelectorAll('path.chart-series').length).to.equal(50);
         expect(svgOf(grid, id).querySelectorAll('*').length < 500).to.equal(true);
         expect(data.truncated).to.equal(true);
-        expect(noteOf(grid, id)).to.equal('Showing 100 of 3000 categories');
+        expect(noteOf(grid, id)).to.equal('Showing 100 of 3,000 categories');
         // Ten thousand names, most of them of no column: cut before anything is looked up.
         const many = Array.from({ length: 10_000 }, (_, i) => `x${i}`);
         grid.updateChart(id, { series: many });
@@ -323,7 +323,7 @@ describe('ae-grid charts: large and hostile input', () => {
       expect(data.categories.length).to.equal(100);
       expect(data.series[0].values).to.deep.equal(rows.slice(0, 100).map((row) => row.n));
       expect(data.truncated).to.equal(true);
-      expect(noteOf(grid, id)).to.equal('Showing the first 100 of 5000 rows');
+      expect(noteOf(grid, id)).to.equal('Showing the first 100 of 5,000 rows');
     });
 
     it('long labels are cut: to 200 characters as data, to what fits on the drawing', async () => {
