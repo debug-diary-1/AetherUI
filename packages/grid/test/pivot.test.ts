@@ -893,7 +893,9 @@ describe('ae-grid pivot: sorting, columns and view state', () => {
       expect(grid.getPivotColumns().length).to.equal(1 + 40 + 2);
       expect(warnings.filter((text) => text.includes('maxColumns')).length).to.equal(1);
       expect(warnings.join('\n')).to.contain(`first 40 of ${data.length * 2} value columns`);
-      expect(live()).to.contain(`first 40 of ${data.length * 2} value columns`);
+      expect(live()).to.contain(
+        `first 40 of ${(data.length * 2).toLocaleString('en-US')} value columns`,
+      );
       // The columns that are shown are right, and the row totals still cover every row.
       checkAll(grid, data, pivot);
 

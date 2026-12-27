@@ -1281,6 +1281,7 @@ describe('ae-grid fourth-round fixes', () => {
         columnCount: 1,
         truncated: false,
         pageCount: pages,
+        pageCountExact: true,
       });
 
       await grid.exportPdf(paper);
@@ -1311,7 +1312,9 @@ describe('ae-grid fourth-round fixes', () => {
           const start = { ...seen.starts[0] };
           if (format === 'pdf') {
             expect(start.pageCount).to.equal(seen.done[0].pageCount);
+            expect(start.pageCountExact).to.equal(true);
             delete start.pageCount;
+            delete start.pageCountExact;
           }
           expect(start).to.deep.equal({ format, rowCount: 120, columnCount: 2, truncated: false });
           expect(blob.size).to.equal(seen.done[0].size);

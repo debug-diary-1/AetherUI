@@ -37,6 +37,7 @@ import { chartsOf } from './charts.js';
 import { buildMenu } from './menu.js';
 import type { MenuEntry, MenuItems } from './menu.js';
 import type { MessageKey } from './messages.js';
+import { toBooleanKey } from './pipeline.js';
 import { openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { describe, warn } from './warn.js';
@@ -844,8 +845,12 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
           op: 'equals',
           value: value instanceof Date ? value.getTime() : (value as string | number),
         };
-      case 'boolean':
-        return { kind: 'set', values: [blank ? null : value === true || value === 'true'] };
+      case 'boolean': {
+        // As the pipeline reads the column: true, 1 and 'true' are yes, false, 0 and 'false'
+        // are no, and everything else is an empty cell to a filter.
+        const key = toBooleanKey(value);
+        return { kind: 'set', values: [key === 1 ? true : key === 0 ? false : null] };
+      }
       default:
         if (blank) return { kind: 'text', op: 'blank' };
         return { kind: 'text', op: 'equals', value: String(value), caseSensitive: true };

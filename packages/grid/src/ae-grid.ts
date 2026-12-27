@@ -304,7 +304,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCopyEventDetail>} ae-grid-copy - Cells were copied, or the browser refused the clipboard
  * @fires {CustomEvent<AeGridPasteEventDetail>} ae-grid-paste - Text was pasted; `detail.changes` lists the cells to change. Cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise it does not change data
  * @fires {CustomEvent<AeGridExportEventDetail>} ae-grid-export - An export finished
- * @fires {CustomEvent<AeGridExportStartEventDetail>} ae-grid-export-start - Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export
+ * @fires {CustomEvent<AeGridExportStartEventDetail>} ae-grid-export-start - Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount` with `pageCountExact`, and whether a limit will cut it); `preventDefault()` stops the export
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridCutEventDetail>} ae-grid-cut - Cells were cut: copied, and the editable ones emptied or asked to be
@@ -969,6 +969,8 @@ export class AeGrid extends LitElement {
       this._contentVersion++;
       this.requestUpdate();
     };
+    // A column that was left for when it is read is being computed: the grid is busy.
+    this._pipeline.onCalcStart = () => this.requestUpdate();
     // Advanced filter slice: a change of the advanced filter or the row filter is a filter change.
     this._advanced.onChange = (source) => {
       this._pipelineDirty = true;
@@ -2645,9 +2647,15 @@ export class AeGrid extends LitElement {
   /**
    * Resolves when pending sorting, filtering and rendering have finished and the DOM shows the
    * current state. That includes the choices of an open dropdown editor whose list is still
-   * being filtered.
+   * being filtered, and the size the grid has now: the rows and the page size that fit a height
+   * that was changed just before the call.
    */
   async whenIdle(): Promise<void> {
+    // The browser reports a new size before it draws the next frame; until then the grid shows
+    // the rows of the old one. A few times at most: a scrollbar that comes and goes with the
+    // last row must not keep this going.
+    let sized = 0;
+    let resized = false;
     do {
       await this.updateComplete;
       if (this._pending) await this._pending;
@@ -2658,7 +2666,10 @@ export class AeGrid extends LitElement {
       // Charts slice: a chart that is being loaded, computed or drawn.
       const charts = this._charts.settled();
       if (charts) await charts;
+      resized = sized < 3 && this._takeSize();
+      if (resized) sized++;
     } while (
+      resized ||
       this._pending ||
       this.isUpdatePending ||
       this._pipeline.calcPending ||
@@ -4332,6 +4343,16 @@ export class AeGrid extends LitElement {
     });
     this._resizeObserver.observe(this._viewport);
     this._measure();
+  }
+
+  /**
+   * Take in the size the grid has now, without waiting for the resize observer, and paint for
+   * it. True when the size had changed. The observer then finds nothing new.
+   */
+  private _takeSize(): boolean {
+    if (!this._renderer || !this.isConnected || !this._measure()) return false;
+    this._paint();
+    return true;
   }
 
   private _measure(): boolean {

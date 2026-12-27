@@ -10606,7 +10606,7 @@
         {
           "name": "ae-grid-export-start",
           "type": "CustomEvent<AeGridExportStartEventDetail>",
-          "description": "Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export",
+          "description": "Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount` with `pageCountExact`, and whether a limit will cut it); `preventDefault()` stops the export",
           "action": false
         },
         {

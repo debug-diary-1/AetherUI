@@ -704,20 +704,43 @@ export class PdfWriter implements RowSink {
   }
 
   /**
-   * About how many pages `rows` rows of the table that was started with `header()` take, before
-   * any of them is written: the rows of one line that fit a page, times the pages a row is
-   * split over. Exact for rows of one line; a lower bound with `wrap` or group page breaks.
+   * How many pages `rows` rows of the table that was started with `header()` take, before any
+   * of them is written: the count the writer will arrive at for rows of one line, by the same
+   * additions `row()` and `place()` make. The first page has the title above its rows and so
+   * holds fewer than the pages after it, which start with the header lines when they are
+   * repeated and with nothing when they are not. With `wrap` (rows of several lines) or page
+   * breaks before groups it is a lower bound: every row counted as one line, no break forced.
    */
   estimatePages(rows: number): number {
     const table = this.table;
     if (!table) return rows > 0 ? 1 : 0;
+    if (rows <= 0) return table.bands.length;
     const { options } = this;
     const rowHeight = table.lineHeight + 2 * table.padY;
     const limit =
       options.height - options.margin - (options.pageNumbers ? options.fontSize * 2 : 0);
-    // The room under what the first page has above its rows (header lines, and the title once).
-    const perPage = Math.max(1, Math.floor((limit - this.y) / rowHeight));
-    return Math.max(1, Math.ceil(rows / perPage)) * table.bands.length;
+    // Rows that go under `top` before `row()` breaks the page: at least one, as there.
+    const room = (top: number): number => {
+      let y = top;
+      let count = 0;
+      while (count === 0 || y + rowHeight <= limit) {
+        y += rowHeight;
+        count++;
+        // (A page higher than any real one: counted by division from here.)
+        if (count === 4096) return count + Math.max(0, Math.floor((limit - y) / rowHeight));
+      }
+      return count;
+    };
+    // The page that `header()` began: the title once, and the header lines.
+    const first = room(this.y);
+    let pages = 1;
+    if (rows > first) {
+      // A later page: its header lines are one line each, like the rows.
+      let top = options.margin;
+      if (options.repeatHeaders) for (let n = 0; n < table.head.length; n++) top += rowHeight;
+      pages += Math.ceil((rows - first) / room(top));
+    }
+    return pages * table.bands.length;
   }
 
   /** Characters written as `?` because the fonts do not have them. */

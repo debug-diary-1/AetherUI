@@ -1407,10 +1407,17 @@ export interface AeGridExportStartEventDetail {
   rowCount: number;
   columnCount: number;
   /**
-   * PDF only: about how many pages those rows take (exact for rows of one line, a lower bound
-   * with `wrap` or `groupPageBreaks`), whatever `maxPages` is.
+   * PDF only: how many pages those rows take, whatever `maxPages` is. With `pageCountExact` it
+   * is the number of pages the file will have (or would have without `maxPages`); otherwise an
+   * estimate that counts every row as one line on one table.
    */
   pageCount?: number;
+  /**
+   * PDF only: whether `pageCount` is the count and not an estimate. `false` with `wrap`, with
+   * `groupPageBreaks`, for several cell ranges (each starts a page of its own) and when the
+   * limit of cells will cut the rows short.
+   */
+  pageCountExact?: boolean;
   /** Whether a limit (cells, rows of a sheet, `maxPages`) will cut the file short. */
   truncated: boolean;
 }
