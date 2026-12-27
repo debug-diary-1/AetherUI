@@ -1044,6 +1044,16 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (over > 1) el.style.minHeight = `${Math.ceil(el.offsetHeight + over)}px`;
     }
 
+    /**
+     * Focus into the chart: on its plot, or, while the legend has the room of the plot and the
+     * plot is not on display, on the button that brings the plot back. Never on what is hidden.
+     */
+    function focusPlot(): boolean {
+      const target = el.classList.contains('chart-legend-open') ? legendToggle : plot;
+      target.focus({ preventScroll: true });
+      return root.activeElement === target;
+    }
+
     /** Show the whole legend in the room of the plot, or give the room back. */
     function openLegend(open: boolean, focus = false): void {
       if (legendOpen === open) return;
@@ -1519,7 +1529,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (!(col.id in filters)) return;
       delete filters[col.id];
       // The button goes with the filter: the keyboard goes on in the chart.
-      if (root.activeElement === clearButton) plot.focus({ preventScroll: true });
+      if (root.activeElement === clearButton) focusPlot();
       say(msg('chartFilterOff', { column: col.header || col.id }));
       host.setFilters(filters, 'user');
     }
@@ -1799,7 +1809,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         if (back === 'grid' && host.active) toGrid();
         else if (back instanceof HTMLElement && back.isConnected) {
           back.focus({ preventScroll: true });
-        } else plot.focus({ preventScroll: true });
+        } else focusPlot();
       });
       header.addEventListener('pointerdown', onDragStart);
       return box;
@@ -1914,8 +1924,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       export: exportChart,
       focus() {
         if (!el.isConnected) return false;
-        plot.focus({ preventScroll: true });
-        return root.activeElement === plot;
+        return focusPlot();
       },
       place,
       attach: attachPanel,

@@ -1,6 +1,6 @@
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridChart } from '../src/index';
-import { heap, media } from './input';
+import { heap, keyPress, media } from './input';
 import { mount, root } from './helpers';
 
 // The legend of a chart with many series. Every entry is in sight where the plot can spare the
@@ -385,6 +385,107 @@ describe('ae-grid charts: a legend of many series', function () {
     expect(toggleOf(grid).getAttribute('aria-expanded')).to.equal('false');
     expect(shown(plotOf(grid))).to.equal(true);
     expect(plotOf(grid).querySelectorAll('.chart-mark').length).to.equal(12);
+  });
+
+  for (const placement of ['dialog', 'below', 'side'] as const) {
+    it(`focusChart() enters a chart ${placement === 'dialog' ? 'in a floating panel' : `${placement} the rows`} whose legend is open, on its button`, async () => {
+      const { grid } = await chartOf({ width: 900, height: 560 }, 50, { placement });
+      expect(grid.focusChart('c')).to.equal(true);
+      expect(active(grid) === plotOf(grid)).to.equal(true);
+      toggleOf(grid).click();
+      await settled(grid);
+      expect(shown(plotOf(grid))).to.equal(false);
+      grid.focusCell(1, 'month');
+      expect(panel(grid).contains(active(grid))).to.equal(false);
+      // The plot is not on display: the focus goes to the button that brings it back.
+      expect(grid.focusChart('c')).to.equal(true);
+      expect(active(grid) === toggleOf(grid)).to.equal(true);
+      expect(shown(active(grid))).to.equal(true);
+      expect(active(grid).textContent).to.equal('Show the chart');
+      expect(active(grid).getAttribute('aria-expanded')).to.equal('true');
+      // Closed from there, the plot is the way in again.
+      key(active(grid), 'Escape');
+      await settled(grid);
+      grid.focusCell(1, 'month');
+      expect(grid.focusChart('c')).to.equal(true);
+      expect(active(grid) === plotOf(grid)).to.equal(true);
+    });
+  }
+
+  it('F6 and Shift+F6 enter a floating chart whose legend is open, and go on from it', async () => {
+    const { cols, rows, ids } = many(50);
+    const grid = await mount({ columns: cols, data: rows }, { width: 900, height: 560 });
+    grid.charts = ['a', 'c'].map((id) => ({
+      id,
+      type: 'line' as const,
+      category: 'month',
+      series: ids,
+      placement: 'dialog' as const,
+    }));
+    await settled(grid);
+    toggleOf(grid, 'a').click();
+    await settled(grid);
+    expect(shown(plotOf(grid, 'a'))).to.equal(false);
+    grid.focusCell(1, 'month');
+    await keyPress('F6');
+    expect(active(grid) === toggleOf(grid, 'a')).to.equal(true);
+    await keyPress('F6');
+    expect(active(grid) === plotOf(grid, 'c')).to.equal(true);
+    await keyPress('F6');
+    expect(panel(grid, 'a').contains(active(grid))).to.equal(false);
+    expect(panel(grid, 'c').contains(active(grid))).to.equal(false);
+    await keyPress('Shift+F6');
+    expect(active(grid) === plotOf(grid, 'c')).to.equal(true);
+    await keyPress('Shift+F6');
+    expect(active(grid) === toggleOf(grid, 'a')).to.equal(true);
+    expect(shown(active(grid))).to.equal(true);
+    // The dialog that holds the focus is named after the chart.
+    const box = panel(grid, 'a').closest('.chart-dialog') as HTMLElement;
+    expect(box.getAttribute('role')).to.equal('dialog');
+    expect(
+      (box.getAttribute('aria-label') ?? box.getAttribute('aria-labelledby') ?? '') !== '',
+    ).to.equal(true);
+    await expect(grid).to.be.accessible();
+  });
+
+  it('with the legend open, the type list keeps the focus and Escape on a tool docks the panel with the focus on something shown', async () => {
+    const { grid } = await chartOf({ width: 900, height: 560 }, 50, { placement: 'dialog' });
+    toggleOf(grid).click();
+    await settled(grid);
+    const type = panel(grid).querySelector('.chart-tools select') as HTMLSelectElement;
+    type.focus();
+    type.value = 'area';
+    type.dispatchEvent(new Event('change', { bubbles: true }));
+    await settled(grid);
+    expect(grid.charts[0].type).to.equal('area');
+    expect(shown(active(grid)) && panel(grid).contains(active(grid))).to.equal(true);
+    expect(shown(plotOf(grid))).to.equal(false);
+    // Escape on a tool docks the chart; nothing gave the focus to the panel, so it stays in it.
+    key(active(grid), 'Escape');
+    await settled(grid);
+    expect(root(grid).querySelector('.chart-dialog') === null).to.equal(true);
+    expect(panel(grid).contains(active(grid))).to.equal(true);
+    expect(shown(active(grid))).to.equal(true);
+  });
+
+  it('with the legend open, the focus of a filter that is cleared goes to the button of the legend', async () => {
+    const { grid } = await chartOf({ width: 390, height: 700 }, 30, { filterByCategory: true });
+    const mark = plotOf(grid).querySelector('.chart-mark') as SVGElement;
+    mark.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await settled(grid);
+    expect(Object.keys(grid.filters)).to.deep.equal(['month']);
+    toggleOf(grid).click();
+    await settled(grid);
+    expect(shown(plotOf(grid))).to.equal(false);
+    const clear = part(grid, 'chart-filter-clear');
+    expect(shown(clear)).to.equal(true);
+    clear.focus();
+    clear.click();
+    await settled(grid);
+    expect(grid.filters).to.deep.equal({});
+    expect(panel(grid).contains(active(grid))).to.equal(true);
+    expect(shown(active(grid))).to.equal(true);
+    expect(active(grid) === toggleOf(grid)).to.equal(true);
   });
 
   it('in a floating panel Escape closes the open legend first, then docks the panel', async () => {
