@@ -2291,3 +2291,19 @@ test('the pagination texts say what the sibling limit bounds', async () => {
   assert.match(note, new RegExp(`at most ${2 * limits.maxSiblingCount + 5} page buttons and gaps`));
   assert.match(note, /pages 1 to 23, a gap and page 80/);
 });
+
+test('the merged-cells rule says that a list of hidden columns in the view replaces the flags', async () => {
+  const { validatorOnlyRules } = await import('./agent-validator-only-rules.mjs');
+  const published = JSON.parse(
+    await readFile(new URL('../packages/mcp/agent-ui.schema.json', import.meta.url), 'utf8'),
+  )['x-validatorOnly'].find((entry) => entry.id === 'merged-cells').rule;
+  const rule = validatorOnlyRules.find((entry) => entry.id === 'merged-cells').rule;
+  assert.equal(published, rule);
+  // `view.hidden`, when present, is the whole statement: a column with `hidden: true` that the
+  // list leaves out is shown, and counts (`packages/agent/test/grid-shown-columns.test.ts`).
+  assert.match(rule, /`view\.hidden`[^.]*replaces the columns' own `hidden`/);
+  assert.match(rule, /a column with `hidden: true` that the list leaves out is shown and counts/);
+  assert.doesNotMatch(rule, /\(`hidden: true`, or listed in `view\.hidden`\)/);
+  const note = gridContract.notes.find((entry) => entry.startsWith('What merged cells cost'));
+  assert.match(note, /replaces the columns' own `hidden`/);
+});
