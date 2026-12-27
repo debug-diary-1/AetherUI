@@ -1423,8 +1423,9 @@ export interface AeGridExportStartEventDetail {
   pageCount?: number;
   /**
    * PDF only: whether `pageCount` is the count and not an estimate. `false` with `wrap`, with
-   * `groupPageBreaks`, for several cell ranges (each starts a page of its own) and when the
-   * limit of cells will cut the rows short.
+   * `groupPageBreaks`, for several cell ranges (each starts a page of its own), when the
+   * limit of cells will cut the rows short, and for more than 200,000 rows of a view that holds
+   * rows the export does not write (group rows without `groupRows`, rows that are not loaded).
    */
   pageCountExact?: boolean;
   /** Whether a limit (cells, rows of a sheet, `maxPages`) will cut the file short. */
