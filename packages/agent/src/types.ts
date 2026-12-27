@@ -239,7 +239,10 @@ export interface AgentUiComponentContract {
   /**
    * Names that are not properties of the element but that a document may try as one (a name
    * of an earlier version, a method or an option of one), each with what to say. Refused as
-   * `unknown-property`, and the issue gives the text.
+   * `unknown-property`, and the issue gives the text. The names here and under `hostOnly`
+   * mean the same wherever they are written, so a key of that name inside a property (an
+   * option of a method written into `pagination`, say) is refused with the same text, unless
+   * the object knows the key or has a reason of its own for it (`x-refusedKeys`).
    */
   notProperties?: { readonly [name: string]: string };
   /**
@@ -326,6 +329,28 @@ export interface AgentUiColumnRules {
     readonly maxRun: number;
     readonly maxWork: number;
     readonly maxTests: number;
+    /**
+     * Which columns the component lays out, so that only those count: a column is left out
+     * when it says so itself (`hiddenKey`) or, in a view (`viewKey`) that lists hidden columns
+     * (`viewHiddenKey`), when that list names it; and when a group of columns (`groupsKey`,
+     * nested under `childrenKey`) that can be folded (`foldableKey`) is listed as folded by
+     * the view (`foldedKey`) and does not keep the column (`showsKey`, or else its first
+     * column in the view's order, `orderKey`). Where one of `everyColumnWhen` is set the
+     * component lays out other columns, and every column counts. Without `shown` every column
+     * counts.
+     */
+    readonly shown?: {
+      readonly hiddenKey: string;
+      readonly viewKey: string;
+      readonly viewHiddenKey: string;
+      readonly orderKey: string;
+      readonly groupsKey: string;
+      readonly childrenKey: string;
+      readonly foldableKey: string;
+      readonly showsKey: string;
+      readonly foldedKey: string;
+      readonly everyColumnWhen: readonly (readonly string[])[];
+    };
   };
   /**
    * Charts, each an object in one of `lists` (a property, or a key of a property). A chart

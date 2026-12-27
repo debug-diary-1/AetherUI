@@ -228,3 +228,57 @@ test('Escape closes a popover and returns focus from its content to the trigger'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
+
+test('pagination buttons are tab stops that Enter and Space activate, whatever the numbers are', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=components-pagination--with-first-last&viewMode=story');
+  const pagination = page.locator('ae-pagination');
+  await expect(pagination).toBeVisible();
+  const current = pagination.locator('[aria-current="page"]');
+  const focused = () =>
+    pagination.evaluate((element) => element.shadowRoot?.activeElement?.getAttribute('aria-label'));
+  await pagination.evaluate((element) => {
+    const pages: number[] = [];
+    (window as unknown as { pages: number[] }).pages = pages;
+    element.addEventListener('ae-page-change', (event) =>
+      pages.push((event as CustomEvent<{ page: number }>).detail.page),
+    );
+  });
+  await expect(current).toHaveText('5');
+  await expect(pagination.getByRole('navigation', { name: 'Pagination' })).toBeVisible();
+
+  await pagination.getByRole('button', { name: 'First page' }).focus();
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe('Previous page');
+  await page.keyboard.press('Enter');
+  await expect(current).toHaveText('4');
+  expect(await focused()).toBe('Previous page');
+  await page.keyboard.press('Space');
+  await expect(current).toHaveText('3');
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe('Page 1');
+
+  // Numbers far outside their ranges, set by the page: a small, fixed set of buttons, the
+  // current page shown as the last one, and the same keys.
+  await pagination.evaluate((element) =>
+    Object.assign(element, { currentPage: 9e20, siblingCount: 7e12 }),
+  );
+  await expect(current).toHaveText('20');
+  expect(await pagination.locator('li').count()).toBeLessThanOrEqual(29);
+  await expect(pagination.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  await expect(pagination.getByRole('button', { name: 'Last page' })).toBeDisabled();
+
+  await pagination.getByRole('button', { name: 'Previous page' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await focused()).toBe('First page');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await focused()).toBe('Page 1');
+  await page.keyboard.press('Enter');
+  await expect(current).toHaveText('1');
+  await expect(pagination.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+  expect(await page.evaluate(() => (window as unknown as { pages: number[] }).pages)).toEqual([
+    4, 3, 1,
+  ]);
+});

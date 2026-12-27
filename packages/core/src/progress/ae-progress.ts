@@ -69,7 +69,9 @@ export class AeProgress extends LitElement {
 
   private get percentage(): number {
     if (this.indeterminate) return 100;
-    return Math.min(Math.max((this.value / this.max) * 100, 0), 100);
+    const percentage = (this.value / this.max) * 100;
+    // Nothing of nothing (`0 / 0`) and values that are not numbers show as an empty bar.
+    return Number.isNaN(percentage) ? 0 : Math.min(Math.max(percentage, 0), 100);
   }
 
   private get labelText(): string {

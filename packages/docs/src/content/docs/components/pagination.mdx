@@ -14,7 +14,7 @@ A pagination component for navigating through pages of content.
 <ComponentExample
   title="Default Pagination"
   description="Basic pagination with page numbers."
-  code={`<ae-pagination total="100" page="1" per-page="10"></ae-pagination>`}
+  code={`<ae-pagination current-page="1" total-pages="10"></ae-pagination>`}
 />
 
 ## Different Pages
@@ -23,9 +23,9 @@ A pagination component for navigating through pages of content.
   title="Current Page"
   description="Show different current page states."
   code={`<div class="demo-column">
-  <ae-pagination total="100" page="1" per-page="10"></ae-pagination>
-  <ae-pagination total="100" page="5" per-page="10"></ae-pagination>
-  <ae-pagination total="100" page="10" per-page="10"></ae-pagination>
+  <ae-pagination current-page="1" total-pages="10"></ae-pagination>
+  <ae-pagination current-page="5" total-pages="10"></ae-pagination>
+  <ae-pagination current-page="10" total-pages="10"></ae-pagination>
 </div>`}
 />
 
@@ -35,25 +35,29 @@ A pagination component for navigating through pages of content.
   title="Sibling Count"
   description="Control visible page numbers around current page."
   code={`<div class="demo-column">
-  <ae-pagination total="200" page="10" per-page="10" sibling-count="1"></ae-pagination>
-  <ae-pagination total="200" page="10" per-page="10" sibling-count="2"></ae-pagination>
+  <ae-pagination current-page="10" total-pages="20" sibling-count="1"></ae-pagination>
+  <ae-pagination current-page="10" total-pages="20" sibling-count="2"></ae-pagination>
 </div>`}
 />
 
-## With Boundaries
+## First and Last
 
 <ComponentExample
-  title="Boundary Count"
-  description="Show pages at the boundaries."
-  code={`<ae-pagination total="200" page="10" per-page="10" boundary-count="2"></ae-pagination>`}
+  title="First and Last Buttons"
+  description="Add buttons that jump to the first and the last page."
+  code={`<ae-pagination current-page="10" total-pages="20" show-first-last></ae-pagination>`}
 />
 
-## Simple Mode
+## Sizes
 
 <ComponentExample
-  title="Simple Pagination"
-  description="Compact pagination with just prev/next."
-  code={`<ae-pagination total="50" page="3" per-page="10" simple></ae-pagination>`}
+  title="Sizes"
+  description="Small, medium and large."
+  code={`<div class="demo-column">
+  <ae-pagination current-page="3" total-pages="10" size="sm"></ae-pagination>
+  <ae-pagination current-page="3" total-pages="10" size="md"></ae-pagination>
+  <ae-pagination current-page="3" total-pages="10" size="lg"></ae-pagination>
+</div>`}
 />
 
 ## Installation
@@ -80,35 +84,49 @@ defineAePagination();
 
 ## Props
 
-| Name | Type | Default | Description |
-|------|------|---------|-------------|
-| `total` | `number` | `0` | Total items |
-| `page` | `number` | `1` | Current page |
-| `per-page` | `number` | `10` | Items per page |
-| `sibling-count` | `number` | `1` | Pages shown around current |
-| `boundary-count` | `number` | `1` | Pages shown at boundaries |
-| `simple` | `boolean` | `false` | Simple prev/next mode |
-| `disabled` | `boolean` | `false` | Disabled state |
+| Property | Attribute | Type | Default | Description |
+|----------|-----------|------|---------|-------------|
+| `currentPage` | `current-page` | `number` | `1` | The current page, counted from 1 |
+| `totalPages` | `total-pages` | `number` | `1` | The number of pages |
+| `siblingCount` | `sibling-count` | `number` | `1` | Page buttons on each side of the current page, 0 to 10 |
+| `showFirstLast` | `show-first-last` | `boolean` | `false` | Show the first and last page buttons |
+| `showPrevNext` | `show-prev-next` | `boolean` | `true` | Show the previous and next buttons |
+| `size` | `size` | `'sm' \| 'md' \| 'lg'` | `'md'` | Size of the buttons |
+| `ariaLabel` | `aria-label` | `string` | `'Pagination'` | Name of the navigation landmark |
+
+### Ranges
+
+The three numbers are read as whole numbers inside fixed ranges, so the element draws a small,
+bounded number of buttons whatever it is given:
+
+| Property | Range | Outside the range |
+|----------|-------|-------------------|
+| `siblingCount` | 0 to 10 | A larger number counts as 10, a negative number as 0. With 10 the element draws 25 page buttons and gaps, the most it ever draws. |
+| `totalPages` | 0 to 9,007,199,254,740,991 | A larger number counts as the largest; a negative number as 0. With 0 pages no page button is drawn and every button is disabled. |
+| `currentPage` | 1 to `totalPages` | A page outside the range is shown as the nearest page that exists; the property keeps the value it was given. Previous, next, first and last work from the page that is shown. |
+
+A fraction counts as the whole number below it. A value that is not a number (text that is not
+a number, `NaN`, a removed attribute) counts as the default.
 
 ## Events
 
 | Name | Detail | Description |
 |------|--------|-------------|
-| `ae-pagination-change` | `{ page: number }` | Fired when page changes |
+| `ae-page-change` | `{ page: number }` | Fired when the user chooses another page; `page` is from 1 to `totalPages` |
 
 ## CSS Parts
 
 | Name | Description |
 |------|-------------|
-| `base` | Container |
-| `button` | Page buttons |
-| `button--current` | Current page button |
-| `button--prev` | Previous button |
-| `button--next` | Next button |
-| `ellipsis` | Ellipsis indicator |
+| `base` | The navigation wrapper |
+| `list` | The list of items |
+| `item` | Each item |
+| `button` | Each button |
+| `ellipsis` | The gap between page numbers |
 
 ## Accessibility
 
-- Uses `role="navigation"` with `aria-label`
-- Current page marked with `aria-current="page"`
-- Disabled buttons have `aria-disabled`
+- A `<nav>` with `role="navigation"` and `aria-label`
+- The current page is marked with `aria-current="page"`
+- Every button is a native `<button>` with a name (`Page 4`, `Next page`, `First page`), reached with Tab and activated with Enter or Space
+- A button that cannot be used (previous on the first page, next on the last) is `disabled` and left out of the tab order

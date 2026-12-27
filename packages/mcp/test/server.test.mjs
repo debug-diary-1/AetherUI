@@ -443,6 +443,19 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
       maxRun: 8192,
       maxWork: 262144,
       maxTests: 4096,
+      // Which columns the grid lays out: only those count.
+      shown: {
+        hiddenKey: 'hidden',
+        viewKey: 'view',
+        viewHiddenKey: 'hidden',
+        orderKey: 'columnOrder',
+        groupsKey: 'columnGroups',
+        childrenKey: 'children',
+        foldableKey: 'collapsible',
+        showsKey: 'collapsedShows',
+        foldedKey: 'collapsedColumnGroups',
+        everyColumnWhen: [['pivot'], ['view', 'pivot']],
+      },
     });
     assert.deepEqual(component.agent.columnRules.outsideRows, ['rowDrop']);
     assert.match(component.agent.notes.join('\n'), /Components of the page are not available/);
@@ -1070,5 +1083,113 @@ test('lists ae-grid in the catalog and schema resources', async () => {
     });
     assert.equal(unknown.isError, true);
     assert.match(unknown.content[0].text, /ae-grid/);
+  });
+});
+
+test('returns the range of a numeric property and refuses a number outside it', async () => {
+  await withClient(async (client) => {
+    const component = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-pagination' },
+    });
+    const range = (name) =>
+      component.structuredContent.component.properties.find((property) => property.name === name)
+        .schema;
+    assert.deepEqual(range('siblingCount'), { type: 'integer', minimum: 0, maximum: 10 });
+    assert.deepEqual(range('totalPages'), {
+      type: 'integer',
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+    assert.deepEqual(range('currentPage'), {
+      type: 'integer',
+      minimum: 1,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+
+    const pagination = (props) => ({
+      version: '1',
+      root: { component: 'ae-pagination', props: { ariaLabel: 'Pages', ...props } },
+    });
+    const validate = async (document) =>
+      (await client.callTool({ name: 'validate_agent_ui', arguments: { document } }))
+        .structuredContent;
+    assert.equal((await validate(pagination({ totalPages: 90, siblingCount: 10 }))).ok, true);
+
+    const many = await validate(pagination({ totalPages: 2_400_000, siblingCount: 310_000 }));
+    assert.equal(many.ok, false);
+    assert.deepEqual(
+      many.issues.map(({ code, path, message }) => [code, path, message]),
+      [['limit-exceeded', '$.root.props.siblingCount', 'Number must be between 0 and 10.']],
+    );
+    const half = await validate(pagination({ totalPages: 8.5 }));
+    assert.deepEqual(
+      half.issues.map(({ code, path }) => [code, path]),
+      [['invalid-property', '$.root.props.totalPages']],
+    );
+    const long = await validate({
+      version: '1',
+      root: { component: 'ae-toast', props: { message: 'Saved', duration: 2_147_483_648 } },
+    });
+    assert.deepEqual(
+      long.issues.map(({ code, path, message }) => [code, path, message]),
+      [['limit-exceeded', '$.root.props.duration', 'Number must be between 0 and 2147483647.']],
+    );
+  });
+});
+
+test('explains an export option written inside a property of the grid', async () => {
+  await withClient(async (client) => {
+    const validation = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: {
+          version: '1',
+          root: {
+            component: 'ae-grid',
+            props: {
+              ariaLabel: 'Orders',
+              columns: [{ id: 'id' }],
+              data: [{ id: 'o-1' }],
+              pagination: { pageSize: 25, maxPages: 12 },
+            },
+          },
+        },
+      },
+    });
+    assert.equal(validation.structuredContent.ok, false);
+    const [issue] = validation.structuredContent.issues;
+    assert.equal(issue.code, 'unknown-property');
+    assert.equal(issue.path, '$.root.props.pagination.maxPages');
+    assert.match(
+      issue.message,
+      /^The key "maxPages" cannot be set by a document\. An option of `exportPdf\(\)`/,
+    );
+
+    const component = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-grid' },
+    });
+    // The reason is the one the contract gives for the name at the top of the element.
+    const reason = component.structuredContent.component.agent.notProperties.maxPages;
+    assert.ok(issue.message.endsWith(reason));
+  });
+});
+
+test('lists every event of the grid and marks the ones that cannot be actions', async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-grid' },
+    });
+    const events = result.structuredContent.component.events;
+    assert.equal(events.length, 47);
+    const names = events.map((event) => event.name);
+    // Listed, although no document can map it: it exists to be canceled by the page.
+    assert.ok(names.includes('ae-grid-export-start'));
+    assert.equal(events.find((event) => event.name === 'ae-grid-export-start').action, false);
+    assert.equal(events.filter((event) => event.action === false).length, 16);
+    assert.ok(names.includes('ae-grid-cell-edit'));
+    assert.equal(events.find((event) => event.name === 'ae-grid-cell-edit').action, undefined);
   });
 });

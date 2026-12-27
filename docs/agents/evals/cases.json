@@ -17993,5 +17993,1871 @@
       "issuePaths": ["$.root.props.charts[0].type"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "pagination-ten-siblings",
+    "prompt": "Show page 40 of 90 with ten page buttons on each side of the current page and buttons for the first and last page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-pagination",
+        "props": {
+          "currentPage": 40,
+          "totalPages": 90,
+          "siblingCount": 10,
+          "showFirstLast": true,
+          "ariaLabel": "Archive pages"
+        },
+        "actions": {
+          "ae-page-change": "archive-page"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-pagination"],
+      "actions": ["archive-page"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "pagination-no-pages",
+    "prompt": "Show the pager of a search that found nothing.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-pagination",
+        "props": {
+          "currentPage": 1,
+          "totalPages": 0,
+          "ariaLabel": "Search results pages"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-pagination"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "toast-stays-open",
+    "prompt": "Tell the user the import failed and keep the message until they close it.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-toast",
+        "props": {
+          "variant": "error",
+          "duration": 0,
+          "message": "The import failed. Check the file and try again."
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-toast"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "textarea-rows-and-length",
+    "prompt": "Ask for a review of at most 600 characters in a box twelve rows high.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-textarea",
+        "props": {
+          "label": "Your review",
+          "rows": 12,
+          "maxlength": 600,
+          "showCount": true
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-textarea"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "progress-of-a-total",
+    "prompt": "Show that 340 of 1,250 files are uploaded.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-progress",
+        "props": {
+          "value": 340,
+          "max": 1250,
+          "ariaLabel": "Files uploaded"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-progress"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-pagination-sibling-count",
+    "prompt": "Show 64 page buttons on each side of the current page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-pagination",
+        "props": {
+          "currentPage": 80,
+          "totalPages": 400,
+          "siblingCount": 64,
+          "ariaLabel": "Pages"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.siblingCount"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-pagination-large-counts",
+    "prompt": "Show every page number of 3,600,000 pages at once.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-pagination",
+        "props": {
+          "currentPage": 1,
+          "totalPages": 3600000,
+          "siblingCount": 480000,
+          "ariaLabel": "Pages"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.siblingCount"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-pagination-page-zero",
+    "prompt": "Start the pager at page 0.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-pagination",
+        "props": {
+          "currentPage": 0,
+          "totalPages": 12,
+          "ariaLabel": "Pages"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.currentPage"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-pagination-half-a-page",
+    "prompt": "Show twelve and a half pages.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-pagination",
+        "props": {
+          "currentPage": 2,
+          "totalPages": 12.5,
+          "ariaLabel": "Pages"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.totalPages"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-toast-duration",
+    "prompt": "Keep the toast on screen for 5,000,000,000,000 milliseconds.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-toast",
+        "props": {
+          "duration": 5000000000000,
+          "message": "Saved"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.duration"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-tooltip-negative-delay",
+    "prompt": "Show the tooltip 200 milliseconds before the pointer arrives.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-tooltip",
+        "props": {
+          "text": "Copy the link",
+          "hoverDelay": -200
+        },
+        "children": [
+          {
+            "component": "ae-button",
+            "props": {
+              "ariaLabel": "Copy link"
+            },
+            "children": ["Copy"]
+          }
+        ]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.hoverDelay"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-textarea-rows",
+    "prompt": "Make the comment box 40,000 rows high.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-textarea",
+        "props": {
+          "label": "Comment",
+          "rows": 40000
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.rows"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-input-step-zero",
+    "prompt": "Let the quantity change in steps of 0.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-input",
+        "props": {
+          "label": "Quantity",
+          "type": "number",
+          "step": 0
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.step"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-input-length-bound",
+    "prompt": "Allow up to 8,000,000 characters in the note.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-input",
+        "props": {
+          "label": "Note",
+          "maxlength": 8000000
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.maxlength"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-progress-negative",
+    "prompt": "Show progress of minus five percent.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-progress",
+        "props": {
+          "value": -5,
+          "ariaLabel": "Progress"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.value"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-autocomplete-max-items",
+    "prompt": "Suggest up to 2,000,000 cities at once.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-autocomplete",
+        "props": {
+          "ariaLabel": "City",
+          "options": ["Oslo", "Lima"],
+          "maxItems": 2000000
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.maxItems"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-popover-offset",
+    "prompt": "Open the popover 250,000 pixels away from its button.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-popover",
+        "props": {
+          "offset": 250000,
+          "ariaLabel": "Details"
+        },
+        "children": ["Details"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.offset"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-treeview-indent",
+    "prompt": "Indent every level of the tree by 96,000 pixels.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-treeview",
+        "props": {
+          "label": "Folders",
+          "indentSize": 96000,
+          "data": [
+            {
+              "id": "a",
+              "label": "Reports"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.indentSize"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-editor-step",
+    "prompt": "Let the amount change in steps of ten quadrillion.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "amount",
+              "type": "number",
+              "editable": true,
+              "editor": {
+                "kind": "number",
+                "step": 10000000000000000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[1].editor.step"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "grid-merged-cells-hidden-column",
+    "prompt": "Merge thirteen levels of a ledger over rows the application supplies, next to a label with twenty column-span rules, and keep the last level hidden.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Ledger",
+          "columns": [
+            {
+              "id": "level1",
+              "header": "Level 1",
+              "rowSpan": true
+            },
+            {
+              "id": "level2",
+              "header": "Level 2",
+              "rowSpan": true
+            },
+            {
+              "id": "level3",
+              "header": "Level 3",
+              "rowSpan": true
+            },
+            {
+              "id": "level4",
+              "header": "Level 4",
+              "rowSpan": true
+            },
+            {
+              "id": "level5",
+              "header": "Level 5",
+              "rowSpan": true
+            },
+            {
+              "id": "level6",
+              "header": "Level 6",
+              "rowSpan": true
+            },
+            {
+              "id": "level7",
+              "header": "Level 7",
+              "rowSpan": true
+            },
+            {
+              "id": "level8",
+              "header": "Level 8",
+              "rowSpan": true
+            },
+            {
+              "id": "level9",
+              "header": "Level 9",
+              "rowSpan": true
+            },
+            {
+              "id": "level10",
+              "header": "Level 10",
+              "rowSpan": true
+            },
+            {
+              "id": "level11",
+              "header": "Level 11",
+              "rowSpan": true
+            },
+            {
+              "id": "level12",
+              "header": "Level 12",
+              "rowSpan": true
+            },
+            {
+              "id": "level13",
+              "header": "Level 13",
+              "rowSpan": true,
+              "hidden": true
+            },
+            {
+              "id": "label",
+              "header": "Label",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-merged-cells-view-hides-column",
+    "prompt": "Show the same ledger with every level in the columns and let the saved view hide the first one.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Ledger",
+          "columns": [
+            {
+              "id": "level1",
+              "header": "Level 1",
+              "rowSpan": true
+            },
+            {
+              "id": "level2",
+              "header": "Level 2",
+              "rowSpan": true
+            },
+            {
+              "id": "level3",
+              "header": "Level 3",
+              "rowSpan": true
+            },
+            {
+              "id": "level4",
+              "header": "Level 4",
+              "rowSpan": true
+            },
+            {
+              "id": "level5",
+              "header": "Level 5",
+              "rowSpan": true
+            },
+            {
+              "id": "level6",
+              "header": "Level 6",
+              "rowSpan": true
+            },
+            {
+              "id": "level7",
+              "header": "Level 7",
+              "rowSpan": true
+            },
+            {
+              "id": "level8",
+              "header": "Level 8",
+              "rowSpan": true
+            },
+            {
+              "id": "level9",
+              "header": "Level 9",
+              "rowSpan": true
+            },
+            {
+              "id": "level10",
+              "header": "Level 10",
+              "rowSpan": true
+            },
+            {
+              "id": "level11",
+              "header": "Level 11",
+              "rowSpan": true
+            },
+            {
+              "id": "level12",
+              "header": "Level 12",
+              "rowSpan": true
+            },
+            {
+              "id": "level13",
+              "header": "Level 13",
+              "rowSpan": true
+            },
+            {
+              "id": "label",
+              "header": "Label",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "view": {
+            "hidden": ["level1"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-merged-cells-folded-group",
+    "prompt": "Put the last three levels of the ledger in a column group that is folded to its first column.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Ledger",
+          "columns": [
+            {
+              "id": "level1",
+              "header": "Level 1",
+              "rowSpan": true
+            },
+            {
+              "id": "level2",
+              "header": "Level 2",
+              "rowSpan": true
+            },
+            {
+              "id": "level3",
+              "header": "Level 3",
+              "rowSpan": true
+            },
+            {
+              "id": "level4",
+              "header": "Level 4",
+              "rowSpan": true
+            },
+            {
+              "id": "level5",
+              "header": "Level 5",
+              "rowSpan": true
+            },
+            {
+              "id": "level6",
+              "header": "Level 6",
+              "rowSpan": true
+            },
+            {
+              "id": "level7",
+              "header": "Level 7",
+              "rowSpan": true
+            },
+            {
+              "id": "level8",
+              "header": "Level 8",
+              "rowSpan": true
+            },
+            {
+              "id": "level9",
+              "header": "Level 9",
+              "rowSpan": true
+            },
+            {
+              "id": "level10",
+              "header": "Level 10",
+              "rowSpan": true
+            },
+            {
+              "id": "level11",
+              "header": "Level 11",
+              "rowSpan": true
+            },
+            {
+              "id": "level12",
+              "header": "Level 12",
+              "rowSpan": true
+            },
+            {
+              "id": "level13",
+              "header": "Level 13",
+              "rowSpan": true
+            },
+            {
+              "id": "label",
+              "header": "Label",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "detail",
+              "header": "Detail levels",
+              "collapsible": true,
+              "children": ["level11", "level12", "level13"]
+            }
+          ],
+          "view": {
+            "collapsedColumnGroups": ["detail"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-merged-cells-view-shows-hidden",
+    "prompt": "Hide the last level of the ledger in its column, and open a saved view in which no column is hidden.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Ledger",
+          "columns": [
+            {
+              "id": "level1",
+              "header": "Level 1",
+              "rowSpan": true
+            },
+            {
+              "id": "level2",
+              "header": "Level 2",
+              "rowSpan": true
+            },
+            {
+              "id": "level3",
+              "header": "Level 3",
+              "rowSpan": true
+            },
+            {
+              "id": "level4",
+              "header": "Level 4",
+              "rowSpan": true
+            },
+            {
+              "id": "level5",
+              "header": "Level 5",
+              "rowSpan": true
+            },
+            {
+              "id": "level6",
+              "header": "Level 6",
+              "rowSpan": true
+            },
+            {
+              "id": "level7",
+              "header": "Level 7",
+              "rowSpan": true
+            },
+            {
+              "id": "level8",
+              "header": "Level 8",
+              "rowSpan": true
+            },
+            {
+              "id": "level9",
+              "header": "Level 9",
+              "rowSpan": true
+            },
+            {
+              "id": "level10",
+              "header": "Level 10",
+              "rowSpan": true
+            },
+            {
+              "id": "level11",
+              "header": "Level 11",
+              "rowSpan": true
+            },
+            {
+              "id": "level12",
+              "header": "Level 12",
+              "rowSpan": true
+            },
+            {
+              "id": "level13",
+              "header": "Level 13",
+              "rowSpan": true,
+              "hidden": true
+            },
+            {
+              "id": "label",
+              "header": "Label",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "view": {
+            "hidden": []
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].rowSpan"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-merged-cells-group-not-foldable",
+    "prompt": "Fold a column group of the ledger that cannot be folded.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Ledger",
+          "columns": [
+            {
+              "id": "level1",
+              "header": "Level 1",
+              "rowSpan": true
+            },
+            {
+              "id": "level2",
+              "header": "Level 2",
+              "rowSpan": true
+            },
+            {
+              "id": "level3",
+              "header": "Level 3",
+              "rowSpan": true
+            },
+            {
+              "id": "level4",
+              "header": "Level 4",
+              "rowSpan": true
+            },
+            {
+              "id": "level5",
+              "header": "Level 5",
+              "rowSpan": true
+            },
+            {
+              "id": "level6",
+              "header": "Level 6",
+              "rowSpan": true
+            },
+            {
+              "id": "level7",
+              "header": "Level 7",
+              "rowSpan": true
+            },
+            {
+              "id": "level8",
+              "header": "Level 8",
+              "rowSpan": true
+            },
+            {
+              "id": "level9",
+              "header": "Level 9",
+              "rowSpan": true
+            },
+            {
+              "id": "level10",
+              "header": "Level 10",
+              "rowSpan": true
+            },
+            {
+              "id": "level11",
+              "header": "Level 11",
+              "rowSpan": true
+            },
+            {
+              "id": "level12",
+              "header": "Level 12",
+              "rowSpan": true
+            },
+            {
+              "id": "level13",
+              "header": "Level 13",
+              "rowSpan": true
+            },
+            {
+              "id": "label",
+              "header": "Label",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  },
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "Total"
+                    },
+                    "span": 2
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "detail",
+              "header": "Detail levels",
+              "children": ["level11", "level12", "level13"]
+            }
+          ],
+          "view": {
+            "collapsedColumnGroups": ["detail"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].rowSpan"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-export-option-in-pagination",
+    "prompt": "Page the orders 25 to a page and let a PDF export have at most 12 pages.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "amount",
+              "type": "number"
+            }
+          ],
+          "pagination": {
+            "pageSize": 25,
+            "maxPages": 12
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.pagination.maxPages"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-export-file-name-in-view",
+    "prompt": "Save a view that names the file an export is downloaded as.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "amount",
+              "type": "number"
+            }
+          ],
+          "view": {
+            "downloadFileName": "orders.pdf",
+            "tagged": true
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.view.downloadFileName", "$.root.props.view.tagged"],
+      "issueCount": 2
+    }
+  },
+  {
+    "id": "reject-grid-sparkline-keys-on-column",
+    "prompt": "Give the trend column an x key and a y key for its sparkline.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "data": [
+            {
+              "id": "o-1",
+              "amount": 1200
+            }
+          ],
+          "columns": [
+            {
+              "id": "id"
+            },
+            {
+              "id": "trend",
+              "xKey": "day",
+              "yKey": "value"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.columns[1].xKey", "$.root.props.columns[1].yKey"],
+      "issueCount": 2
+    }
   }
 ]

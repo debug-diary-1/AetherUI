@@ -142,6 +142,143 @@ function inlineRows(props: Json, rules: AgentUiColumnRules): number {
 }
 
 /** Checks the rules a component declares between its columns and its rows. */
+type ShownRules = NonNullable<NonNullable<AgentUiColumnRules['spans']>['shown']>;
+
+/**
+ * The columns the component lays out, in the order of the document: those the view does not
+ * hide and a folded column group does not leave out. This follows the component step by step
+ * (`ColumnModel.layout` and the column groups' `suppressed` in `@aetherui-kit/grid`):
+ *
+ * 1. Columns are put in the view's order: the ids it lists first, then the others as written.
+ * 2. A view that lists hidden columns says which columns are hidden, all of them; without such
+ *    a list a column is hidden when it says so itself.
+ * 3. A group that can be folded and that the view lists as folded keeps the columns it names
+ *    for that state, or else its first column that is not hidden; a column must be kept by
+ *    every folded group around it. A folded group never loses its only column to a folded
+ *    group inside it, and when every column would go, none does.
+ *
+ * In a layout of other columns (`everyColumnWhen`: a pivot) every column counts, as before.
+ */
+function shownColumns(props: Json, columns: readonly Column[], rules: ShownRules): Column[] {
+  for (const path of rules.everyColumnWhen) {
+    let value: unknown = props;
+    for (const key of path) value = own(value, key);
+    if (isObject(value)) return [...columns];
+  }
+  const view = own(props, rules.viewKey);
+  const byId = new Map<string, Column>();
+  for (const column of columns) if (!byId.has(column.id)) byId.set(column.id, column);
+
+  let ordered: Column[] = [...byId.values()];
+  const order = own(view, rules.orderKey);
+  if (Array.isArray(order)) {
+    const seen = new Set<string>();
+    const first: Column[] = [];
+    for (const id of order) {
+      const column = typeof id === 'string' ? byId.get(id) : undefined;
+      if (column && !seen.has(column.id)) {
+        seen.add(column.id);
+        first.push(column);
+      }
+    }
+    ordered = [...first, ...ordered.filter((column) => !seen.has(column.id))];
+  }
+
+  const listed = own(view, rules.viewHiddenKey);
+  const hidden = Array.isArray(listed) ? new Set<unknown>(listed) : null;
+  let shown = ordered.filter((column) =>
+    hidden ? !hidden.has(column.id) : own(column.value, rules.hiddenKey) !== true,
+  );
+
+  const folded = own(view, rules.foldedKey);
+  const groups = own(props, rules.groupsKey);
+  if (Array.isArray(folded) && folded.length > 0 && Array.isArray(groups)) {
+    const out = foldedAway(shown, groups, new Set<unknown>(folded), rules);
+    const rest = shown.filter((column) => !out.has(column.id));
+    if (rest.length > 0) shown = rest;
+  }
+  const kept = new Set(shown);
+  // A second column of an id is refused elsewhere; here it counts.
+  return columns.filter((column) => kept.has(column) || byId.get(column.id) !== column);
+}
+
+interface GroupNode {
+  readonly id: string;
+  readonly parent: GroupNode | null;
+  readonly folds: boolean;
+  readonly columns: Set<string>;
+  readonly shows: Set<string>;
+}
+
+/** Ids of the columns that folded groups leave out, given the columns that are not hidden. */
+function foldedAway(
+  shown: readonly Column[],
+  groups: readonly unknown[],
+  folded: ReadonlySet<unknown>,
+  rules: ShownRules,
+): Set<string> {
+  const nodes = new Map<string, GroupNode>();
+  const paths = new Map<string, GroupNode[]>();
+  const read = (raw: unknown, parent: GroupNode | null): void => {
+    if (!isObject(raw)) return;
+    const id = own(raw, 'id');
+    // The component keeps the first group of an id and the first group a column is listed in.
+    if (typeof id !== 'string' || id === '' || nodes.has(id)) return;
+    const node: GroupNode = {
+      id,
+      parent,
+      folds: own(raw, rules.foldableKey) === true && folded.has(id),
+      columns: new Set(),
+      shows: new Set(),
+    };
+    nodes.set(id, node);
+    const children = own(raw, rules.childrenKey);
+    for (const child of Array.isArray(children) ? children : []) {
+      if (isObject(child)) read(child, node);
+      else if (typeof child === 'string' && child !== '' && !paths.has(child)) {
+        const path: GroupNode[] = [];
+        for (let up: GroupNode | null = node; up; up = up.parent) {
+          path.unshift(up);
+          up.columns.add(child);
+        }
+        paths.set(child, path);
+      }
+    }
+    const shows = own(raw, rules.showsKey);
+    for (const entry of Array.isArray(shows) ? shows : []) {
+      if (typeof entry === 'string' && node.columns.has(entry)) node.shows.add(entry);
+    }
+  };
+  for (const raw of groups) read(raw, null);
+
+  // For each folded group: its first column that is not hidden, and whether one it names is.
+  const first = new Map<GroupNode, string>();
+  const named = new Set<GroupNode>();
+  for (const column of shown) {
+    for (const node of paths.get(column.id) ?? []) {
+      if (!node.folds) continue;
+      if (!first.has(node)) first.set(node, column.id);
+      if (node.shows.has(column.id)) named.add(node);
+    }
+  }
+  const out = new Set<string>();
+  const kept = new Set<GroupNode>();
+  for (const column of shown) {
+    const path = paths.get(column.id);
+    if (!path) continue;
+    let keep = true;
+    for (const node of path) {
+      if (!node.folds) continue;
+      if (named.has(node) ? !node.shows.has(column.id) : first.get(node) !== column.id)
+        keep = false;
+    }
+    if (keep) for (const node of path) kept.add(node);
+    else out.add(column.id);
+  }
+  for (const [node, columnId] of first) if (!kept.has(node)) out.delete(columnId);
+  return out;
+}
+
 export function checkColumnRules(
   props: Json,
   rules: AgentUiColumnRules,
@@ -180,7 +317,8 @@ export function checkColumnRules(
     let merging = 0;
     let first = -1;
     let over = -1;
-    for (const column of columns) {
+    // The component reads the columns it lays out, so the ones the view leaves out cost nothing.
+    for (const column of spans.shown ? shownColumns(props, columns, spans.shown) : columns) {
       const rowSpan = own(column.value, spans.rowKey);
       if (rowSpan === true || isObject(rowSpan)) {
         const within = own(rowSpan, spans.withinKey);
@@ -192,9 +330,10 @@ export function checkColumnRules(
       if (typeof colSpan === 'number') tests += colSpan > 1 ? 1 : 0;
       else if (isObject(colSpan)) {
         const listed = own(colSpan, spans.rulesKey);
-        tests +=
-          (Array.isArray(listed) ? listed.length : 0) +
-          (own(colSpan, spans.fieldKey) === undefined ? 0 : 1);
+        const rules = Array.isArray(listed) ? listed.length : 0;
+        const field = own(colSpan, spans.fieldKey);
+        // Without a rule and without a field the cells are one column wide: nothing is tested.
+        tests += rules + (field === undefined || field === null ? 0 : 1);
       }
       if (over < 0 && tests > spans.maxTests) over = column.index;
     }
@@ -202,7 +341,7 @@ export function checkColumnRules(
       report(
         `${at}[${over}].${spans.columnKey}`,
         'limit-exceeded',
-        `The columns of a grid have at most ${number(spans.maxTests)} "${spans.columnKey}" rules and fields in all (a rule counts 1, "${spans.fieldKey}" 1, a number 1); these have ${number(tests)}, and the grid would ignore the "${spans.columnKey}" of this column and of those after it. Use fewer rules.`,
+        `The columns a grid shows have at most ${number(spans.maxTests)} "${spans.columnKey}" rules and fields in all (a rule counts 1, "${spans.fieldKey}" 1, a number 1); these have ${number(tests)}, and the grid would ignore the "${spans.columnKey}" of this column and of those after it. Use fewer rules.`,
       );
     } else if (merging > 0) {
       // The component halves the rows one merged cell may cover until that many rows cost at

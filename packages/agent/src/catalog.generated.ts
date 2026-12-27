@@ -114,12 +114,22 @@ export const componentCatalog = [
       {
         "name": "maxItems",
         "attribute": "max-items",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
       },
       {
         "name": "minChars",
         "attribute": "min-chars",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
       },
       {
         "name": "options",
@@ -2832,6 +2842,9 @@ export const componentCatalog = [
                                         }
                                       }
                                     },
+                                    "x-refusedKeys": {
+                                      "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                                    },
                                     "minLength": 1,
                                     "maxLength": 200,
                                     "x-ref": "column"
@@ -2850,6 +2863,9 @@ export const componentCatalog = [
                                     "x-ref": "column"
                                   }
                                 }
+                              },
+                              "x-refusedKeys": {
+                                "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
                               },
                               "minLength": 1,
                               "maxLength": 200,
@@ -2870,6 +2886,9 @@ export const componentCatalog = [
                             }
                           }
                         },
+                        "x-refusedKeys": {
+                          "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                        },
                         "minLength": 1,
                         "maxLength": 200,
                         "x-ref": "column"
@@ -2889,6 +2908,9 @@ export const componentCatalog = [
                       }
                     }
                   },
+                  "x-refusedKeys": {
+                    "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                  },
                   "minLength": 1,
                   "maxLength": 200,
                   "x-ref": "column"
@@ -2907,6 +2929,9 @@ export const componentCatalog = [
                   "x-ref": "column"
                 }
               }
+            },
+            "x-refusedKeys": {
+              "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
             }
           }
         }
@@ -3360,7 +3385,8 @@ export const componentCatalog = [
                   },
                   "step": {
                     "type": "number",
-                    "exclusiveMinimum": 0
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000000000
                   },
                   "rows": {
                     "type": "integer",
@@ -3910,6 +3936,12 @@ export const componentCatalog = [
                       "kind": {
                         "const": "text"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -3939,6 +3971,12 @@ export const componentCatalog = [
                           "_self"
                         ]
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -3976,6 +4014,12 @@ export const componentCatalog = [
                           "muted"
                         ]
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -3998,6 +4042,12 @@ export const componentCatalog = [
                         "minimum": -1000000000000000,
                         "maximum": 1000000000000000
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -4015,6 +4065,12 @@ export const componentCatalog = [
                         "minimum": 1,
                         "maximum": 10
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -4027,6 +4083,12 @@ export const componentCatalog = [
                       "kind": {
                         "const": "boolean"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -4056,6 +4118,12 @@ export const componentCatalog = [
                         "minimum": 12,
                         "maximum": 96
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -4125,6 +4193,12 @@ export const componentCatalog = [
                         "minLength": 1,
                         "maxLength": 64
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   }
                 ],
@@ -10001,7 +10075,14 @@ export const componentCatalog = [
       "font": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
       "boldFont": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
       "maxPages": "An option of `exportPdf()`, the most pages a PDF may have (2,000 unless the page says otherwise); only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
-      "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults."
+      "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
+      "headerCell": "A key of a column and of a column group. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+      "filterPanel": "A key of a column. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+      "asyncOptions": "A key of the editor of a column. The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.",
+      "remoteCache": "A key of `detail`, for details loaded by the page. The content of the detail is then asked of the page (`ae-grid-rows-request`), and only code in the page can answer; a document shows fields of the row itself.",
+      "xKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+      "yKey": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+      "xAxis": "A key of a sparkline cell (`cell: { kind: \"sparkline\" }`) and of nothing else in a grid. It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
     },
     "columnRules": {
       "columns": "columns",
@@ -10049,7 +10130,27 @@ export const componentCatalog = [
         "withinKey": "within",
         "maxRun": 8192,
         "maxWork": 262144,
-        "maxTests": 4096
+        "maxTests": 4096,
+        "shown": {
+          "hiddenKey": "hidden",
+          "viewKey": "view",
+          "viewHiddenKey": "hidden",
+          "orderKey": "columnOrder",
+          "groupsKey": "columnGroups",
+          "childrenKey": "children",
+          "foldableKey": "collapsible",
+          "showsKey": "collapsedShows",
+          "foldedKey": "collapsedColumnGroups",
+          "everyColumnWhen": [
+            [
+              "pivot"
+            ],
+            [
+              "view",
+              "pivot"
+            ]
+          ]
+        }
       },
       "charts": {
         "lists": [
@@ -10114,22 +10215,42 @@ export const componentCatalog = [
       {
         "name": "max",
         "attribute": "max",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "maxlength",
         "attribute": "maxlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "min",
         "attribute": "min",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "minlength",
         "attribute": "minlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "name",
@@ -10164,7 +10285,12 @@ export const componentCatalog = [
       {
         "name": "step",
         "attribute": "step",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "type",
@@ -10310,7 +10436,12 @@ export const componentCatalog = [
       {
         "name": "currentPage",
         "attribute": "current-page",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
       },
       {
         "name": "showFirstLast",
@@ -10325,7 +10456,12 @@ export const componentCatalog = [
       {
         "name": "siblingCount",
         "attribute": "sibling-count",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
       },
       {
         "name": "size",
@@ -10335,7 +10471,12 @@ export const componentCatalog = [
       {
         "name": "totalPages",
         "attribute": "total-pages",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
       }
     ],
     "events": [
@@ -10366,7 +10507,12 @@ export const componentCatalog = [
       {
         "name": "offset",
         "attribute": "offset",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        }
       },
       {
         "name": "open",
@@ -10421,7 +10567,12 @@ export const componentCatalog = [
       {
         "name": "max",
         "attribute": "max",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "showLabel",
@@ -10441,7 +10592,12 @@ export const componentCatalog = [
       {
         "name": "value",
         "attribute": "value",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "variant",
@@ -10815,12 +10971,22 @@ export const componentCatalog = [
       {
         "name": "maxlength",
         "attribute": "maxlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "minlength",
         "attribute": "minlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "name",
@@ -10850,7 +11016,12 @@ export const componentCatalog = [
       {
         "name": "rows",
         "attribute": "rows",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
       },
       {
         "name": "showCount",
@@ -10888,7 +11059,12 @@ export const componentCatalog = [
       {
         "name": "duration",
         "attribute": "duration",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
       },
       {
         "name": "message",
@@ -10948,12 +11124,22 @@ export const componentCatalog = [
       {
         "name": "hideDelay",
         "attribute": "hide-delay",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
       },
       {
         "name": "hoverDelay",
         "attribute": "hover-delay",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
       },
       {
         "name": "open",
@@ -11714,7 +11900,12 @@ export const componentCatalog = [
       {
         "name": "indentSize",
         "attribute": "indent-size",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
       },
       {
         "name": "label",

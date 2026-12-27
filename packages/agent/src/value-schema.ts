@@ -52,6 +52,11 @@ interface Run {
   names: NameRegistry | undefined;
   /** The values a whole document may still hold; checking stops when it runs out. */
   total: ValueCount | undefined;
+  /**
+   * Keys that mean the same wherever they are written and that no document sets, with the
+   * reason: an object that does not know such a key says why, unless it has a reason of its own.
+   */
+  refused: { readonly [name: string]: string } | undefined;
 }
 
 /** A count of strings, numbers, booleans and nulls shared by every property of a document. */
@@ -481,7 +486,7 @@ function checkObject(
     } else if (Object.hasOwn(properties, key)) {
       copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
-      const reason = reasonFor(schema['x-refusedKeys'], key);
+      const reason = reasonFor(schema['x-refusedKeys'], key) ?? reasonFor(run.refused, key);
       report(
         run,
         keyPath,
@@ -645,6 +650,7 @@ export function checkValueAgainstSchema(
   names?: NameRegistry,
   issueLimit = Infinity,
   total?: ValueCount,
+  refused?: { readonly [name: string]: string },
 ): unknown {
   return check(value, schema, path, {
     issues,
@@ -653,6 +659,7 @@ export function checkValueAgainstSchema(
     spent: undefined,
     names,
     total,
+    refused,
   });
 }
 

@@ -211,6 +211,20 @@ const notExposed = {
 
 const sparklineX =
   'It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text ("3, 5, 4"), which are drawn evenly spaced.';
+/** The keys of a sparkline with an x, refused wherever a document may write them. */
+const sparklineXKeys = Object.fromEntries(
+  ['xKey', 'yKey', 'xAxis', 'timeZone'].map((key) => [key, sparklineX]),
+);
+/**
+ * The same anywhere else in a grid (the column, a chart, the grid itself), where the three
+ * names are keys of nothing. A time zone is left out: it is a key of `format`.
+ */
+const sparklineXElsewhere = Object.fromEntries(
+  ['xKey', 'yKey', 'xAxis'].map((key) => [
+    key,
+    `A key of a sparkline cell (\`cell: { kind: "sparkline" }\`) and of nothing else in a grid. ${sparklineX}`,
+  ]),
+);
 const exportOption = (what) =>
   `An option of \`exportPdf()\`, ${what}; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.`;
 
@@ -231,6 +245,13 @@ const variant = (kind, required, properties, refusedKeys) => ({
   ...(refusedKeys ? { 'x-refusedKeys': refusedKeys } : {}),
   properties: { kind: { const: kind }, ...properties },
 });
+/** Adds reasons for keys a variant does not have; a key the variant has stays its own. */
+const refusing = (schema, reasons) => {
+  const missing = Object.fromEntries(
+    Object.entries(reasons).filter(([key]) => !Object.hasOwn(schema.properties, key)),
+  );
+  return { ...schema, 'x-refusedKeys': { ...missing, ...schema['x-refusedKeys'] } };
+};
 
 /** A column id or row field. Names that reach into an object's prototype are refused. */
 const fieldName = {
@@ -413,7 +434,7 @@ const editor = {
     precision: { type: 'integer', minimum: 0, maximum: limits.maxPrecision },
     min: dateValue,
     max: dateValue,
-    step: { type: 'number', exclusiveMinimum: 0 },
+    step: { type: 'number', exclusiveMinimum: 0, maximum: limits.maxProgressBound },
     rows: { type: 'integer', minimum: 1, maximum: limits.maxEditorRows },
     maxLength: { type: 'integer', minimum: 1, maximum: limits.maxEditorTextLength },
     required: boolean,
@@ -629,7 +650,7 @@ const conditional = {
  * `hrefTemplate`; an `image` reads it from `srcField` (default: the cell's value). What those
  * addresses may be is checked against the rows: see `columnRules`.
  */
-const cell = {
+const cellOfAnyKind = {
   ...oneOfKind(
     variant('text', [], {}),
     variant('link', [], {
@@ -673,7 +694,7 @@ const cell = {
       },
       // Points with an x are lists of pairs or objects in the cell, which a document's rows
       // cannot hold: its sparkline cells are numbers in text ("3, 5, 4"), drawn evenly spaced.
-      Object.fromEntries(['xKey', 'yKey', 'xAxis', 'timeZone'].map((key) => [key, sparklineX])),
+      sparklineXKeys,
     ),
     variant('button', [], {
       label: text(limits.maxButtonLabelLength),
@@ -684,6 +705,11 @@ const cell = {
     custom:
       'A custom cell is drawn by a renderer that code in the page registered, and a grid runs one only after the page set `allowCustomCells` on it. A document is data and has the built-in cell kinds.',
   },
+};
+/** A sparkline key in a cell of another kind is refused with the reason a sparkline gives. */
+const cell = {
+  ...cellOfAnyKind,
+  oneOf: cellOfAnyKind.oneOf.map((kind) => refusing(kind, sparklineXKeys)),
 };
 
 /**
@@ -1018,6 +1044,8 @@ const columnGroupAt = (level) => ({
     collapsible: boolean,
     collapsedShows: { type: 'array', maxItems: limits.maxColumnGroupEntries, items: columnId },
   },
+  // A header drawn by a component of the page, as on a column.
+  'x-refusedKeys': { headerCell: notExposed.AeGridColumn.headerCell },
 });
 /**
  * The totals are the grid's: 500 groups, and 6,000 entries (groups, column ids and
@@ -1652,7 +1680,7 @@ export default {
     `Batch editing: \`editBatch: true\` stages edits instead of writing them; the built-in menu items \`commitEdits\` and \`discardEdits\` (or the application) end the batch, and \`ae-grid-edits-commit\` carries the staged cells. Use it with \`editMode: "apply"\`: an action detail holds about 1,250 edits, and with \`editMode: "request"\` the grid lets go of the batch when it is committed, so a larger batch would be lost. \`fillHandle: true\` lets the user drag a value over neighbouring cells (\`ae-grid-fill\`).`,
     `Pages: \`pagination: true\` shows the rows a page at a time (100 a page), or \`pagination: { pageSize, page, pageSizes, pager, keepGroups }\`: \`pageSize\` from 1 to ${count(limits.maxPageSize)} or \`"auto"\` (as many rows as fit), \`page\` counted from 1, \`pageSizes\` at most ${limits.maxPageSizes} sizes for the pager's list or \`false\` for none, \`pager: false\` hides the grid's own pager, \`keepGroups: true\` keeps a group and its rows on one page. The page on display is part of the view: \`view.pagination: { page, pageSize }\`. The grid reads it only while \`pagination\` is on, so a view with \`pagination\` in a document without \`pagination\` (or with \`pagination: false\`) is rejected (\`invalid-property\`). A view puts the grid on its own page, so next to \`view\` the page is written there and \`pagination.page\` is rejected (\`conflicting-properties\`). There are no \`page\`, \`pageSize\` or \`pageInfo\` properties and no \`view.page\`: they are rejected with a pointer to \`pagination\`.`,
     `Merged cells: \`rowSpan: true\` on a column merges consecutive rows with equal values into one cell; \`rowSpan: { by, within, blanks }\` reads another field (\`by\`), requires at most ${limits.maxRowSpanKeys} more fields to be equal (\`within\`) and merges empty cells too (\`blanks\`). \`colSpan: 2\` lets every cell of the column cover the next column as well (1 to ${count(limits.maxColSpan)}); \`colSpan: { field }\` reads the number from the row, and \`colSpan: { rules: [{ when, span, field }] }\` (at most ${limits.maxColSpanRules} rules) applies the first rule whose \`when\`, a condition like the one of \`conditional\`, matches. A cell covers rows or columns, never both: a column has \`rowSpan\` or \`colSpan\`, and one with both is rejected (\`conflicting-properties\`; \`rowSpan: false\` and \`colSpan: 1\` are off and do not count).`,
-    `What merged cells cost: for every row the grid compares one value per column with \`rowSpan\` and one per \`within\` field, and tests every \`colSpan\` rule and \`field\` of all columns (a number above 1 counts as one). It spends at most ${count(limits.maxSpanWork)} such checks on the rows of one merged cell: up to ${limits.maxSpanWork / limits.maxRowSpanRun} checks a row a merged cell covers ${count(limits.maxRowSpanRun)} rows, up to ${limits.maxSpanWork / (limits.maxRowSpanRun / 2)} it covers ${count(limits.maxRowSpanRun / 2)}, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (\`limit-exceeded\`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than ${limits.maxSpanWork / limits.maxRowSpanRun} checks. The columns have at most ${count(limits.maxColSpanTests)} \`colSpan\` rules and fields in all (\`limit-exceeded\`), beyond which the grid would ignore the \`colSpan\` of the remaining columns.`,
+    `What merged cells cost: for every row the grid compares one value per column with \`rowSpan\` and one per \`within\` field, and tests every \`colSpan\` rule and \`field\` of all columns (a number above 1 counts as one). It spends at most ${count(limits.maxSpanWork)} such checks on the rows of one merged cell: up to ${limits.maxSpanWork / limits.maxRowSpanRun} checks a row a merged cell covers ${count(limits.maxRowSpanRun)} rows, up to ${limits.maxSpanWork / (limits.maxRowSpanRun / 2)} it covers ${count(limits.maxRowSpanRun / 2)}, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (\`limit-exceeded\`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than ${limits.maxSpanWork / limits.maxRowSpanRun} checks. The columns have at most ${count(limits.maxColSpanTests)} \`colSpan\` rules and fields in all (\`limit-exceeded\`), beyond which the grid would ignore the \`colSpan\` of the remaining columns. Only the columns the grid shows count: not a column with \`hidden: true\` (or one listed in \`view.hidden\`, which then says for every column whether it is hidden), nor one that a folded column group (\`view.collapsedColumnGroups\`) leaves out; with a \`pivot\` every column counts.`,
     `Charts: \`charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live, axis, filterByCategory }]\` (at most ${limits.maxCharts}) draws charts of the rows next to the grid; \`charting: true\` also lets the user create and change charts. Every chart needs an \`id\` (1 to ${limits.maxChartIdLength} characters, unique). \`type\` is \`column\`, \`bar\`, \`line\`, \`area\`, \`pie\`, \`donut\` or \`scatter\`; \`category\` names the column whose values are the categories; \`series\` names at most ${limits.maxChartSeries} number columns (any column with \`aggregate: "count"\`), each once. \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`none\`) combines the rows of a category, \`stack\` is \`none\`, \`stacked\` or \`percent\`, \`order\` is \`data\`, \`category\`, \`value\` or \`valueAsc\`, \`placement\` is \`below\`, \`side\` or \`dialog\`, \`rows: { start, end }\` charts a part of the view rows. A scatter chart reads x from a number or date \`category\`, or from its first series. \`source: "pivot"\` charts the pivot on display: its \`series\` are generated \`pivot:\` column ids, or left out for the totals; it needs a pivot with \`rows\` and \`values\` in the document (\`pivot\` or \`view.pivot\`), without which there is nothing to chart, and is rejected otherwise (\`invalid-property\`).`,
     'A chart is rejected when the grid would draw something else than it says. A `pie` or `donut` draws one series: name one (more than one that `hiddenSeries` does not list is `invalid-property`; so is a pie of the pivot that names none while the pivot has several values or any `columns`). `axis: "time"` puts the dates of a date column on a time scale: it needs `type` `column`, `line` or `area` and a `category` that names a column with `type: "date"`; a `scatter` chart over a date column has calendar ticks without it. `filterByCategory: true` lets a click on a value (or Enter on it) filter the grid to that category, reported by `ae-grid-filter` with `source: "user"`; it needs a `category` and is not for `scatter`, `aggregate: "none"`, `rows` or `source: "pivot"`. Keys that do not go together are `conflicting-properties`.',
     `A chart draws one value per series and category: \`series\` times \`maxCategories\` (1 to ${count(limits.maxChartCategories)}, ${limits.defaultChartCategories} when left out) is at most ${count(limits.maxChartMarks)} for one chart, where the grid would otherwise cut the categories (\`limit-exceeded\`). A chart of more than 250 values is drawn as one line or shape per series without value labels, and its table (\`table: true\`) is shown a page at a time. The charts are part of the view (\`view.charts\`); a chart the user creates or changes is reported by \`ae-grid-view-change\`.`,
@@ -1891,6 +1919,13 @@ export default {
     boldFont: exportOption('the bytes of a font file, which are not data a document can carry'),
     maxPages: exportOption('the most pages a PDF may have (2,000 unless the page says otherwise)'),
     tagged: exportOption('whether the PDF is tagged for assistive technology'),
+    // Keys of one object of a grid that are keys of nothing else in it. The object itself
+    // gives the reason (`x-refusedKeys`); these say it where a document wrote the key instead.
+    headerCell: `A key of a column and of a column group. ${notExposed.AeGridColumn.headerCell}`,
+    filterPanel: `A key of a column. ${notExposed.AeGridColumn.filterPanel}`,
+    asyncOptions: `A key of the editor of a column. ${notExposed.AeGridEditor.asyncOptions}`,
+    remoteCache: `A key of \`detail\`, for details loaded by the page. ${notExposed.AeGridDetail.remote}`,
+    ...sparklineXElsewhere,
   },
 
   /**
@@ -1944,6 +1979,21 @@ export default {
       maxRun: limits.maxRowSpanRun,
       maxWork: limits.maxSpanWork,
       maxTests: limits.maxColSpanTests,
+      // The grid reads the columns of its layout: not the hidden ones, nor those a folded
+      // column group leaves out. In pivot mode it lays out generated columns and `view.hidden`
+      // names those, so there every column of the document counts.
+      shown: {
+        hiddenKey: 'hidden',
+        viewKey: 'view',
+        viewHiddenKey: 'hidden',
+        orderKey: 'columnOrder',
+        groupsKey: 'columnGroups',
+        childrenKey: 'children',
+        foldableKey: 'collapsible',
+        showsKey: 'collapsedShows',
+        foldedKey: 'collapsedColumnGroups',
+        everyColumnWhen: [['pivot'], ['view', 'pivot']],
+      },
     },
     charts: {
       lists: [['charts'], ['view', 'charts']],

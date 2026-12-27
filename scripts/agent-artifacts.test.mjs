@@ -177,7 +177,8 @@ test('core properties that take lists of entries or a pattern have a schema', as
   for (const contract of core) checkAgentContract(contract, 'packages/core/agent-contract.mjs');
   const withSchema = catalog.components.flatMap((component) =>
     component.properties
-      .filter((property) => property.schema)
+      // Numbers have ranges; another test goes through those.
+      .filter((property) => property.schema && !/\bnumber\b/.test(property.type))
       .map((property) => `${component.tagName}.${property.name}`),
   );
   assert.deepEqual(withSchema.sort(), [
@@ -848,6 +849,18 @@ test("fourth-wave limits for agent documents are the grid's, or lower where a do
     maxRun: limits.maxRowSpanRun,
     maxWork: limits.maxSpanWork,
     maxTests: limits.maxColSpanTests,
+    shown: {
+      hiddenKey: 'hidden',
+      viewKey: 'view',
+      viewHiddenKey: 'hidden',
+      orderKey: 'columnOrder',
+      groupsKey: 'columnGroups',
+      childrenKey: 'children',
+      foldableKey: 'collapsible',
+      showsKey: 'collapsedShows',
+      foldedKey: 'collapsedColumnGroups',
+      everyColumnWhen: [['pivot'], ['view', 'pivot']],
+    },
   });
   // The grid never reaches its limit of values compared per row inside the column limit, so
   // the validator has no rule for it. Raise the column limit and this says to add one.
@@ -2088,4 +2101,168 @@ test('llms resources tell a model where the grid comes from and what it may inli
   assert.match(section, /at most 8 levels/);
   const example = section.match(/```json\n([\s\S]*?)```/)?.[1];
   assert.deepEqual(JSON.parse(example), gridContract.example);
+});
+
+test('every number a document may set has a range, in the contract and in the published schema', async () => {
+  const catalog = await readJson('../packages/agent/component-catalog.json');
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  const bounded = (entry) =>
+    (Number.isFinite(entry.minimum) || Number.isFinite(entry.exclusiveMinimum)) &&
+    Number.isFinite(entry.maximum);
+  const isNumeric = (entry) => {
+    const types = [entry.type].flat().filter(Boolean);
+    return types.length > 0 && types.every((type) => type === 'number' || type === 'integer');
+  };
+  /** Every schema under `entry` that takes numbers and nothing else, with where it is. */
+  const numbers = (entry, where, found = []) => {
+    if (Array.isArray(entry))
+      entry.forEach((item, index) => numbers(item, `${where}[${index}]`, found));
+    else if (entry !== null && typeof entry === 'object') {
+      if (isNumeric(entry) && entry.enum === undefined && entry.const === undefined)
+        found.push([where, entry]);
+      for (const [key, value] of Object.entries(entry)) {
+        if (key === 'enum' || key === 'required' || key.startsWith('x-')) continue;
+        numbers(value, `${where}.${key}`, found);
+      }
+    }
+    return found;
+  };
+  let properties = 0;
+  let nested = 0;
+  for (const component of catalog.components) {
+    const published = schema.$defs[`${component.tagName}.props`].properties;
+    for (const property of component.properties) {
+      const where = `${component.tagName}.${property.name}`;
+      if (/\bnumber\b/.test(property.type)) {
+        // The type text alone says "a number": the contract has to say which numbers.
+        assert.ok(property.schema, `${where} is a number without a schema in its agent contract`);
+        assert.ok(isNumeric(property.schema), `${where} must take numbers only`);
+        properties += 1;
+      }
+      if (!property.schema) continue;
+      for (const [at, entry] of numbers(property.schema, where)) {
+        assert.ok(bounded(entry), `${at} has no lower or no upper bound`);
+        nested += 1;
+      }
+      // The published schema refuses the same numbers.
+      for (const [at, entry] of numbers(published[property.name], where))
+        assert.ok(bounded(entry), `published ${at} has no lower or no upper bound`);
+      if (isNumeric(property.schema)) {
+        for (const keyword of ['type', 'minimum', 'maximum', 'exclusiveMinimum'])
+          assert.equal(
+            published[property.name][keyword],
+            property.schema[keyword],
+            `${where} ${keyword}`,
+          );
+      }
+    }
+  }
+  assert.equal(properties, 22);
+  assert.ok(nested > 60, `${nested} numeric schemas`);
+});
+
+test('the ranges of the core contract are the ones the elements keep to', async () => {
+  const { limits } = await import('../packages/core/agent-contract.mjs');
+  const source = async (file) =>
+    readFile(new URL(`../packages/core/src/${file}`, import.meta.url), 'utf8');
+  const constant = (text, name) => {
+    const match = text.match(new RegExp(`export const ${name} = ([\\w.]+);`));
+    assert.ok(match, `packages/core/src no longer defines ${name}; update this test`);
+    return match[1] === 'Number.MAX_SAFE_INTEGER'
+      ? Number.MAX_SAFE_INTEGER
+      : Number(match[1].replaceAll('_', ''));
+  };
+  const pages = await source('pagination/pages.ts');
+  assert.equal(limits.maxSiblingCount, constant(pages, 'MAX_SIBLING_COUNT'));
+  assert.equal(limits.maxPages, constant(pages, 'MAX_TOTAL_PAGES'));
+  assert.equal(
+    limits.maxDelay,
+    constant(await source('internal/timer-delay.ts'), 'MAX_TIMER_DELAY'),
+  );
+
+  const catalog = await readJson('../packages/agent/component-catalog.json');
+  const range = (tagName, name) => {
+    const { schema } = catalog.components
+      .find((component) => component.tagName === tagName)
+      .properties.find((property) => property.name === name);
+    return [schema.type, schema.minimum, schema.maximum];
+  };
+  assert.deepEqual(range('ae-pagination', 'siblingCount'), ['integer', 0, limits.maxSiblingCount]);
+  assert.deepEqual(range('ae-pagination', 'totalPages'), ['integer', 0, limits.maxPages]);
+  assert.deepEqual(range('ae-pagination', 'currentPage'), ['integer', 1, limits.maxPages]);
+  assert.deepEqual(range('ae-toast', 'duration'), ['number', 0, limits.maxDelay]);
+  assert.deepEqual(range('ae-tooltip', 'hoverDelay'), ['number', 0, limits.maxDelay]);
+  assert.deepEqual(range('ae-tooltip', 'hideDelay'), ['number', 0, limits.maxDelay]);
+  // A list in a document holds no more entries than this, so a larger limit would do nothing.
+  assert.deepEqual(range('ae-autocomplete', 'maxItems'), ['integer', 0, limits.maxOptions]);
+});
+
+test('the grid README and the catalog name the same events', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const readme = await read('../packages/grid/README.md');
+  const listed = grid.events.map((event) => event.name);
+
+  // The table under "## Events" is the list of what the grid fires.
+  const start = readme.indexOf('\n## Events\n');
+  assert.ok(start > 0, 'the grid README has an "Events" section');
+  const section = readme.slice(start, readme.indexOf('\n## ', start + 1));
+  const documented = [...section.matchAll(/^\| `(ae-grid-[a-z-]+)` \|/gm)].map((match) => match[1]);
+  assert.equal(new Set(documented).size, documented.length, 'an event is in the table once');
+
+  // Events the grid fires that the catalog leaves out on purpose. There are none: an event a
+  // document cannot use is listed with `action: false` instead, so the catalog still describes it.
+  const notListed = [];
+  assert.deepEqual(
+    documented.filter((name) => !notListed.includes(name)).sort(),
+    [...listed].sort(),
+    'the table of the README and the catalog name the same events',
+  );
+  for (const name of notListed) assert.ok(!listed.includes(name), name);
+  assert.equal(listed.length, 47);
+
+  // The README names the events that cannot be actions, and they are the contract's.
+  const sentence = readme
+    .split('\n')
+    .find((line) => line.startsWith('- **Events.** All events can be mapped to actions except'));
+  assert.ok(sentence, 'the grid README says which events cannot be actions');
+  const told = sentence.slice(0, sentence.indexOf('The catalog ('));
+  const withheld = [...told.matchAll(/`(ae-grid-[a-z-]+)`/g)]
+    .map((match) => match[1])
+    // Named as what a document maps instead.
+    .filter(
+      (name) =>
+        !['ae-grid-context-menu-action', 'ae-grid-export', 'ae-grid-view-change'].includes(name),
+    );
+  assert.deepEqual([...new Set(withheld)].sort(), [...gridContract.nonActionEvents].sort());
+  assert.deepEqual(
+    grid.events
+      .filter((event) => event.action === false)
+      .map((event) => event.name)
+      .sort(),
+    [...gridContract.nonActionEvents].sort(),
+  );
+
+  // No text names an event the grid does not fire. Other names of that shape are listed here:
+  // custom properties (`--ae-grid-...`) are left out by the pattern.
+  const otherNames = new Set([
+    // The `type` of the rows a drag carries, and part of its media type.
+    'ae-grid-rows',
+  ]);
+  for (const path of [
+    '../packages/grid/README.md',
+    '../packages/agent/README.md',
+    '../packages/mcp/README.md',
+    '../packages/docs/src/content/docs/agentic-ui/generate-safely.mdx',
+    '../packages/docs/src/content/docs/components/grid.mdx',
+    '../CHANGELOG.md',
+  ]) {
+    const text = await read(path);
+    for (const match of text.matchAll(/(?:^|[^-a-z])(ae-grid-[a-z]+(?:-[a-z]+)*)/gm)) {
+      const name = match[1];
+      assert.ok(
+        listed.includes(name) || otherNames.has(name),
+        `${path} names ${name}, which the grid does not fire`,
+      );
+    }
+  }
 });

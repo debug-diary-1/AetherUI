@@ -123,7 +123,7 @@ Toast components provide brief, temporary notifications that appear and disappea
 | `message` | `string` | `''` | Main text content (can also use default slot) |
 | `variant` | `'info' \| 'success' \| 'warning' \| 'error'` | `'info'` | Visual styling preset |
 | `open` | `boolean` | `true` | Controls visibility |
-| `duration` | `number` | `5000` | Auto-dismiss time in ms (0 = sticky) |
+| `duration` | `number` | `5000` | Auto-dismiss time in ms (0 = sticky), at most 2,147,483,647 (about 24.8 days, the longest time a browser timer keeps); a longer time counts as that |
 | `placement` | `'top-right' \| 'bottom-right' \| 'top-left' \| 'bottom-left'` | `'bottom-right'` | Screen corner position |
 | `pauseOnHover` | `boolean` | `true` | Pause countdown when hovered |
 

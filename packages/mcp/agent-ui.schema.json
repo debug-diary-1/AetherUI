@@ -30,7 +30,7 @@
     },
     {
       "id": "merged-cells",
-      "rule": "Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell."
+      "rule": "Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. Only the columns the grid shows count: not a column that is hidden (`hidden: true`, or listed in `view.hidden`), nor one that a folded column group leaves out; with a pivot every column counts. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell."
     },
     {
       "id": "intl",
@@ -1181,10 +1181,14 @@
           "type": "boolean"
         },
         "maxItems": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
         },
         "minChars": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         },
         "options": {
           "type": "array",
@@ -4219,6 +4223,9 @@
                                         }
                                       }
                                     },
+                                    "x-refusedKeys": {
+                                      "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                                    },
                                     "minLength": 1,
                                     "maxLength": 200,
                                     "x-ref": "column"
@@ -4237,6 +4244,9 @@
                                     "x-ref": "column"
                                   }
                                 }
+                              },
+                              "x-refusedKeys": {
+                                "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
                               },
                               "minLength": 1,
                               "maxLength": 200,
@@ -4257,6 +4267,9 @@
                             }
                           }
                         },
+                        "x-refusedKeys": {
+                          "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                        },
                         "minLength": 1,
                         "maxLength": 200,
                         "x-ref": "column"
@@ -4276,6 +4289,9 @@
                       }
                     }
                   },
+                  "x-refusedKeys": {
+                    "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                  },
                   "minLength": 1,
                   "maxLength": 200,
                   "x-ref": "column"
@@ -4294,6 +4310,9 @@
                   "x-ref": "column"
                 }
               }
+            },
+            "x-refusedKeys": {
+              "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
             }
           }
         },
@@ -4769,7 +4788,8 @@
                   },
                   "step": {
                     "type": "number",
-                    "exclusiveMinimum": 0
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000000000
                   },
                   "rows": {
                     "type": "integer",
@@ -5329,6 +5349,12 @@
                       "kind": {
                         "const": "text"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5362,6 +5388,12 @@
                           "_self"
                         ]
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5406,6 +5438,12 @@
                           "muted"
                         ]
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5428,6 +5466,12 @@
                         "minimum": -1000000000000000,
                         "maximum": 1000000000000000
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5445,6 +5489,12 @@
                         "minimum": 1,
                         "maximum": 10
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5457,6 +5507,12 @@
                       "kind": {
                         "const": "boolean"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5494,6 +5550,12 @@
                         "minimum": 12,
                         "maximum": 96
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   },
                   {
@@ -5563,6 +5625,12 @@
                         "minLength": 1,
                         "maxLength": 64
                       }
+                    },
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
                     }
                   }
                 ],
@@ -12326,16 +12394,24 @@
           "maxLength": 20000
         },
         "max": {
-          "type": "number"
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
         },
         "maxlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "min": {
-          "type": "number"
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
         },
         "minlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "name": {
           "type": "string",
@@ -12357,7 +12433,9 @@
           "type": "boolean"
         },
         "step": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
         },
         "type": {
           "type": "string",
@@ -12583,7 +12661,9 @@
           "maxLength": 20000
         },
         "currentPage": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "showFirstLast": {
           "type": "boolean"
@@ -12592,14 +12672,18 @@
           "type": "boolean"
         },
         "siblingCount": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         },
         "size": {
           "type": "string",
           "maxLength": 20000
         },
         "totalPages": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       }
     },
@@ -12631,7 +12715,9 @@
           "type": "boolean"
         },
         "offset": {
-          "type": "number"
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
         },
         "open": {
           "type": "boolean"
@@ -12683,7 +12769,9 @@
           "maxLength": 20000
         },
         "max": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
         },
         "showLabel": {
           "type": "boolean"
@@ -12696,7 +12784,9 @@
           "type": "boolean"
         },
         "value": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000000
         },
         "variant": {
           "type": "string",
@@ -13084,10 +13174,14 @@
           "maxLength": 20000
         },
         "maxlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "minlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "name": {
           "type": "string",
@@ -13112,7 +13206,9 @@
           ]
         },
         "rows": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         },
         "showCount": {
           "type": "boolean"
@@ -13156,7 +13252,9 @@
       "additionalProperties": false,
       "properties": {
         "duration": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "message": {
           "type": "string",
@@ -13225,10 +13323,14 @@
           "type": "boolean"
         },
         "hideDelay": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "hoverDelay": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "open": {
           "type": "boolean"
@@ -14113,7 +14215,9 @@
           }
         },
         "indentSize": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
         },
         "label": {
           "type": "string",

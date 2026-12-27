@@ -90,7 +90,16 @@ export class AutocompleteController implements ReactiveController {
    * Set maximum items to show
    */
   set maxItems(items: number) {
-    this._maxItems = items;
+    // A whole number of entries, none for a negative number; what is not a number is the default.
+    // A page may hand over text or nothing where the type asks for a number.
+    const given: unknown = items;
+    const count =
+      typeof given === 'number'
+        ? given
+        : typeof given === 'string' && given.trim() !== ''
+          ? Number(given)
+          : Number.NaN;
+    this._maxItems = Number.isNaN(count) ? 10 : Math.max(0, Math.trunc(count));
     // Re-filter to apply the new limit
     this.filter(this._value);
   }

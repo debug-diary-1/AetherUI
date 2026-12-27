@@ -83,7 +83,8 @@ export class DataTableController<T> implements ReactiveController {
 
     // Get current page data
     if (this._paginated && pageSize > 0) {
-      const start = (currentPage - 1) * pageSize;
+      // The first page starts at the first row: an endless page size times no pages is not a number.
+      const start = currentPage <= 1 ? 0 : (currentPage - 1) * pageSize;
       result = result.slice(start, start + pageSize);
     }
 

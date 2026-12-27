@@ -77,6 +77,29 @@ Component names, event names and property names come from the catalog, so they n
 
 **Bounded work.** An object over the key limit is reported once, without looking at its keys, and a document never produces more than 100 issues. One cost remains for a live JavaScript object: the engine has to list its keys before they can be counted, which takes about 0.3 seconds for a million keys. Text has no such floor. If a document arrives as JSON, pass the text to `validateAgentUiJson`: it scans the text once and rejects an object of more than 1,000 keys, or nesting deeper than 200 levels, in a few milliseconds and without parsing.
 
+## Numbers
+
+Every numeric property has a range, declared with the lists in `packages/core/agent-contract.mjs` (and in `packages/grid/agent-contract.mjs` for the grid, where every number in `columns`, `pagination`, `charts` and the other structured properties has one too). A number outside its range is rejected with `limit-exceeded` and a message that names the range (`Number must be between 0 and 10.`); a fraction where a whole number is expected, and text, `null` or a list where a number is expected, with `invalid-property`.
+
+| Property | Range |
+| --- | --- |
+| `ae-pagination` `siblingCount` | whole number, 0 to 10 |
+| `ae-pagination` `totalPages` | whole number, 0 to 9,007,199,254,740,991 |
+| `ae-pagination` `currentPage` | whole number, 1 to 9,007,199,254,740,991 |
+| `ae-toast` `duration`, `ae-tooltip` `hoverDelay` and `hideDelay` | 0 to 2,147,483,647 milliseconds |
+| `ae-autocomplete` `maxItems` | whole number, 0 to 10,000 |
+| `ae-autocomplete` `minChars` | whole number, 0 to 1,000 |
+| `ae-textarea` `rows` | whole number, 1 to 1,000 |
+| `ae-input` and `ae-textarea` `minlength`, `maxlength` | whole number, 0 to 1,000,000 |
+| `ae-input` `min`, `max` | -1e15 to 1e15 |
+| `ae-input` `step` | greater than 0, at most 1e15 |
+| `ae-progress` `value` | 0 to 1e15 |
+| `ae-progress` `max` | greater than 0, at most 1e15 |
+| `ae-popover` `offset` | -10,000 to 10,000 pixels |
+| `ae-treeview` `indentSize` | 0 to 1,000 pixels |
+
+The first four rows are the ranges the elements keep to themselves, whoever sets the property: `<ae-pagination>` draws at most 10 page buttons on each side of the current page (25 page buttons and gaps in all) and shows a `currentPage` beyond `totalPages` as the last page, and a toast or tooltip timer runs for at most 2,147,483,647 ms, the longest time a browser timer keeps. A document that passes is therefore drawn as written. The other rows are numbers the browser takes as they are (a length, a distance, a bound of a native control); their ranges are far wider than any use and keep out a number that only a mistake produces. `maxItems` ends at 10,000 because `options` holds no more entries than that.
+
 ## Ids
 
 A node `id` starts with a letter and continues with letters, digits, `_` or `-` (`invalid-node` otherwise), and is unique within the document (`duplicate-id`). An id set through a property, such as the `id` of an `ae-tab`, follows the same rules and shares the same namespace; a node sets one or the other, not both.
@@ -163,6 +186,7 @@ Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `range
 | Cell ranges (`ranges`, `view.ranges`) | 64; row indices 0–1,000,000 |
 | Editor `options` | 200 per column; value and label at most 200 characters |
 | Editor `maxLength` | 1–10,000 |
+| Editor `step` | greater than 0, at most 1e15 |
 | Editor `pattern` | 256 characters, screened (see below) |
 | Values in `columns` altogether | 20,000 |
 | Column `flex` | above 0, at most 1,000 |
@@ -187,7 +211,7 @@ Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `range
 | Charts (`charts`, `view.charts`) | 8; id 1–64 characters, title 200, 50 `series`, `maxCategories` 1–2,000 |
 | Values one chart draws (`series` times `maxCategories`, 100 when left out) | 5,000 |
 | Checks on the rows of one merged cell (its rows × the values compared and `colSpan` rules tested for a row) | 262,144 |
-| `colSpan` rules and fields of all columns | 4,096 |
+| `colSpan` rules and fields of all columns the view shows | 4,096 |
 
 The limits from `flex` down are exactly the grid's own: the grid would clamp or drop what lies beyond them, and a document is told instead. `scripts/agent-artifacts.test.mjs` compares them with the constants in the grid's source.
 
@@ -331,6 +355,8 @@ The grid bounds what merged cells cost, and a document is held to that bound ins
 
 A run of equal values that is longer goes on in a second cell, which is not what the document wrote. So a document with columns that merge is refused (`limit-exceeded` at the first merging column) when it has more rows than one merged cell would cover: 5,000 rows allow 32 checks a row (three merging columns with a `within` field each and a column of twenty rules, say), 2,000 rows allow 128, and 500 rows allow 512. When the application assigns the rows the document may spend 32, the most that leaves a merged cell its 8,192 rows. Columns that span columns cut no merged cell and are not counted without a merging column, but all columns together have at most 4,096 `colSpan` rules and fields (`limit-exceeded` at the column that crosses it): beyond that the grid ignores the `colSpan` of the remaining columns. The grid's third limit, 4,096 values compared for a row, cannot be reached with 200 columns.
 
+Only the columns the grid shows count: not a column with `hidden: true` (or one that `view.hidden` lists, which then says for every column whether it is hidden), nor one that a folded column group (`view.collapsedColumnGroups`) leaves out. With a `pivot` every column counts. The bound is the grid's own, so it comes back when the user shows such a column: the grid then covers fewer rows with one merged cell, or ignores the `colSpan` of the columns beyond 4,096 rules, and says so once on the console.
+
 ### Charts
 
 `charts` is a list of at most 8 charts of the grid's rows, drawn by the grid next to the table, each with a toolbar, a legend and, with `table: true`, its numbers as a table:
@@ -391,6 +417,8 @@ The same holds for what only code in the page can call or answer: the static `re
 
 Sparkline cells of a document are numbers in text (`"3, 5, 4"`), drawn evenly spaced. Points with an x (`xKey`, `yKey`, `xAxis`, `timeZone`) are read from cells that hold lists of pairs or objects, and a cell of a document holds text, a number, a boolean or null, so the four keys are refused (`unknown-property`, with the reason) instead of being accepted and ignored.
 
+**The reason follows the name.** What the contract explains for the grid as a whole is explained wherever a document writes it: the options of the export methods (`font`, `boldFont`, `maxPages`, `tagged`, `signal`, `downloadFileName`), the methods that register components (`registerCellRenderer` and the others), the names `page`, `pageSize` and `pageInfo`, and the properties only the page sets (`remote`, `messages`, `statusItems`, `overlays`, the `allowCustom...` switches). Written as a property of the grid such a name is refused with its reason; written inside a property (`pagination: { pageSize: 25, maxPages: 12 }`, a view, a column, a chart, a menu item, any object of the document that does not have a key of that name) it is refused with the same reason: `The key "maxPages" cannot be set by a document. An option of exportPdf(), ...`. An object that has a reason of its own for a key gives that one (`view.page` points to `view.pagination`). The same goes for keys of one object that are keys of nothing else in a grid, wherever they are written: `headerCell` and `filterPanel` (a column), `asyncOptions` (an editor), `remoteCache` (`detail`), and a sparkline's `xKey`, `yKey` and `xAxis`; a sparkline's `timeZone` is explained in a cell of any kind, and is a key of its own in `format`. Any other unknown key is `Unknown key "...".`
+
 ### Copying
 
 `cellSelection: 'range'` lets the user select rectangles of cells and copy them. Cell text in an agent document is written by a model, and a spreadsheet runs pasted text that starts with `=`, `+`, `-` or `@` as a formula, also behind white space or a zero-width character. The renderer therefore sets `clipboardOptions.guardFormulas` to `true` on every grid it renders, and a document may not set it to `false` (`invalid-property`). The guard covers a cut (Ctrl/⌘+X) as well. A host that trusts the data can assign `element.clipboardOptions` after rendering. The grid's own cell menu offers Copy, Cut and Export unless a document replaces it: its copies are guarded as above, its CSV export guards text the same way (the default of a CSV export), and its XLSX export writes text cells as text, never as formulas. A choice of a select or a `richSelect` is copied as its value and a button cell as the cell's value, both guarded; their labels are never copied. A host that calls `exportCsv()` or `exportXlsx()` itself chooses its own options.
@@ -447,7 +475,7 @@ The schema file never refuses a document that `validateAgentUi` accepts. The oth
 | `formulas` | Text marked "x-formula" is a formula of the grid's formula language (numbers, text in quotes, column ids in brackets, + - * / and comparisons, AND, OR, NOT and its listed functions): at most 500 values, operators and calls, nested at most 48 deep, 50 arguments to a function. Its column ids are columns of the same grid; calculated columns do not refer to each other in a circle, build on one another at most 16 deep, and number at most 64. By the estimate the grid makes of what a formula costs, all of them take at most 500,000,000 steps over the rows of the document, one row of one column at most 2,097,152, and the calculated text columns hold at most 134,217,728 bytes of text together (one for a character, two in text with characters beyond U+00FF, sixteen for a cell). |
 | `cell-addresses` | A grid column drawn as links (`cell.kind: "link"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: "image"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own, its address field belongs to no editable column, and the grid does not take dropped rows (`rowDrop`). |
 | `charts` | A grid chart draws one value per series and category: its `series` (for a chart with `source: "pivot"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: "count"`), and a number or date column as the `category` of a scatter chart; a chart with `source: "pivot"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list; one with `source: "pivot"` that names none needs a pivot with one value and no `columns`. `axis: "time"` needs a `category` that names a date column, and `filterByCategory: true` a `category`. |
-| `merged-cells` | Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell. |
+| `merged-cells` | Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. Only the columns the grid shows count: not a column that is hidden (`hidden: true`, or listed in `view.hidden`), nor one that a folded column group leaves out; with a pivot every column counts. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell. |
 | `intl` | Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts. |
 | `value-budgets` | "x-maxValues", "x-maxObjects" and "x-maxListItems" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together. |
 | `document-values` | All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option). |
