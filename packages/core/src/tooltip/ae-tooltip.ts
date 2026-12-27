@@ -3,6 +3,7 @@ import { property, query, state } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
 import { styleMap } from 'lit/directives/style-map.js';
 import { tooltipStyles } from './styles.js';
+import { timerDelay } from '../internal/timer-delay';
 import { positionTooltip, createAutoUpdate, type Placement, type Strategy } from './middleware.js';
 
 /**
@@ -37,11 +38,11 @@ export class AeTooltip extends LitElement {
   @property({ type: Boolean, reflect: true })
   accessor open = false;
 
-  /** Delay in milliseconds before showing on hover/focus */
+  /** Delay in milliseconds before showing on hover/focus, at most 2,147,483,647 (the longest time a browser timer keeps) */
   @property({ type: Number, attribute: 'hover-delay' })
   accessor hoverDelay = 100;
 
-  /** Delay in milliseconds before hiding on mouse leave/blur */
+  /** Delay in milliseconds before hiding on mouse leave/blur, at most 2,147,483,647 */
   @property({ type: Number, attribute: 'hide-delay' })
   accessor hideDelay = 100;
 
@@ -243,7 +244,7 @@ export class AeTooltip extends LitElement {
         if (this._isHovering) {
           this.show();
         }
-      }, this.hoverDelay);
+      }, timerDelay(this.hoverDelay));
     } else {
       this.show();
     }
@@ -258,7 +259,7 @@ export class AeTooltip extends LitElement {
         if (!this._isHovering && !this._isFocused) {
           this.hide();
         }
-      }, this.hideDelay);
+      }, timerDelay(this.hideDelay));
     } else if (!this._isFocused) {
       this.hide();
     }
@@ -275,7 +276,7 @@ export class AeTooltip extends LitElement {
         if (this._isFocused) {
           this.show();
         }
-      }, this.hoverDelay);
+      }, timerDelay(this.hoverDelay));
     } else {
       this.show();
     }
@@ -290,7 +291,7 @@ export class AeTooltip extends LitElement {
         if (!this._isHovering && !this._isFocused) {
           this.hide();
         }
-      }, this.hideDelay);
+      }, timerDelay(this.hideDelay));
     } else if (!this._isHovering) {
       this.hide();
     }

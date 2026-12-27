@@ -279,7 +279,7 @@
           "attribute": "max-items",
           "type": "number",
           "default": null,
-          "description": "Maximum number of items to show in dropdown"
+          "description": "Maximum number of items to show in dropdown (default 10): a whole number, 0 or more. It only shortens the list of matching options; it never draws more than `options` holds."
         },
         {
           "name": "minChars",
@@ -14212,7 +14212,7 @@
           "attribute": "duration",
           "type": "number",
           "default": "5000",
-          "description": "Auto-dismiss duration in milliseconds (0 = sticky)"
+          "description": "Auto-dismiss duration in milliseconds (0 = sticky). The longest time a browser timer keeps\nis 2,147,483,647 ms (about 24.8 days); a longer duration counts as that."
         },
         {
           "name": "message",
@@ -14329,14 +14329,14 @@
           "attribute": "hide-delay",
           "type": "number",
           "default": "100",
-          "description": "Delay in milliseconds before hiding on mouse leave/blur"
+          "description": "Delay in milliseconds before hiding on mouse leave/blur, at most 2,147,483,647"
         },
         {
           "name": "hoverDelay",
           "attribute": "hover-delay",
           "type": "number",
           "default": "100",
-          "description": "Delay in milliseconds before showing on hover/focus"
+          "description": "Delay in milliseconds before showing on hover/focus, at most 2,147,483,647 (the longest time a browser timer keeps)"
         },
         {
           "name": "open",

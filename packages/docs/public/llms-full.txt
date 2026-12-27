@@ -129,7 +129,7 @@ Package: `@aetherui-kit/core`
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the input (falls back to placeholder)
 - `disabled` (boolean, default false): Whether the input is disabled
-- `maxItems` (number): Maximum number of items to show in dropdown
+- `maxItems` (number): Maximum number of items to show in dropdown (default 10): a whole number, 0 or more. It only shortens the list of matching options; it never draws more than `options` holds.
 - `minChars` (number): Minimum characters before showing suggestions
 - `options` ((string|AutocompleteOption)[]): Options to display in the dropdown
 - `placeholder` (string, default 'Start typing...'): Placeholder text for the input
@@ -1466,7 +1466,8 @@ AeToast custom element.
 Package: `@aetherui-kit/core`
 
 Properties:
-- `duration` (number, default 5000): Auto-dismiss duration in milliseconds (0 = sticky)
+- `duration` (number, default 5000): Auto-dismiss duration in milliseconds (0 = sticky). The longest time a browser timer keeps
+is 2,147,483,647 ms (about 24.8 days); a longer duration counts as that.
 - `message` (string, default ''): Toast message (falls back to slot content if not provided)
 - `open` (boolean, default true): Whether the toast is visible
 - `pauseOnHover` (boolean, default true): Pause the auto-dismiss timer when hovering
@@ -1498,8 +1499,8 @@ Package: `@aetherui-kit/core`
 Properties:
 - `animation` ('fade' | 'scale', default 'fade'): Animation type (fade or scale)
 - `disabled` (boolean, default false): Whether the tooltip is disabled
-- `hideDelay` (number, default 100): Delay in milliseconds before hiding on mouse leave/blur
-- `hoverDelay` (number, default 100): Delay in milliseconds before showing on hover/focus
+- `hideDelay` (number, default 100): Delay in milliseconds before hiding on mouse leave/blur, at most 2,147,483,647
+- `hoverDelay` (number, default 100): Delay in milliseconds before showing on hover/focus, at most 2,147,483,647 (the longest time a browser timer keeps)
 - `open` (boolean, default false): Whether the tooltip is currently visible
 - `placement` ('top' | 'top-start' | 'top-end' | 'bottom' | 'bottom-start' | 'bottom-end' | 'left' | 'left-start' | 'left-end' | 'right' | 'right-start' | 'right-end', default 'top'): Preferred placement of the tooltip
 - `showArrow` (boolean, default true): Whether to show an arrow pointing to the anchor
