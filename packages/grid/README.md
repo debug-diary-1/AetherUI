@@ -2482,7 +2482,7 @@ grid.removeChart(id);
 | `patterns` | Fill every series with a pattern as well as a colour. | `false` |
 | `hiddenSeries` | Ids of series that are switched off (the legend does this). | `[]` |
 | `live` | `false` freezes the chart: it keeps its numbers until `live` is `true` again. | `true` |
-| `filterByCategory` | `true`: a click on a value, or Enter or Space on the point the keyboard is on, filters the grid to the category of the value (see [Filtering the grid from a chart](#filtering-the-grid-from-a-chart)). A boolean; anything else is ignored with a warning. | `false` |
+| `filterByCategory` | `true`: a click on a value, or Enter or Space on the point the keyboard is on, filters the grid to the category of the value (see [Filtering the grid from a chart](#filtering-the-grid-from-a-chart)). A boolean; anything else is ignored with a warning, and so is `true` on a chart that cannot filter (the section lists them). | `false` |
 
 Reading `grid.charts` gives the validated list: every chart with its `id` and the keys that differ from their defaults, and no other key. `type` is no exception: a column chart reads back without it, so `[{ category: 'region', series: ['sales'] }]` reads back as `[{ id: 'chart-1', category: 'region', series: ['sales'] }]`, and a chart whose every key has its default as `{ id }`. The list is part of [`view`](#view-state) (`view.charts`, the same objects, left out while there is no chart), so a saved view restores its charts, and it is the `charts` of `ae-grid-chart-change`. Assigning what was read gives an equal list. A grid keeps at most 8 charts.
 
@@ -2558,7 +2558,18 @@ Off unless the chart sets `filterByCategory: true` (data only; the settings form
 - **Other charts follow** as they follow any filter: a chart without `filterByCategory` shows what the grid shows, and a chart that filters by another column shows its own categories for the rows the first one left.
 - **Announced.** "Grid filtered to Region: North" and "Filter on Region cleared", and once the filter is applied the same with the rows that are left, in one announcement ("Grid filtered to Region: North. 60 of 240 rows shown"), because the live region holds one text.
 
-It applies to charts that aggregate rows of the data by a category column. A chart of a pivot (`source: 'pivot'`), of a stretch of rows (`rows`), of one point per row (`aggregate: 'none'`, `scatter`) and a chart over server-side rows filter nothing: there a click is a click. The slice of a pie that holds several categories ("Other (12)") cannot be filtered to, and says so. With tree data and grouping the chart reads the rows of the data that pass the filters, as every aggregated chart does. A frozen chart (`live: false`) still filters the grid on a click and takes that filter away on the next; as it keeps its drawing, it shows the outline, the line of text and the Clear filter button only once it follows the data again.
+It applies to charts that aggregate rows of the data by a category column. A chart of a pivot (`source: 'pivot'`), of a stretch of rows (`rows`), of one point per row (`aggregate: 'none'`, `scatter`), a chart without a category column and a chart over server-side rows filter nothing: there a click is a click, the setting stays in `charts` as it was given, and the grid says once in the console why it was ignored:
+
+| The chart | Console warning (`[ae-grid] chart "<id>": filterByCategory was ignored: …`) |
+| --- | --- |
+| `source: 'pivot'` | `a chart of the pivot has no category column of the data to filter by` |
+| `type: 'scatter'` | `a scatter chart draws a point per row, not categories` |
+| `aggregate: 'none'` | `with aggregate "none" a value is one row, not a category` |
+| no `category`, or one that names no column | `the chart has no category column` |
+| `rows: { start, end }` | `the chart reads a stretch of rows (rows), and a category there is not all of its rows` |
+| server-side rows (`remote`) | `the rows come from a server, and the chart reads only the loaded ones` |
+
+The warning is given once for a chart and a reason, when the chart is computed, like every warning of the grid about ignored input (a chart that later becomes one of these says so then). The slice of a pie that holds several categories ("Other (12)") cannot be filtered to, and says so. With tree data and grouping the chart reads the rows of the data that pass the filters, as every aggregated chart does. A frozen chart (`live: false`) still filters the grid on a click and takes that filter away on the next; as it keeps its drawing, it shows the outline, the line of text and the Clear filter button only once it follows the data again.
 
 Measured with 1,000,000 rows, 40 categories and two charts that filter (Chromium, development build, four shared cores; choosing a category, choosing another, taking the filter away): from the click to both charts drawn again 90 to 240 ms, also with a sort and with an advanced filter that has a text condition; no task over 50 ms and no frame later than 17 ms.
 

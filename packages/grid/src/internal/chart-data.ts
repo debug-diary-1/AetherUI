@@ -482,11 +482,24 @@ function loadedModel(
 }
 
 /**
+ * Cross-filtering that was asked for where it cannot apply: said once per chart and reason (the
+ * setting is kept as it was given, and a click on such a chart filters nothing).
+ */
+function cannotFilter(spec: ChartSpec, reason: string): void {
+  if (spec.filterByCategory) {
+    warn(`chart "${spec.id}": filterByCategory was ignored: ${reason}`);
+  }
+}
+
+/**
  * Compute a chart. Null when the answer is stale already (the data was replaced while it was
  * computed); the caller asks again when the grid tells it about the new rows.
  */
 export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartModel | null> {
-  if (spec.source === 'pivot') return finish(h, pivotModel(h, spec));
+  if (spec.source === 'pivot') {
+    cannotFilter(spec, 'a chart of the pivot has no category column of the data to filter by');
+    return finish(h, pivotModel(h, spec));
+  }
   const byId = new Map<string, Col>();
   for (const col of h.dataColumns()) byId.set(col.id, col);
   let category = spec.category === '' ? null : (byId.get(spec.category) ?? null);
@@ -509,10 +522,19 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   const pivoting = h.source.derived === true;
   if (cols.length === 0) return finish(h, blankModel(spec));
   if (!pivoting && (spec.type === 'scatter' || spec.aggregate === 'none' || !category)) {
+    cannotFilter(
+      spec,
+      spec.type === 'scatter'
+        ? 'a scatter chart draws a point per row, not categories'
+        : !category
+          ? 'the chart has no category column'
+          : 'with aggregate "none" a value is one row, not a category',
+    );
     return finish(h, rowsModel(h, spec, category, cols));
   }
   const model = blankModel(spec);
   if (!category) {
+    cannotFilter(spec, 'the chart has no category column');
     model.empty = h.msg('chartNeedsCategory');
     return finish(h, model);
   }
@@ -544,6 +566,12 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   // Cross-filtering: a chart that filters the grid by its categories is computed from the rows
   // the other filters leave, so that it keeps the categories there are to choose from.
   const crossing = spec.filterByCategory && !spec.rows;
+  if (spec.rows) {
+    cannotFilter(
+      spec,
+      'the chart reads a stretch of rows (rows), and a category there is not all of its rows',
+    );
+  }
   const filtered = crossing && Object.prototype.hasOwnProperty.call(filtersOf(h), category.id);
   const pending = h.chartData({
     category,
@@ -557,7 +585,13 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
     // order, before and after it filters (the view on display may be grouped; these rows are not).
     ...(crossing ? { except: true } : {}),
   });
-  if (!pending) return finish(h, loadedModel(h, spec, category, cols, model));
+  if (!pending) {
+    // Of a stretch of rows the reason was given above.
+    if (!spec.rows) {
+      cannotFilter(spec, 'the rows come from a server, and the chart reads only the loaded ones');
+    }
+    return finish(h, loadedModel(h, spec, category, cols, model));
+  }
   const source = h.dataSource;
   const values = await pending;
   if (!values || h.dataSource !== source) return null;

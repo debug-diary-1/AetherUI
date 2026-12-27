@@ -1035,6 +1035,152 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       expect(grid.charts.map((chart) => chart.filterByCategory)).to.deep.equal([true, true, true]);
     });
 
+    it('says once in the console why a chart cannot filter, and nothing where it can', async () => {
+      const original = console.warn;
+      const warned: string[] = [];
+      console.warn = (...args: unknown[]) => {
+        warned.push(args.map(String).join(' '));
+      };
+      const about = (id: string) => warned.filter((line) => line.includes(`chart "${id}"`));
+      const on = { series: ['units'], filterByCategory: true as const };
+      try {
+        const { grid } = await gridWith([
+          { id: 'w-rows', category: 'region', rows: { start: 0, end: 20 }, ...on },
+          { id: 'w-each', type: 'line', category: 'region', aggregate: 'none', ...on },
+          {
+            id: 'w-xy',
+            type: 'scatter',
+            category: 'units',
+            series: ['cost'],
+            filterByCategory: true,
+          },
+          { id: 'w-none', ...on },
+          { id: 'w-gone', category: 'nowhere', ...on },
+          { id: 'w-fine', category: 'region', ...on },
+          { id: 'w-off', category: 'region', rows: { start: 0, end: 20 }, series: ['units'] },
+        ]);
+        const said = (id: string) => about(id).filter((line) => line.includes('filterByCategory'));
+        expect(said('w-rows')).to.deep.equal([
+          '[ae-grid] chart "w-rows": filterByCategory was ignored: the chart reads a stretch of rows (rows), and a category there is not all of its rows',
+        ]);
+        expect(said('w-each')).to.deep.equal([
+          '[ae-grid] chart "w-each": filterByCategory was ignored: with aggregate "none" a value is one row, not a category',
+        ]);
+        expect(said('w-xy')).to.deep.equal([
+          '[ae-grid] chart "w-xy": filterByCategory was ignored: a scatter chart draws a point per row, not categories',
+        ]);
+        expect(said('w-none')).to.deep.equal([
+          '[ae-grid] chart "w-none": filterByCategory was ignored: the chart has no category column',
+        ]);
+        expect(said('w-gone')).to.deep.equal([
+          '[ae-grid] chart "w-gone": filterByCategory was ignored: the chart has no category column',
+        ]);
+        // A chart that can filter, and one that was not asked to, say nothing of it.
+        expect(said('w-fine')).to.deep.equal([]);
+        expect(said('w-off')).to.deep.equal([]);
+        // Once: computing the charts again (a filter, an edit, another type) repeats nothing.
+        const count = warned.filter((line) => line.includes('filterByCategory')).length;
+        grid.filters = { units: { kind: 'number', op: 'gt', value: 3 } };
+        await settled(grid);
+        grid.updateChart('w-rows', { type: 'bar' });
+        grid.updateChart('w-xy', { maxCategories: 50 });
+        await settled(grid);
+        expect(warned.filter((line) => line.includes('filterByCategory')).length).to.equal(count);
+        // A chart that stops being able to filter says so then, with the reason of that time.
+        grid.updateChart('w-fine', { type: 'scatter', category: 'units' });
+        await settled(grid);
+        expect(said('w-fine')).to.deep.equal([
+          '[ae-grid] chart "w-fine": filterByCategory was ignored: a scatter chart draws a point per row, not categories',
+        ]);
+        // A chart of the pivot.
+        grid.pivot = {
+          rows: [{ column: 'product' }],
+          values: [{ column: 'units', aggregate: 'sum' }],
+        };
+        grid.charts = [{ id: 'w-pivot', source: 'pivot', filterByCategory: true }];
+        await settled(grid);
+        await dataOf(grid, 'w-pivot');
+        expect(said('w-pivot')).to.deep.equal([
+          '[ae-grid] chart "w-pivot": filterByCategory was ignored: a chart of the pivot has no category column of the data to filter by',
+        ]);
+      } finally {
+        console.warn = original;
+      }
+    });
+
+    it('says nothing of a chart that can filter while the grid has no rows or no columns yet', async () => {
+      const original = console.warn;
+      const warned: string[] = [];
+      console.warn = (...args: unknown[]) => {
+        warned.push(args.map(String).join(' '));
+      };
+      try {
+        const chart = {
+          id: 'w-early',
+          category: 'region',
+          series: ['units'],
+          filterByCategory: true,
+        };
+        // The chart first, then the columns without rows, then the rows.
+        const grid = await mount({ charts: [chart] } as never, SIZE);
+        await settled(grid);
+        grid.columns = columns as never;
+        grid.data = [];
+        await settled(grid);
+        grid.data = sales(60) as never;
+        await settled(grid);
+        await dataOf(grid, 'w-early');
+        expect(warned.filter((line) => line.includes('filterByCategory'))).to.deep.equal([]);
+        expect(plotOf(grid, 'w-early').classList.contains('chart-crossing')).to.equal(true);
+      } finally {
+        console.warn = original;
+      }
+    });
+
+    it('says the same of a chart over rows that a server supplies', async () => {
+      const original = console.warn;
+      const warned: string[] = [];
+      console.warn = (...args: unknown[]) => {
+        warned.push(args.map(String).join(' '));
+      };
+      try {
+        const all = sales(300);
+        const grid = await mount({ columns, rowId: 'id' } as never, SIZE);
+        grid.addEventListener('ae-grid-rows-request', (event) => {
+          const detail = (
+            event as CustomEvent<{ requestId: number; startRow: number; endRow: number }>
+          ).detail;
+          grid.provideRows(detail.requestId, {
+            rows: all.slice(detail.startRow, detail.endRow) as never,
+            rowCount: all.length,
+          });
+        });
+        grid.remote = { rowCount: all.length, blockSize: 100, debounce: 0 };
+        await settled(grid);
+        grid.charts = [
+          { id: 'w-remote', category: 'region', series: ['units'], filterByCategory: true },
+          {
+            id: 'w-stretch',
+            category: 'region',
+            series: ['units'],
+            rows: { start: 0, end: 20 },
+            filterByCategory: true,
+          },
+        ];
+        await dataOf(grid, 'w-remote');
+        await dataOf(grid, 'w-stretch');
+        await settled(grid);
+        // One reason for a chart: of a stretch of rows it is the stretch.
+        expect(warned.filter((line) => line.includes('filterByCategory'))).to.deep.equal([
+          '[ae-grid] chart "w-remote": filterByCategory was ignored: the rows come from a server, and the chart reads only the loaded ones',
+          '[ae-grid] chart "w-stretch": filterByCategory was ignored: the chart reads a stretch of rows (rows), and a category there is not all of its rows',
+        ]);
+        expect(plotOf(grid, 'w-remote').classList.contains('chart-crossing')).to.equal(false);
+      } finally {
+        console.warn = original;
+      }
+    });
+
     it('a setting that is no boolean is ignored with a warning; a column that is gone filters nothing', async () => {
       const original = console.warn;
       const warned: string[] = [];
