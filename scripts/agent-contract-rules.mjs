@@ -41,6 +41,7 @@ const SCHEMA_KEYWORDS = new Set([
   'x-reservedPrefixes',
   'x-generatedPrefixes',
   'x-generatedMaxLength',
+  'x-maxUnits',
   'x-splitBy',
   'dependentSchemas',
   'if',
@@ -245,6 +246,10 @@ export function checkValueSchema(schema, where) {
     if (!isCount(schema['x-generatedMaxLength']) || schema['x-generatedPrefixes'] === undefined)
       fail('x-generatedMaxLength must be a non-negative integer next to x-generatedPrefixes');
   }
+  if (schema['x-maxUnits'] !== undefined) {
+    if (!isCount(schema['x-maxUnits']) || schema.maxLength === undefined)
+      fail('x-maxUnits must be a non-negative integer next to maxLength');
+  }
   if (schema['x-splitBy'] !== undefined) {
     const split = schema['x-splitBy'];
     const valid =
@@ -291,7 +296,15 @@ export function checkValueSchema(schema, where) {
   }
   if (schema.propertyNames !== undefined) {
     const names = schema.propertyNames;
-    const supported = ['maxLength', 'x-ref', 'x-generatedPrefixes', 'x-generatedMaxLength'];
+    const supported = [
+      'maxLength',
+      'x-maxUnits',
+      'x-ref',
+      'x-generatedPrefixes',
+      'x-generatedMaxLength',
+    ];
+    if (names['x-maxUnits'] !== undefined && !isCount(names['x-maxUnits']))
+      fail('propertyNames.x-maxUnits must be a count');
     if (Object.keys(names).some((key) => !supported.includes(key)))
       fail('propertyNames supports maxLength, x-ref and x-generatedPrefixes only');
     if (names['x-generatedMaxLength'] !== undefined) {

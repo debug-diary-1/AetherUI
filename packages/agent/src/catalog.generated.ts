@@ -729,6 +729,7 @@ export const componentCatalog = [
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -768,6 +769,7 @@ export const componentCatalog = [
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -819,6 +821,7 @@ export const componentCatalog = [
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -864,6 +867,7 @@ export const componentCatalog = [
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "kind": {
@@ -895,6 +899,7 @@ export const componentCatalog = [
                                                                     "type": "string",
                                                                     "minLength": 1,
                                                                     "maxLength": 200,
+                                                                    "x-maxUnits": 200,
                                                                     "x-ref": "column"
                                                                   },
                                                                   "op": {
@@ -977,6 +982,7 @@ export const componentCatalog = [
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -1016,6 +1022,7 @@ export const componentCatalog = [
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -1067,6 +1074,7 @@ export const componentCatalog = [
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -1112,6 +1120,7 @@ export const componentCatalog = [
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "kind": {
@@ -1143,6 +1152,7 @@ export const componentCatalog = [
                                                           "type": "string",
                                                           "minLength": 1,
                                                           "maxLength": 200,
+                                                          "x-maxUnits": 200,
                                                           "x-ref": "column"
                                                         },
                                                         "op": {
@@ -1225,6 +1235,7 @@ export const componentCatalog = [
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -1264,6 +1275,7 @@ export const componentCatalog = [
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -1315,6 +1327,7 @@ export const componentCatalog = [
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -1360,6 +1373,7 @@ export const componentCatalog = [
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "kind": {
@@ -1391,6 +1405,7 @@ export const componentCatalog = [
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 200,
+                                                "x-maxUnits": 200,
                                                 "x-ref": "column"
                                               },
                                               "op": {
@@ -1473,6 +1488,7 @@ export const componentCatalog = [
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -1512,6 +1528,7 @@ export const componentCatalog = [
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -1563,6 +1580,7 @@ export const componentCatalog = [
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -1608,6 +1626,7 @@ export const componentCatalog = [
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "kind": {
@@ -1639,6 +1658,7 @@ export const componentCatalog = [
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 200,
+                                      "x-maxUnits": 200,
                                       "x-ref": "column"
                                     },
                                     "op": {
@@ -1721,6 +1741,7 @@ export const componentCatalog = [
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -1760,6 +1781,7 @@ export const componentCatalog = [
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -1811,6 +1833,7 @@ export const componentCatalog = [
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -1856,6 +1879,7 @@ export const componentCatalog = [
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "kind": {
@@ -1887,6 +1911,7 @@ export const componentCatalog = [
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
+                            "x-maxUnits": 200,
                             "x-ref": "column"
                           },
                           "op": {
@@ -1970,6 +1995,7 @@ export const componentCatalog = [
           "maxProperties": 200,
           "propertyNames": {
             "maxLength": 200,
+            "x-maxUnits": 200,
             "x-ref": "column"
           },
           "additionalProperties": {
@@ -2144,6 +2170,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "series": {
@@ -2153,6 +2180,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -2221,6 +2249,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -2360,6 +2389,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "series": {
@@ -2369,6 +2399,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -2437,6 +2468,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -2545,6 +2577,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "series": {
@@ -2554,6 +2587,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -2621,6 +2655,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column",
                       "x-generatedPrefixes": [
                         "pivot:"
@@ -2825,6 +2860,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         }
                                       },
@@ -2838,6 +2874,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         }
                                       }
@@ -2847,6 +2884,7 @@ export const componentCatalog = [
                                     },
                                     "minLength": 1,
                                     "maxLength": 200,
+                                    "x-maxUnits": 200,
                                     "x-ref": "column"
                                   }
                                 },
@@ -2860,6 +2898,7 @@ export const componentCatalog = [
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 200,
+                                    "x-maxUnits": 200,
                                     "x-ref": "column"
                                   }
                                 }
@@ -2869,6 +2908,7 @@ export const componentCatalog = [
                               },
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             }
                           },
@@ -2882,6 +2922,7 @@ export const componentCatalog = [
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-ref": "column"
                             }
                           }
@@ -2891,6 +2932,7 @@ export const componentCatalog = [
                         },
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     },
@@ -2904,6 +2946,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     }
@@ -2913,6 +2956,7 @@ export const componentCatalog = [
                   },
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 }
               },
@@ -2926,6 +2970,7 @@ export const componentCatalog = [
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
+                  "x-maxUnits": 200,
                   "x-ref": "column"
                 }
               }
@@ -2976,6 +3021,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true,
                 "x-defines": "column",
                 "x-reservedPrefixes": [
@@ -2987,6 +3033,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true
               },
               "header": {
@@ -3297,6 +3344,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true
                       },
                       "map": {
@@ -3482,6 +3530,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true
               },
               "conditional": {
@@ -3850,6 +3899,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-ref": "column"
                     },
                     "tone": {
@@ -3958,6 +4008,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true
                       },
                       "hrefTemplate": {
@@ -4105,12 +4156,14 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true
                       },
                       "altField": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true
                       },
                       "size": {
@@ -4227,6 +4280,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-keyPath": true
                   },
                   "within": {
@@ -4236,6 +4290,7 @@ export const componentCatalog = [
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200,
+                      "x-maxUnits": 200,
                       "x-keyPath": true
                     }
                   },
@@ -4259,6 +4314,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-keyPath": true
                       },
                       "rules": {
@@ -4616,6 +4672,7 @@ export const componentCatalog = [
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
+                              "x-maxUnits": 200,
                               "x-keyPath": true
                             },
                             "span": {
@@ -5082,6 +5139,7 @@ export const componentCatalog = [
                 ],
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-keyPath": true,
                 "additionalProperties": false,
                 "required": [
@@ -5092,6 +5150,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-keyPath": true
                   },
                   "label": {
@@ -5166,6 +5225,7 @@ export const componentCatalog = [
           "maxProperties": 200,
           "propertyNames": {
             "maxLength": 200,
+            "x-maxUnits": 200,
             "x-ref": "column"
           },
           "additionalProperties": {
@@ -5858,6 +5918,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -5897,6 +5958,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "orderBy": {
@@ -5910,6 +5972,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "direction": {
@@ -5985,6 +6048,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "text": {
@@ -6155,6 +6219,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   }
                 },
@@ -6178,6 +6243,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   }
                 },
@@ -6201,6 +6267,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "aggregate": {
@@ -6270,6 +6337,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -6280,6 +6348,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -6298,6 +6367,7 @@ export const componentCatalog = [
           "type": "string",
           "minLength": 0,
           "maxLength": 200,
+          "x-maxUnits": 200,
           "x-keyPath": true
         }
       },
@@ -6366,6 +6436,7 @@ export const componentCatalog = [
           "type": "string",
           "minLength": 0,
           "maxLength": 200,
+          "x-maxUnits": 200,
           "x-keyPath": true
         }
       },
@@ -6470,6 +6541,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -6524,12 +6596,14 @@ export const componentCatalog = [
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
+              "x-maxUnits": 200,
               "x-keyPath": true
             },
             "pathField": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
+              "x-maxUnits": 200,
               "x-keyPath": true
             },
             "pathDelimiter": {
@@ -6574,6 +6648,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -6600,6 +6675,7 @@ export const componentCatalog = [
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "additionalProperties": {
@@ -7271,6 +7347,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7283,6 +7360,7 @@ export const componentCatalog = [
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7306,6 +7384,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -7320,6 +7399,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -7336,6 +7416,7 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
@@ -7379,6 +7460,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -7389,6 +7471,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
@@ -7412,6 +7495,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "orderBy": {
@@ -7425,6 +7509,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
+                    "x-maxUnits": 200,
                     "x-ref": "column"
                   },
                   "direction": {
@@ -7498,6 +7583,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     },
@@ -7521,6 +7607,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       }
                     },
@@ -7544,6 +7631,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "aggregate": {
@@ -7579,6 +7667,7 @@ export const componentCatalog = [
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
+                "x-maxUnits": 200,
                 "x-ref": "column"
               },
               "additionalProperties": {
@@ -7758,6 +7847,7 @@ export const componentCatalog = [
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -7797,6 +7887,7 @@ export const componentCatalog = [
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -7848,6 +7939,7 @@ export const componentCatalog = [
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -7893,6 +7985,7 @@ export const componentCatalog = [
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "kind": {
@@ -7924,6 +8017,7 @@ export const componentCatalog = [
                                                                         "type": "string",
                                                                         "minLength": 1,
                                                                         "maxLength": 200,
+                                                                        "x-maxUnits": 200,
                                                                         "x-ref": "column"
                                                                       },
                                                                       "op": {
@@ -8006,6 +8100,7 @@ export const componentCatalog = [
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -8045,6 +8140,7 @@ export const componentCatalog = [
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -8096,6 +8192,7 @@ export const componentCatalog = [
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -8141,6 +8238,7 @@ export const componentCatalog = [
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "kind": {
@@ -8172,6 +8270,7 @@ export const componentCatalog = [
                                                               "type": "string",
                                                               "minLength": 1,
                                                               "maxLength": 200,
+                                                              "x-maxUnits": 200,
                                                               "x-ref": "column"
                                                             },
                                                             "op": {
@@ -8254,6 +8353,7 @@ export const componentCatalog = [
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -8293,6 +8393,7 @@ export const componentCatalog = [
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -8344,6 +8445,7 @@ export const componentCatalog = [
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -8389,6 +8491,7 @@ export const componentCatalog = [
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "kind": {
@@ -8420,6 +8523,7 @@ export const componentCatalog = [
                                                     "type": "string",
                                                     "minLength": 1,
                                                     "maxLength": 200,
+                                                    "x-maxUnits": 200,
                                                     "x-ref": "column"
                                                   },
                                                   "op": {
@@ -8502,6 +8606,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -8541,6 +8646,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -8592,6 +8698,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -8637,6 +8744,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "kind": {
@@ -8668,6 +8776,7 @@ export const componentCatalog = [
                                           "type": "string",
                                           "minLength": 1,
                                           "maxLength": 200,
+                                          "x-maxUnits": 200,
                                           "x-ref": "column"
                                         },
                                         "op": {
@@ -8750,6 +8859,7 @@ export const componentCatalog = [
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -8789,6 +8899,7 @@ export const componentCatalog = [
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -8840,6 +8951,7 @@ export const componentCatalog = [
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -8885,6 +8997,7 @@ export const componentCatalog = [
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "kind": {
@@ -8916,6 +9029,7 @@ export const componentCatalog = [
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 200,
+                                "x-maxUnits": 200,
                                 "x-ref": "column"
                               },
                               "op": {
@@ -9148,6 +9262,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "series": {
@@ -9157,6 +9272,7 @@ export const componentCatalog = [
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -9225,6 +9341,7 @@ export const componentCatalog = [
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -9364,6 +9481,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "series": {
@@ -9373,6 +9491,7 @@ export const componentCatalog = [
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -9441,6 +9560,7 @@ export const componentCatalog = [
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -9549,6 +9669,7 @@ export const componentCatalog = [
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
+                        "x-maxUnits": 200,
                         "x-ref": "column"
                       },
                       "series": {
@@ -9558,6 +9679,7 @@ export const componentCatalog = [
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"
@@ -9625,6 +9747,7 @@ export const componentCatalog = [
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200,
+                          "x-maxUnits": 200,
                           "x-ref": "column",
                           "x-generatedPrefixes": [
                             "pivot:"

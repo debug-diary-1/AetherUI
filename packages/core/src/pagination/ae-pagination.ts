@@ -11,7 +11,7 @@ import { paginationStyles } from './styles';
  *
  * @property {number} currentPage - The current active page (1-indexed). A page outside 1 to `totalPages` is shown as the nearest page that exists; the property keeps the value it was given.
  * @property {number} totalPages - The total number of pages: a whole number from 0 to 9,007,199,254,740,991. Without pages no page button is drawn.
- * @property {number} siblingCount - Number of page buttons to show on each side of current page: a whole number from 0 to 10. A larger number counts as 10, so the element draws at most 25 page buttons and gaps.
+ * @property {number} siblingCount - Number of page buttons on each side of the current page in the middle of the range: a whole number from 0 to 10, a larger number counts as 10. Near the first or last page the buttons without room on one side are drawn on the other; the element draws at most 25 page buttons and gaps.
  * @property {boolean} showFirstLast - Whether to show first/last page buttons
  * @property {boolean} showPrevNext - Whether to show previous/next buttons
  * @property {string} size - The size of the pagination (sm, md, lg)

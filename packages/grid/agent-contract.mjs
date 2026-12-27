@@ -258,6 +258,9 @@ const fieldName = {
   type: 'string',
   minLength: 1,
   maxLength: limits.maxNameLength,
+  // The grid keeps the first 200 UTF-16 units of a column id and compares the ids of a view
+  // as written, so a longer id would not be the id the grid has (`MAX_TEXT` in `columns.ts`).
+  'x-maxUnits': limits.maxNameLength,
   'x-keyPath': true,
 };
 /**
@@ -281,6 +284,7 @@ const columnId = {
   type: 'string',
   minLength: 1,
   maxLength: limits.maxNameLength,
+  'x-maxUnits': limits.maxNameLength,
   'x-ref': 'column',
 };
 /**
@@ -815,13 +819,18 @@ const keyed = (value) => ({
 /** An object whose keys are column ids. */
 const keyedByColumn = (value) => ({
   ...keyed(value),
-  propertyNames: { maxLength: limits.maxNameLength, 'x-ref': 'column' },
+  propertyNames: {
+    maxLength: limits.maxNameLength,
+    'x-maxUnits': limits.maxNameLength,
+    'x-ref': 'column',
+  },
 });
 /** An object whose keys are ids of columns on display (see `shownColumnId`). */
 const keyedByShownColumn = (value) => ({
   ...keyed(value),
   propertyNames: {
     maxLength: limits.maxNameLength,
+    'x-maxUnits': limits.maxNameLength,
     'x-ref': 'column',
     'x-generatedPrefixes': generatedColumnIdPrefixes,
     'x-generatedMaxLength': limits.maxGeneratedIdLength,
@@ -1680,7 +1689,7 @@ export default {
     `Batch editing: \`editBatch: true\` stages edits instead of writing them; the built-in menu items \`commitEdits\` and \`discardEdits\` (or the application) end the batch, and \`ae-grid-edits-commit\` carries the staged cells. Use it with \`editMode: "apply"\`: an action detail holds about 1,250 edits, and with \`editMode: "request"\` the grid lets go of the batch when it is committed, so a larger batch would be lost. \`fillHandle: true\` lets the user drag a value over neighbouring cells (\`ae-grid-fill\`).`,
     `Pages: \`pagination: true\` shows the rows a page at a time (100 a page), or \`pagination: { pageSize, page, pageSizes, pager, keepGroups }\`: \`pageSize\` from 1 to ${count(limits.maxPageSize)} or \`"auto"\` (as many rows as fit), \`page\` counted from 1, \`pageSizes\` at most ${limits.maxPageSizes} sizes for the pager's list or \`false\` for none, \`pager: false\` hides the grid's own pager, \`keepGroups: true\` keeps a group and its rows on one page. The page on display is part of the view: \`view.pagination: { page, pageSize }\`. The grid reads it only while \`pagination\` is on, so a view with \`pagination\` in a document without \`pagination\` (or with \`pagination: false\`) is rejected (\`invalid-property\`). A view puts the grid on its own page, so next to \`view\` the page is written there and \`pagination.page\` is rejected (\`conflicting-properties\`). There are no \`page\`, \`pageSize\` or \`pageInfo\` properties and no \`view.page\`: they are rejected with a pointer to \`pagination\`.`,
     `Merged cells: \`rowSpan: true\` on a column merges consecutive rows with equal values into one cell; \`rowSpan: { by, within, blanks }\` reads another field (\`by\`), requires at most ${limits.maxRowSpanKeys} more fields to be equal (\`within\`) and merges empty cells too (\`blanks\`). \`colSpan: 2\` lets every cell of the column cover the next column as well (1 to ${count(limits.maxColSpan)}); \`colSpan: { field }\` reads the number from the row, and \`colSpan: { rules: [{ when, span, field }] }\` (at most ${limits.maxColSpanRules} rules) applies the first rule whose \`when\`, a condition like the one of \`conditional\`, matches. A cell covers rows or columns, never both: a column has \`rowSpan\` or \`colSpan\`, and one with both is rejected (\`conflicting-properties\`; \`rowSpan: false\` and \`colSpan: 1\` are off and do not count).`,
-    `What merged cells cost: for every row the grid compares one value per column with \`rowSpan\` and one per \`within\` field, and tests every \`colSpan\` rule and \`field\` of all columns (a number above 1 counts as one). It spends at most ${count(limits.maxSpanWork)} such checks on the rows of one merged cell: up to ${limits.maxSpanWork / limits.maxRowSpanRun} checks a row a merged cell covers ${count(limits.maxRowSpanRun)} rows, up to ${limits.maxSpanWork / (limits.maxRowSpanRun / 2)} it covers ${count(limits.maxRowSpanRun / 2)}, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (\`limit-exceeded\`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than ${limits.maxSpanWork / limits.maxRowSpanRun} checks. The columns have at most ${count(limits.maxColSpanTests)} \`colSpan\` rules and fields in all (\`limit-exceeded\`), beyond which the grid would ignore the \`colSpan\` of the remaining columns. Only the columns the grid shows count: not a column with \`hidden: true\` (or one listed in \`view.hidden\`, which then says for every column whether it is hidden), nor one that a folded column group (\`view.collapsedColumnGroups\`) leaves out; with a \`pivot\` every column counts.`,
+    `What merged cells cost: for every row the grid compares one value per column with \`rowSpan\` and one per \`within\` field, and tests every \`colSpan\` rule and \`field\` of all columns (a number above 1 counts as one). It spends at most ${count(limits.maxSpanWork)} such checks on the rows of one merged cell: up to ${limits.maxSpanWork / limits.maxRowSpanRun} checks a row a merged cell covers ${count(limits.maxRowSpanRun)} rows, up to ${limits.maxSpanWork / (limits.maxRowSpanRun / 2)} it covers ${count(limits.maxRowSpanRun / 2)}, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (\`limit-exceeded\`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than ${limits.maxSpanWork / limits.maxRowSpanRun} checks. The columns have at most ${count(limits.maxColSpanTests)} \`colSpan\` rules and fields in all (\`limit-exceeded\`), beyond which the grid would ignore the \`colSpan\` of the remaining columns. Only the columns the grid shows count: not a hidden column, nor one that a folded column group (\`view.collapsedColumnGroups\`) leaves out; with a \`pivot\` every column counts. A list in \`view.hidden\` replaces the columns' own \`hidden\`: the columns it names are hidden, and a column with \`hidden: true\` that it leaves out is shown and counts; without the list, \`hidden: true\` hides a column.`,
     `Charts: \`charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live, axis, filterByCategory }]\` (at most ${limits.maxCharts}) draws charts of the rows next to the grid; \`charting: true\` also lets the user create and change charts. Every chart needs an \`id\` (1 to ${limits.maxChartIdLength} characters, unique). \`type\` is \`column\`, \`bar\`, \`line\`, \`area\`, \`pie\`, \`donut\` or \`scatter\`; \`category\` names the column whose values are the categories; \`series\` names at most ${limits.maxChartSeries} number columns (any column with \`aggregate: "count"\`), each once. \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`none\`) combines the rows of a category, \`stack\` is \`none\`, \`stacked\` or \`percent\`, \`order\` is \`data\`, \`category\`, \`value\` or \`valueAsc\`, \`placement\` is \`below\`, \`side\` or \`dialog\`, \`rows: { start, end }\` charts a part of the view rows. A scatter chart reads x from a number or date \`category\`, or from its first series. \`source: "pivot"\` charts the pivot on display: its \`series\` are generated \`pivot:\` column ids, or left out for the totals; it needs a pivot with \`rows\` and \`values\` in the document (\`pivot\` or \`view.pivot\`), without which there is nothing to chart, and is rejected otherwise (\`invalid-property\`).`,
     'A chart is rejected when the grid would draw something else than it says. A `pie` or `donut` draws one series: name one (more than one that `hiddenSeries` does not list is `invalid-property`; so is a pie of the pivot that names none while the pivot has several values or any `columns`). `axis: "time"` puts the dates of a date column on a time scale: it needs `type` `column`, `line` or `area` and a `category` that names a column with `type: "date"`; a `scatter` chart over a date column has calendar ticks without it. `filterByCategory: true` lets a click on a value (or Enter on it) filter the grid to that category, reported by `ae-grid-filter` with `source: "user"`; it needs a `category` and is not for `scatter`, `aggregate: "none"`, `rows` or `source: "pivot"`. Keys that do not go together are `conflicting-properties`.',
     `A chart draws one value per series and category: \`series\` times \`maxCategories\` (1 to ${count(limits.maxChartCategories)}, ${limits.defaultChartCategories} when left out) is at most ${count(limits.maxChartMarks)} for one chart, where the grid would otherwise cut the categories (\`limit-exceeded\`). A chart of more than 250 values is drawn as one line or shape per series without value labels, and its table (\`table: true\`) is shown a page at a time. The charts are part of the view (\`view.charts\`); a chart the user creates or changes is reported by \`ae-grid-view-change\`.`,

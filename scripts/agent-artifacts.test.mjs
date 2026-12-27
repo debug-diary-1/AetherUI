@@ -2266,3 +2266,44 @@ test('the grid README and the catalog name the same events', async () => {
     }
   }
 });
+
+test('the pagination texts say what the sibling limit bounds', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const { default: coreContract, limits } = await import('../packages/core/agent-contract.mjs');
+  const note = coreContract.find((entry) => entry.tagName === 'ae-pagination').notes.join(' ');
+  const pagination = catalog.components.find((component) => component.tagName === 'ae-pagination');
+  const texts = {
+    'the contract note': note,
+    'the catalog': JSON.stringify(pagination),
+    'the element': await read('../packages/core/src/pagination/ae-pagination.ts'),
+    'the page model': await read('../packages/core/src/pagination/pages.ts'),
+    'the docs page': await read('../packages/docs/src/content/docs/components/pagination.mdx'),
+    'the agent README': await read('../packages/agent/README.md'),
+    'llms-full.txt': await read('../packages/docs/public/llms-full.txt'),
+  };
+  // Near an end of the range the buttons that do not fit on one side are drawn on the other:
+  // page 1 of 80 with 10 siblings has 22 page buttons after it. So the limit of 10 is a limit
+  // of `siblingCount`, and the bound on what is drawn is the 25 entries.
+  for (const [where, text] of Object.entries(texts)) {
+    assert.doesNotMatch(text, /at most \d+ (?:page buttons|siblings) on each side/i, where);
+    assert.doesNotMatch(text, /Most page buttons shown on each side/, where);
+  }
+  assert.match(note, new RegExp(`at most ${2 * limits.maxSiblingCount + 5} page buttons and gaps`));
+  assert.match(note, /pages 1 to 23, a gap and page 80/);
+});
+
+test('the merged-cells rule says that a list of hidden columns in the view replaces the flags', async () => {
+  const { validatorOnlyRules } = await import('./agent-validator-only-rules.mjs');
+  const published = JSON.parse(
+    await readFile(new URL('../packages/mcp/agent-ui.schema.json', import.meta.url), 'utf8'),
+  )['x-validatorOnly'].find((entry) => entry.id === 'merged-cells').rule;
+  const rule = validatorOnlyRules.find((entry) => entry.id === 'merged-cells').rule;
+  assert.equal(published, rule);
+  // `view.hidden`, when present, is the whole statement: a column with `hidden: true` that the
+  // list leaves out is shown, and counts (`packages/agent/test/grid-shown-columns.test.ts`).
+  assert.match(rule, /`view\.hidden`[^.]*replaces the columns' own `hidden`/);
+  assert.match(rule, /a column with `hidden: true` that the list leaves out is shown and counts/);
+  assert.doesNotMatch(rule, /\(`hidden: true`, or listed in `view\.hidden`\)/);
+  const note = gridContract.notes.find((entry) => entry.startsWith('What merged cells cost'));
+  assert.match(note, /replaces the columns' own `hidden`/);
+});

@@ -56,11 +56,18 @@ export const validatorOnlyRules = [
   },
   {
     id: 'merged-cells',
-    rule: 'Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. Only the columns the grid shows count: not a column that is hidden (`hidden: true`, or listed in `view.hidden`), nor one that a folded column group leaves out; with a pivot every column counts. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell.',
+    rule: "Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. Only the columns the grid shows count. A list in `view.hidden` says which columns are hidden and replaces the columns' own `hidden`: a column the list names does not count, and a column with `hidden: true` that the list leaves out is shown and counts (an empty list hides nothing). Without that list a column with `hidden: true` does not count. A column that a folded column group leaves out does not count either; with a pivot every column counts. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell.",
     matches: (issue) =>
       issue.code === 'limit-exceeded' &&
       /\.(?:rowSpan|colSpan)$/.test(issue.path) &&
       /^(?:Columns that merge rows |The columns a grid shows have at most )/.test(issue.message),
+  },
+  {
+    id: 'text-units',
+    rule: 'Text and keys marked "x-maxUnits" have at most that many UTF-16 code units, next to "maxLength", which counts characters: a character outside the Basic Multilingual Plane (an emoji, for one) is one character and two units. A grid keeps the first 200 units of a column id, so a longer id would not be the id a view, a column group or a filter refers to.',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' &&
+      /^(?:Text|Keys) must be at most \d+ UTF-16 code units long: /.test(issue.message),
   },
   {
     id: 'intl',

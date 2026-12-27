@@ -60,6 +60,7 @@ export interface AgentUiValueSchema {
   readonly additionalProperties?: boolean | AgentUiValueSchema;
   readonly propertyNames?: {
     readonly maxLength?: number;
+    readonly 'x-maxUnits'?: number;
     readonly 'x-ref'?: string;
     readonly 'x-generatedPrefixes'?: readonly string[];
     readonly 'x-generatedMaxLength'?: number;
@@ -128,6 +129,13 @@ export interface AgentUiValueSchema {
   readonly 'x-generatedPrefixes'?: readonly string[];
   /** With `x-generatedPrefixes`: how long a generated id may be, in place of `maxLength`. */
   readonly 'x-generatedMaxLength'?: number;
+  /**
+   * The most UTF-16 code units the text may have, next to `maxLength`, which counts characters:
+   * a character outside the Basic Multilingual Plane is one character and two units. For text a
+   * component cuts by units (a grid column id), so that the text a document writes is the text
+   * the component keeps. An id the component generates (`x-generatedPrefixes`) is not counted.
+   */
+  readonly 'x-maxUnits'?: number;
   /**
    * A list of objects that holds two lists in one: the items whose `property` is text that
    * starts with one of `prefixes`, and the others. Neither may hold more than `maxItems`.

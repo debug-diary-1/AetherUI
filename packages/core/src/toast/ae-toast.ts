@@ -105,7 +105,9 @@ export class AeToast extends LitElement {
 
     // Start timer if duration > 0
     if (this.duration > 0) {
-      this._timeLeft = this.duration;
+      // The time a browser timer keeps at most, so that a pause counts down from what the
+      // timer was given and not from a number it never held.
+      this._timeLeft = timerDelay(this.duration);
       this._startTimer();
     }
 
