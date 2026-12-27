@@ -553,6 +553,9 @@ export class Pipeline {
     this.workerCols.clear();
     this.lastNeeded.clear();
     // Calculated columns slice: results belong to the rows they were computed from.
+    for (const result of this.calcResults.values()) {
+      if (result.data instanceof PackedText) result.data.retired = true;
+    }
     this.calcResults.clear();
     this.calcAsked.clear();
     this.calcSort();
@@ -841,6 +844,7 @@ export class Pipeline {
   /** Forget a result and every key derived from it. */
   private calcDrop(id: string, result: CalcResult): void {
     this.calcResults.delete(id);
+    if (result.data instanceof PackedText) result.data.retired = true;
     this.calcChars -= result.chars;
     for (const type of KEY_TYPES) {
       const key = `${type}|${result.field}`;

@@ -13,6 +13,7 @@
 import type { CorePackedText } from './pipeline-core.js';
 
 const WIDE = 0x80000000;
+const EMPTY = new Uint8Array(0);
 const END = 0x7fffffff;
 /** Code units turned into text at a time (arguments of one call). */
 const BLOCK = 8192;
@@ -71,8 +72,22 @@ const BLOCK_BYTES = 32768;
 /** How many rows in a row make a reader one that goes through the column. */
 const RUN = 4;
 
-/** Code units as text, a few thousand at a time. */
-function textOf(units: Uint8Array | Uint16Array): string {
+/**
+ * Decoders that turn a block of code units into text in one call, where that is exact:
+ * windows-1252 (what `latin1` names) is one byte a character and differs from the code units
+ * only in 0x80 to 0x9F, and UTF-16 only replaces half a surrogate pair. A block with either goes
+ * the slow way. (UTF-16 is read from the bytes of a `Uint16Array`, so only where those are low
+ * byte first.)
+ */
+const narrowDecoder = typeof TextDecoder === 'undefined' ? null : new TextDecoder('windows-1252');
+const wideDecoder =
+  typeof TextDecoder === 'undefined' || new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1
+    ? null
+    : new TextDecoder('utf-16le');
+/** Below this many code units a decoder costs more than it saves. */
+const DECODE_FROM = 64;
+
+function slowText(units: Uint8Array | Uint16Array): string {
   if (units.length <= BLOCK) return String.fromCharCode.apply(null, units as unknown as number[]);
   let text = '';
   for (let p = 0; p < units.length; p += BLOCK) {
@@ -84,11 +99,27 @@ function textOf(units: Uint8Array | Uint16Array): string {
   return text;
 }
 
+/** Code units as text. */
+function textOf(units: Uint8Array | Uint16Array): string {
+  const n = units.length;
+  if (n < DECODE_FROM) return slowText(units);
+  if (units instanceof Uint8Array) {
+    if (!narrowDecoder) return slowText(units);
+    for (let p = 0; p < n; p++) if ((units[p] & 0xe0) === 0x80) return slowText(units);
+    return narrowDecoder.decode(units);
+  }
+  if (!wideDecoder) return slowText(units);
+  for (let p = 0; p < n; p++) if ((units[p] & 0xf800) === 0xd800) return slowText(units);
+  return wideDecoder.decode(units);
+}
+
 /** A text column in stretches of rows, filled front to back, with the cells written since. */
 export class PackedText {
   readonly rowCount: number;
   /** The stretches, in the order of their rows and without gaps. */
   readonly stretches: Stretch[] = [];
+  /** The column was computed again or dropped: these buffers are no longer what it holds. */
+  retired = false;
   /** Cells written after the column was computed (an edit of a cell the formula reads). */
   written: Map<number, string | null> | null = null;
   private last: Stretch | null = null;
@@ -196,6 +227,49 @@ export class PackedText {
     const to = this.blockAt[k + 1];
     return from === to ? null : this.blockText.slice(from, to);
   }
+
+  /**
+   * For a reader that can rule out many rows at once (find): the text of the rows from `index`
+   * to `spanUntil`, one after the other without anything between them, as they were computed
+   * (a cell written since is not in it; see `written`). Null where the column has no row. The
+   * rows of the span are then read from the same text by `get`.
+   */
+  span(index: number): string | null {
+    const stretch = this.stretchOf(index);
+    if (!stretch) return null;
+    const row = index - stretch.from;
+    if (this.blockIn !== stretch || row !== this.blockFirst) this.block(stretch, row);
+    this.spanUntil = index + this.blockRows;
+    return this.blockText;
+  }
+
+  /** After `span(index)`: the first row behind the span. */
+  spanUntil = 0;
+
+  /**
+   * For a writer of bytes (the CSV export): where the code units of a row are, without making
+   * text of them. False for a row that is not what the buffers hold (written since), is blank,
+   * or is stored wide; `rawBytes`, `rawFrom` and `rawEnd` are the row otherwise, a byte a code
+   * unit.
+   */
+  raw(index: number): boolean {
+    if (this.written !== null && this.written.has(index)) return false;
+    const stretch = this.stretchOf(index);
+    if (!stretch) return false;
+    const row = index - stretch.from;
+    const end = stretch.ends[row];
+    if (end >= WIDE) return false;
+    const from = row === 0 ? 0 : stretch.ends[row - 1] & END;
+    if (from === end) return false;
+    this.rawBytes = stretch.bytes;
+    this.rawFrom = from;
+    this.rawEnd = end;
+    return true;
+  }
+
+  rawBytes: Uint8Array = EMPTY;
+  rawFrom = 0;
+  rawEnd = 0;
 
   set(index: number, value: string | null): void {
     if (this.written === null) this.written = new Map();
