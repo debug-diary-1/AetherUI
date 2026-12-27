@@ -182,8 +182,8 @@ describe('<ae-grid> PDF export: a font of the page', () => {
       expect(titleOf(pdf, 2)).to.equal('?');
       expect(detail.replacedCharacters).to.equal(3);
     });
-    expect(seen.length).to.equal(1);
-    expect(seen[0]).to.contain('3 characters are not in the fonts of the file');
+    // The font is the caller's: what it lacks is in the event and announced, not in the console.
+    expect(seen).to.deep.equal([]);
     expect(live()).to.equal('3 replaced');
     // A character beyond the basic plane needs a font that maps all of Unicode.
     const wide = makeFont({
@@ -278,8 +278,7 @@ describe('<ae-grid> PDF export: a font of the page', () => {
       expect(detail.replacedCharacters).to.equal(0);
       expect(detail.unshapedCharacters).to.equal(8 + 5 + 9 + 6);
     });
-    expect(seen.length).to.equal(1);
-    expect(seen[0]).to.contain('28 characters belong to scripts that need shaping');
+    expect(seen).to.deep.equal([]);
     expect(live()).to.equal(
       'Exported to PDF; 28 characters of scripts that need shaping are not drawn as they are written',
     );
@@ -413,12 +412,14 @@ describe('<ae-grid> PDF export: a font is hostile input', () => {
     expect(`${embedded > 20} ${refused > 20}`, `${embedded} embedded, ${refused} refused`).to.equal(
       'true true',
     );
-    // A font that is refused says why; one whose character map is damaged loses characters.
+    // A font that is refused says why, and the standard fonts that take its place then lack
+    // the characters of the text; a font that is embedded with a damaged character map loses
+    // characters without a word in the console (the event counts them).
     expect(
       seen.filter(
         (each) =>
           !each.includes('exportPdf options.font') &&
-          !each.includes('are not in the fonts of the file'),
+          !each.includes('are not in the standard fonts of the file'),
       ),
     ).to.deep.equal([]);
     expect(performance.now() - start < 30000).to.equal(true);

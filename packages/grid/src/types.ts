@@ -1335,7 +1335,9 @@ export interface AeGridPdfExportOptions extends AeGridExportOptions {
    * Pages the file holds at most. Default 2,000; a whole number from 1 to 50,000 (0 is taken
    * as 1, a larger number as 50,000, 2.7 as 2; each with a console warning). Rows that
    * would need more pages are left out: `truncated` is `true` in `ae-grid-export`, and it is
-   * announced. `ae-grid-export-start` says beforehand how many pages the rows take.
+   * announced. The console is told as well when this option is absent; a number here, the
+   * default included, says that the caller knows the limit and reads `truncated`.
+   * `ae-grid-export-start` says beforehand how many pages the rows take.
    */
   maxPages?: number;
   /** Break long text into lines instead of cutting it with an ellipsis. Default `false`. */
@@ -1380,7 +1382,8 @@ export interface AeGridExportEventDetail {
   pageCount?: number;
   /**
    * PDF only: characters that the fonts of the file do not have and that were written as `?`
-   * (see the README for the characters a PDF can show).
+   * (see the README for the characters a PDF can show). Announced; logged to the console as
+   * well when the fonts are the standard ones, not when a `font` was given.
    */
   replacedCharacters?: number;
   /**

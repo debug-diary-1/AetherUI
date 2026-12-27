@@ -383,7 +383,7 @@ export const PdfLimits = {
     docs: {
       description: {
         story:
-          'A PDF is read and printed, so it holds at most **2,000 pages** unless `maxPages` asks for another number (1 to 50,000). Rows that would need more pages are left out, and the export says so: `truncated` in `ae-grid-export`, an announcement, a console warning. Before a file is built the grid fires the cancelable **`ae-grid-export-start`** with `{ format, rowCount, columnCount, truncated }` and, for a PDF, `pageCount`: the pages the rows would take whatever `maxPages` is. Nothing has been read at that point. `preventDefault()` stops the export, and its promise rejects with an `AbortError`: this is where a page asks first, or refuses a file that would be cut short, as the switch here does.',
+          'A PDF is read and printed, so it holds at most **2,000 pages** unless `maxPages` asks for another number (1 to 50,000). Rows that would need more pages are left out, and the export says so: `truncated` in `ae-grid-export`, an announcement, and a console warning when the call gave no `maxPages` (an export from the menu shows a notice instead). Before a file is built the grid fires the cancelable **`ae-grid-export-start`** with `{ format, rowCount, columnCount, truncated }` and, for a PDF, `pageCount`: the pages the rows would take whatever `maxPages` is. Nothing has been read at that point. `preventDefault()` stops the export, and its promise rejects with an `AbortError`: this is where a page asks first, or refuses a file that would be cut short, as the switch here does.',
       },
     },
   },

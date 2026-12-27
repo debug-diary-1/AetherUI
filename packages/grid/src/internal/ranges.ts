@@ -1781,6 +1781,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     rows: number,
     truncated: boolean,
     extra?: Partial<AeGridExportEventDetail>,
+    /**
+     * What the console is told about a file that was cut short. `null`: nothing, because the
+     * limit that cut it is one the caller set in the call (`maxPages`). The console is for
+     * input the grid changed or refused and for a loss the caller did not choose; what the
+     * call asked for is in `ae-grid-export` and announced, and that is enough.
+     */
+    cut: string | null = 'the limit was reached',
   ): Blob {
     const h = host as GridHost;
     // Stopped while the last parts of the file were written (after the last pause of the walk):
@@ -1801,7 +1808,7 @@ export function rangesLayer(): GridLayer & RangesApi {
         ? h.msg('exportTruncated', { count: count(rows), format: label })
         : h.msg('exported', { count: count(rows), format: label }, rows),
     );
-    if (truncated) warn(`export to ${label} stopped after ${rows} rows: the limit was reached`);
+    if (truncated && cut !== null) warn(`export to ${label} stopped after ${rows} rows: ${cut}`);
     if (plan.downloadFileName !== null) download(blob, fileName(plan.downloadFileName, format));
     return blob;
   }
@@ -2085,27 +2092,50 @@ export function rangesLayer(): GridLayer & RangesApi {
     const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
     const replaced = writer.replaced;
     const unshaped = writer.unshaped;
-    const done = finishExport('pdf', blob, plan, walked.rows, walked.stopped, {
-      pageCount: writer.pageCount,
-      replacedCharacters: replaced,
-      unshapedCharacters: unshaped,
-      tagged,
-    });
+    // A file that stopped at its page limit: the console says so only when nobody set that
+    // limit (the default, or a `maxPages` that was not a number and gave the default). A
+    // number in the call, the default itself or one that was clamped (which has its own
+    // warning), is the caller's limit: `truncated` reports what was asked for. The limit of
+    // cells is nobody's choice and is always said.
+    const pages = raw.maxPages;
+    const chosen = typeof pages === 'number' && !Number.isNaN(pages);
+    const done = finishExport(
+      'pdf',
+      blob,
+      plan,
+      walked.rows,
+      walked.stopped,
+      {
+        pageCount: writer.pageCount,
+        replacedCharacters: replaced,
+        unshapedCharacters: unshaped,
+        tagged,
+      },
+      !writer.full
+        ? undefined
+        : chosen
+          ? null
+          : `the file holds ${maxPages} pages unless maxPages says otherwise`,
+    );
     // Never silently: the reader of the file sees `?`, or letters that are not joined; the
-    // person who exports is told how many (in place of the plain "exported" announcement).
+    // person who exports is told how many (in place of the plain "exported" announcement), and
+    // `ae-grid-export` reports both counts.
     const told: string[] = [];
     if (replaced > 0) {
       told.push(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
-      warn(
-        `export to PDF: ${replaced} characters are not in the fonts of the file and were written as "?"`,
-      );
+      // The console too, when the fonts are the standard ones nobody chose (no `font`, or one
+      // that could not be used): the remedy is a font. With a font of the caller's the loss
+      // is what the call asked for.
+      if (!font) {
+        warn(
+          `export to PDF: ${replaced} characters are not in the standard fonts of the file and were written as "?"; give exportPdf() a font that has them`,
+        );
+      }
     }
     if (unshaped > 0) {
       // The text is in the file and can be searched, but it does not look as it is written.
+      // Only a font of the caller's writes such characters at all, so the console is silent.
       told.push(h.msg('pdfUnshaped', { count: count(unshaped) }, unshaped));
-      warn(
-        `export to PDF: ${unshaped} characters belong to scripts that need shaping (letters that join, stack or change places); each was written as a glyph of its own`,
-      );
     }
     if (told.length > 0) announce(told.join('\n'));
     return done;

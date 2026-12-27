@@ -7,6 +7,7 @@ import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridExportEventDetail, AeGridExportStartEventDetail } from '../src/index';
 import { SCHEMES, contrast, resetScheme, scan, useScheme } from './accessibility';
 import { readPdf } from './files';
+import { boxes, makeFont } from './fonts';
 import { mount, press, root } from './helpers';
 import { keyPress, mouseClick as mouse, viewport } from './input';
 
@@ -146,8 +147,8 @@ const noticeButton = (grid: AeGrid) =>
   root(grid).querySelector<HTMLButtonElement>('[part~="export-cancel"]');
 
 /** Choose an item of the Export submenu, as a person does from a cell. */
-async function fromMenu(grid: AeGrid, format: Format): Promise<void> {
-  const target = grid.getCellElement(1, 'city') as HTMLElement;
+async function fromMenu(grid: AeGrid, format: Format, column = 'city'): Promise<void> {
+  const target = grid.getCellElement(1, column) as HTMLElement;
   const box = target.getBoundingClientRect();
   target.dispatchEvent(
     new MouseEvent('contextmenu', {
@@ -677,5 +678,108 @@ describe('<ae-grid> export: number options outside their range', () => {
       '[ae-grid] exportPdf options.signal must be an AbortSignal, got {"aborted":true}; the export cannot be stopped',
     ]);
     expect((await readPdf(blob as Blob)).pages.length).to.equal(1);
+  });
+});
+
+describe('<ae-grid> export: what the console is told', () => {
+  const paper = { pageSize: { width: 144, height: 144 }, tagged: false };
+
+  it('says that a default cut a PDF short, and nothing when the caller set the limit', async () => {
+    const grid = await mount({ columns: [columns[0]], data: plain(9000), rowId: 'id' });
+    const seen = exportsOf(grid);
+    // The limit is the caller's: the file says that it is cut, the console does not.
+    const chosen = await warnings(() => grid.exportPdf({ ...paper, maxPages: 3 }));
+    expect(seen.done[0]).to.include({ pageCount: 3, truncated: true });
+    expect(chosen).to.deep.equal([]);
+    // The default, said out loud, is the caller's limit too.
+    const said = await warnings(() => grid.exportPdf({ ...paper, maxPages: 2000 }));
+    expect(seen.done[1]).to.include({ pageCount: 2000, truncated: true });
+    expect(said).to.deep.equal([]);
+    // Nobody chose: the console names the limit and the option.
+    const silent = await warnings(() => grid.exportPdf(paper));
+    expect(seen.done[2]).to.include({ pageCount: 2000, truncated: true });
+    expect(silent).to.deep.equal([
+      `[ae-grid] export to PDF stopped after ${seen.done[2].rowCount} rows: the file holds 2000 pages unless maxPages says otherwise`,
+    ]);
+    // A limit that was not understood is not a choice. (Other paper: a message is said once.)
+    const other = { ...paper, pageSize: { width: 150, height: 160 } };
+    const wrong = await warnings(() => grid.exportPdf({ ...other, maxPages: 'many' }));
+    expect(seen.done[3]).to.include({ pageCount: 2000, truncated: true });
+    expect(seen.done[3].rowCount).not.to.equal(seen.done[2].rowCount);
+    expect(wrong).to.deep.equal([
+      '[ae-grid] exportPdf options.maxPages must be a number, got "many"; using 2000',
+      `[ae-grid] export to PDF stopped after ${seen.done[3].rowCount} rows: the file holds 2000 pages unless maxPages says otherwise`,
+    ]);
+    // A limit that was moved into its range is one: the warning about the number is all.
+    const moved = await warnings(() => grid.exportPdf({ ...paper, maxPages: -8 }));
+    expect(seen.done[4]).to.include({ pageCount: 1, truncated: true });
+    expect(moved).to.deep.equal([
+      '[ae-grid] exportPdf options.maxPages must be between 1 and 50000, got -8; using 1',
+    ]);
+  });
+
+  it('says nothing about a PDF from the menu that its page limit cut, and shows it', async () => {
+    // Some 2,300 pages of the default paper: more than a file from the menu holds.
+    const count = 100_000;
+    const grid = await mount({
+      columns: [columns[0]],
+      data: { rowCount: count, columns: { id: Float64Array.from({ length: count }, (_, i) => i) } },
+      locale: 'en-US',
+    });
+    const seen = exportsOf(grid);
+    const files = downloads();
+    try {
+      const said = await warnings(async () => {
+        await fromMenu(grid, 'pdf', 'id');
+        await until(() => seen.done.length === 1, 'the export', 20_000);
+      });
+      expect(seen.done[0]).to.include({ pageCount: 2000, truncated: true });
+      expect(said).to.deep.equal([]);
+      // The person at the grid is told, where it is seen and where it is heard.
+      const text = `Exported the first ${seen.done[0].rowCount.toLocaleString('en-US')} rows to PDF; the rest did not fit`;
+      expect(noticeText(grid)).to.equal(text);
+      expect(live()).to.equal(text);
+      await keyPress('Escape');
+      await until(() => notice(grid) === null, 'the notice to close');
+      // The same rows from code, without a limit in the call: the console names the option.
+      const coded = await warnings(() => grid.exportPdf());
+      expect(seen.done[1]).to.include({ pageCount: 2000, truncated: true });
+      expect(coded).to.deep.equal([
+        `[ae-grid] export to PDF stopped after ${seen.done[1].rowCount} rows: the file holds 2000 pages unless maxPages says otherwise`,
+      ]);
+    } finally {
+      files.restore();
+    }
+  });
+
+  it('says that characters were replaced only when no font was given, and never counts shaping', async () => {
+    const grid = await mount({
+      columns: [
+        { id: 'id', header: 'Id', width: 90 },
+        { id: 'city', header: 'City', width: 200 },
+      ],
+      data: [
+        { id: 1, city: 'Київ' },
+        { id: 2, city: 'שלום' },
+      ],
+      rowId: 'id',
+      locale: 'en-US',
+    });
+    const seen = exportsOf(grid);
+    // The standard fonts lost eight characters, and nothing in the call says that it knows.
+    const standard = await warnings(() => grid.exportPdf());
+    expect(seen.done[0].replacedCharacters).to.equal(8);
+    expect(standard).to.deep.equal([
+      '[ae-grid] export to PDF: 8 characters are not in the standard fonts of the file and were written as "?"; give exportPdf() a font that has them',
+    ]);
+    // A font was given: what it lacks and what cannot be shaped are in the event, announced,
+    // and not in the console.
+    const font = makeFont({ glyphs: boxes(' ?.…-0123456789IdCityPage ofשלום') });
+    const own = await warnings(() => grid.exportPdf({ font }));
+    expect(seen.done[1]).to.include({ replacedCharacters: 4, unshapedCharacters: 4 });
+    expect(own).to.deep.equal([]);
+    expect(live()).to.equal(
+      'Exported to PDF; 4 characters are not in its fonts and were written as ?\nExported to PDF; 4 characters of scripts that need shaping are not drawn as they are written',
+    );
   });
 });
