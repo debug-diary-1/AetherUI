@@ -43,6 +43,7 @@ import type {
 import { ROW_DATA, ROW_GROUP, ROW_TOTAL } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { toBooleanKey, toStringKey } from './pipeline.js';
+import { fromClass, holdsFocus, pressTracker } from './press.js';
 import { markTreeCell, pressedTreeToggle, unmarkTreeCell } from './tree-cell.js';
 import { describe, warn } from './warn.js';
 
@@ -301,11 +302,19 @@ export function groupingLayer(): GroupingLayer {
   /** The band below the scrolling rows that shows the total row; made when a total is first shown. */
   let totalBand: HTMLElement | null = null;
   /** The element that carries this layer's listeners while connected. */
-  /** The click that ends a press on a tree toggle must not select the row. */
+  /** Presses on a toggle that were acted on when the pointer went down. */
+  const press = pressTracker();
   const onClickCapture = (event: Event): void => {
-    if (!swallowClick) return;
-    swallowClick = false;
-    event.stopPropagation();
+    const ended = press.ends();
+    if (swallowClick) {
+      // The click that ends a press on a tree toggle must not select the row.
+      swallowClick = false;
+      event.stopPropagation();
+      return;
+    }
+    // A click that no press came before (`click()`, assistive technology) opens or closes the
+    // row like a press does; which control it is on follows from its target.
+    if (!ended) clickToggle(event as MouseEvent);
   };
   let integers: Intl.NumberFormat | null = null;
   let integersLocale = '\u0000';
@@ -1119,9 +1128,33 @@ export function groupingLayer(): GroupingLayer {
   }
 
   function onToggle(event: Event): boolean {
-    return event
-      .composedPath()
-      .some((target) => target instanceof HTMLElement && target.classList.contains('group-toggle'));
+    return fromClass(event, 'group-toggle');
+  }
+
+  /** A click on the toggle of a group row or a tree row, without a press before it. */
+  function clickToggle(event: MouseEvent): void {
+    const d = live();
+    const h = host;
+    if (!d || !h || event.button !== 0) return;
+    const i = rowIndexOf(event);
+    if (i < 0 || i >= h.view.rowCount) return;
+    if (d.tree) {
+      if (!fromClass(event, 'tree-toggle')) return;
+      const colId = treeColumnId();
+      if (colId === undefined || !locate(i) || d.childCount[locNode] === 0) return;
+      const node = locNode;
+      // Like the click of a press on the toggle: it selects no row and edits no cell.
+      event.stopPropagation();
+      h.setActive(i, colId, holdsFocus(h.body));
+      setNode(node, open[node] === 0, 'user');
+      return;
+    }
+    if (h.view.kindAt(i) === ROW_DATA || !onToggle(event)) return;
+    if (!locate(i) || locOffset !== 0) return;
+    const node = locNode;
+    const colId = h.active?.col.col.id ?? h.layout.cols[0]?.col.id;
+    if (colId !== undefined) h.setActive(i, colId, holdsFocus(h.body));
+    setNode(node, open[node] === 0, 'user');
   }
 
   const onDoubleClick = (event: MouseEvent): void => {
@@ -1326,6 +1359,7 @@ export function groupingLayer(): GroupingLayer {
       const d = live();
       const h = host;
       swallowClick = false;
+      press.begin();
       if (d && h && d.tree) {
         // A press on the toggle in front of a tree cell's text.
         if (!hit || hit.row < 0 || event.button !== 0 || hit.col.col.id !== treeColumnId()) {
@@ -1340,6 +1374,7 @@ export function groupingLayer(): GroupingLayer {
         window.addEventListener('pointerup', () => setTimeout(() => (swallowClick = false), 0), {
           once: true,
         });
+        press.acted();
         setNode(node, open[node] === 0, 'user');
         return true;
       }
@@ -1350,6 +1385,7 @@ export function groupingLayer(): GroupingLayer {
       if (colId === undefined) return false;
       h.setActive(i, colId, true);
       if (onToggle(event) && locate(i) && locOffset === 0) {
+        press.acted();
         setNode(locNode, open[locNode] === 0, 'user');
       }
       return true;

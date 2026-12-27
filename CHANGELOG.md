@@ -90,6 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `ae-datatable` page footer follows filtering and page size changes instead of showing the counts from the last data assignment.
 - `ae-grid`: "Filter by this value" on a cell of a boolean column that holds `1` or `0` filters for what the cell shows. It read only `true` and `'true'` as yes, so a cell holding `1` set the filter to `false` and hid its own row.
 - `ae-grid`: `ae-grid-export-start` announces the number of pages a PDF then has. It counted every page with the room of the first one, which has the title above its rows, so a file with a title was announced with about 5 % more pages than it got. The detail gains `pageCountExact`: `true` when `pageCount` is the count of the file, `false` when it is an estimate (`wrap`, `groupPageBreaks`, several cell ranges, rows over the cell limit).
+- `ae-grid`: the toggle of a group row or a tree row (also of a server's groups, tree and pivot) and the Retry button of rows that failed to load answer every activation of their element. They acted only when a pointer went down on them, so `click()` and a click without coordinates, as voice control and switch access send it, did nothing. A click is now recognised by its target.
 
 ## [0.4.1] - 2026-12-17
 

@@ -15,6 +15,7 @@ import { ROW_DATA, ROW_SERVER_GROUP, ROW_SERVER_TOTAL } from './contracts.js';
 import type { MessageKey } from './messages.js';
 import { LOADED } from './server-store.js';
 import type { Level, RowMeta, ServerStore } from './server-store.js';
+import { fromClass, holdsFocus, pressTracker } from './press.js';
 import { markTreeCell, pressedTreeToggle, unmarkTreeCell } from './tree-cell.js';
 
 /** Narrowest the label of a group row gets when aggregates follow it. */
@@ -70,6 +71,8 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
   let totalBand: HTMLElement | null = null;
   let bandShown = false;
   let swallowClick = false;
+  /** Presses on a toggle that were acted on when the pointer went down. */
+  const press = pressTracker();
   let integers: Intl.NumberFormat | null = null;
   let integersLocale = '\u0000';
 
@@ -428,14 +431,13 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
   }
 
   function onToggle(event: Event): boolean {
-    return event
-      .composedPath()
-      .some((target) => target instanceof HTMLElement && target.classList.contains('group-toggle'));
+    return fromClass(event, 'group-toggle');
   }
 
   function pointerdown(event: PointerEvent, hit: CellRef | null, rowIndex: number): boolean {
     const s = ctx.store();
     swallowClick = false;
+    press.begin();
     if (!s || !s.view.serverLevels) return false;
     if (treeRows(s)) {
       // A press on the toggle in front of the text of the first cell.
@@ -452,6 +454,7 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
       window.addEventListener('pointerup', () => setTimeout(() => (swallowClick = false), 0), {
         once: true,
       });
+      press.acted();
       ctx.toggle(level, index, !level.open.has(index));
       return true;
     }
@@ -464,9 +467,38 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
     if (kind === ROW_SERVER_GROUP && onToggle(event) && s.locate(rowIndex)) {
       const level = s.locLevel;
       const index = s.locIndex;
+      press.acted();
       ctx.toggle(level, index, !level.open.has(index));
     }
     return true;
+  }
+
+  /** A click on the toggle of a tree row or a group row, without a press before it. */
+  function clickToggle(event: MouseEvent): void {
+    const s = ctx.store();
+    if (!s || !s.view.serverLevels || event.button !== 0) return;
+    const i = rowIndexOf(event);
+    if (i < 0 || i >= h.view.rowCount) return;
+    if (treeRows(s)) {
+      if (!fromClass(event, 'tree-toggle')) return;
+      const colId = treeColumnId();
+      if (colId === undefined || !s.locate(i)) return;
+      const level = s.locLevel;
+      const index = s.locIndex;
+      const meta = s.metaAt(level, index);
+      if (!meta || meta.kids === 0 || !s.canHold(level)) return;
+      // Like the click of a press on the toggle: it selects no row and edits no cell.
+      event.stopPropagation();
+      h.setActive(i, colId, holdsFocus(h.body));
+      ctx.toggle(level, index, !level.open.has(index));
+      return;
+    }
+    if (h.view.kindAt(i) !== ROW_SERVER_GROUP || !onToggle(event) || !s.locate(i)) return;
+    const level = s.locLevel;
+    const index = s.locIndex;
+    const colId = h.active?.col.col.id ?? h.layout.cols[0]?.col.id;
+    if (colId !== undefined) h.setActive(i, colId, holdsFocus(h.body));
+    ctx.toggle(level, index, !level.open.has(index));
   }
 
   function rowIndexOf(event: Event): number {
@@ -489,13 +521,19 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
     const index = s.locIndex;
     ctx.toggle(level, index, !level.open.has(index));
   });
-  // The click that ends a press on a tree toggle must not select the row.
   h.body.addEventListener(
     'click',
     (event) => {
-      if (!swallowClick) return;
-      swallowClick = false;
-      event.stopPropagation();
+      const ended = press.ends();
+      if (swallowClick) {
+        // The click that ends a press on a tree toggle must not select the row.
+        swallowClick = false;
+        event.stopPropagation();
+        return;
+      }
+      // A click that no press came before (`click()`, assistive technology) opens or closes
+      // the row like a press does; which control it is on follows from its target.
+      if (!ended) clickToggle(event);
     },
     true,
   );
