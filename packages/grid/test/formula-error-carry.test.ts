@@ -269,27 +269,48 @@ describe('an error in a calculated cell is carried into the cells that read it',
     });
 
     it('shows the same marker as the reader of a column that could not be computed at all', async () => {
-      const grid = await mount({
-        columns: [
-          ...base,
-          { id: 'broken', type: 'number', formula: '[n] +' },
-          { id: 'whole', type: 'number', formula: '[broken] + 1' },
-          { id: 'a', type: 'number', formula: '[n] / [d]' },
-          { id: 'cell', type: 'number', formula: '[a] + 1' },
-        ],
-        data: rows(),
-        rowId: 'id',
-      });
+      const grid = await mount(
+        {
+          columns: [
+            ...base,
+            { id: 'broken', type: 'number', formula: '[n] +' },
+            { id: 'whole', type: 'number', formula: '[broken] + 1' },
+            { id: 'nowhere', type: 'number', formula: '[nope] + 1' },
+            { id: 'lost', type: 'text', formula: 'CONCAT([nowhere], "!")' },
+            { id: 'round', type: 'number', formula: '[round] + 1' },
+            { id: 'turned', type: 'text', formula: 'CONCAT([round], "!")' },
+            { id: 'a', type: 'number', formula: '[n] / [d]' },
+            { id: 'cell', type: 'number', formula: '[a] + 1' },
+          ],
+          data: rows(),
+          rowId: 'id',
+        },
+        { width: 2400, height: 400 },
+      );
       // A column in error is an issue of the column and of its readers; a cell in error is not.
-      expect(issues(grid)).to.deep.equal(['broken: syntax', 'whole: depends-on-error']);
-      expect(await exported(grid, ['whole', 'cell'])).to.deep.equal([
-        [CARRIED, '5'],
-        [CARRIED, CARRIED],
-        [CARRIED, '2'],
-        [CARRIED, '2'],
-        [CARRIED, '2'],
-        [CARRIED, '3'],
+      expect(issues(grid)).to.deep.equal([
+        'broken: syntax',
+        'whole: depends-on-error',
+        'nowhere: unknown-column',
+        'lost: depends-on-error',
+        'round: cycle',
+        'turned: depends-on-error',
       ]);
+      expect(await exported(grid, ['whole', 'lost', 'turned', 'cell'])).to.deep.equal([
+        [CARRIED, CARRIED, CARRIED, '5'],
+        [CARRIED, CARRIED, CARRIED, CARRIED],
+        [CARRIED, CARRIED, CARRIED, '2'],
+        [CARRIED, CARRIED, CARRIED, '2'],
+        [CARRIED, CARRIED, CARRIED, '2'],
+        [CARRIED, CARRIED, CARRIED, '3'],
+      ]);
+      // Each says its own reason.
+      expect(grid.getCellElement(1, 'whole')?.getAttribute('aria-description')).to.equal(
+        'The formula reads the column "broken", which cannot be computed',
+      );
+      expect(grid.getCellElement(1, 'cell')?.getAttribute('aria-description')).to.equal(
+        'A cell this formula reads holds an error',
+      );
     });
   });
 

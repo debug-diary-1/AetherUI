@@ -161,9 +161,10 @@ export function formulasLayer(): FormulasLayer {
             description = whole;
           } else if (whole !== undefined && shown.startsWith('#')) description = whole;
           else if (shown.startsWith('#') && ROW_MESSAGES[shown]) {
-            // By the row's own code: text that reads like a marker is a value.
+            // By the row's own code: text that reads like a marker is a value. (A cell painted
+            // earlier whose row is not held any more is described by what it shows.)
             const code = (pipeline as Pipeline).calcCode(entry.col, grid.view.sourceAt(row));
-            if (code > 0 && ROW_MARKERS[code] === shown) description = text(ROW_MESSAGES[shown]);
+            if (code < 0 || ROW_MARKERS[code] === shown) description = text(ROW_MESSAGES[shown]);
           }
         }
         // The description is this layer's piece of the attribute; a note keeps its own.
