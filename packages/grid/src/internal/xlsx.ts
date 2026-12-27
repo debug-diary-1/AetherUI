@@ -220,9 +220,11 @@ export class ZipWriter {
     return this.open;
   }
 
-  /** Drop the file that is being written: the archive will not be finished. */
+  /** Drop the file that is being written and what was written: the archive will not be finished. */
   cancel(): void {
     this.open?.cancel();
+    this.open = null;
+    this.parts = [];
   }
 
   /** Append a finished file: local header, then its data. */
@@ -287,7 +289,10 @@ export class ZipWriter {
     view.setUint32(16, start, true);
     this.parts.push(end);
     this.offset += size + end.length;
-    return this.parts;
+    // The parts are the caller's from here on.
+    const parts = this.parts;
+    this.parts = [];
+    return parts;
   }
 }
 

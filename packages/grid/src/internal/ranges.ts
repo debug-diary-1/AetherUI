@@ -38,7 +38,7 @@ import {
   walkChunked,
   walkSync,
 } from './cell-io.js';
-import { Slicer, abortError, abortable } from './chunked.js';
+import { Slicer, abortError, abortable, fileOf } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
   CellNote,
@@ -1913,7 +1913,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       maxRows,
       progressReporter('csv', plan.rows),
     );
-    const blob = new Blob(writer.finish(), { type: 'text/csv;charset=utf-8' });
+    const blob = await fileOf(writer.finish(), 'text/csv;charset=utf-8');
     return finishExport('csv', blob, plan, walked.rows, walked.stopped);
   }
 
@@ -1955,10 +1955,10 @@ export function rangesLayer(): GridLayer & RangesApi {
         maxRows,
         progressReporter('xlsx', plan.rows),
       );
-      const parts = await writer.finish();
-      const blob = new Blob(parts, {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
+      const blob = await fileOf(
+        await writer.finish(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
       return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
     } finally {
       plan.signal?.removeEventListener('abort', stop);
@@ -2155,7 +2155,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       progressReporter('pdf', plan.rows),
     );
     const parts = await writer.finish(() => (slicer.due ? slicer.pause() : null));
-    const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
+    const blob = await fileOf(parts as BlobPart[], 'application/pdf');
     const replaced = writer.replaced;
     const unshaped = writer.unshaped;
     // A file that stopped at its page limit: the console says so only when nobody set that

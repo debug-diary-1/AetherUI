@@ -82,12 +82,21 @@ const encoder = new TextEncoder();
  * The bytes of a file that is written piece by piece, handed over as they come. A `Blob` made
  * from hundreds of megabytes of strings or arrays at the end of an export is one task of that
  * size (the strings are encoded, the arrays copied, all at once), and until then the page
- * holds every piece. Here the bytes are gathered in one buffer of some megabytes that is used
- * again and again; each time it is full it becomes a `Blob`, which copies it and which the
- * browser keeps outside the page's memory. The file is a `Blob` of those: made in no time,
- * with the same bytes in the same order. Nothing is left behind for the garbage collector
- * either, whose full collections are long tasks of their own on a page that holds a million
- * rows.
+ * holds every piece. Here the bytes are gathered in a buffer of some megabytes; each time it is
+ * full it becomes a `Blob`, which copies it and which the browser keeps outside the page's
+ * memory. The file is a `Blob` of those: made in no time, with the same bytes in the same
+ * order.
+ *
+ * **Every piece is gathered in a buffer of its own.** The bytes of a `Blob` are given back when
+ * the garbage collector finds the `Blob` unused, and by nothing else: there is no way to close
+ * one. The collector runs when the memory it counts has grown, and it does not count what a
+ * `Blob` holds. A writer that fills one buffer again and again adds nothing it counts, so on a
+ * page that makes little other garbage no collection comes, the files of earlier exports stay
+ * in the browser's store although nothing refers to them, and after two gigabytes of them a
+ * browser that keeps them in memory has no room for the next (the `Blob` is made all the same,
+ * with its size, and cannot be read). A buffer that is let go when its piece is handed over is
+ * garbage of the size of the piece: the collector then sees a file grow at about the rate the
+ * store does, and collects, which takes the files nobody holds with it.
  */
 export class FileParts {
   private parts: BlobPart[] = [];
@@ -100,8 +109,7 @@ export class FileParts {
     let buffer = this.buffer;
     if (buffer && this.used + bytes > buffer.length) {
       this.fold();
-      // A small file never asks for more than the first, small buffer.
-      if (buffer.length < FILE_PIECE) buffer = this.buffer = null;
+      buffer = null;
     }
     if (!buffer) {
       const large = this.parts.length > 0 || bytes > FIRST_PIECE;
@@ -157,23 +165,46 @@ export class FileParts {
 
   private fold(): void {
     if (this.used === 0 || !this.buffer) return;
-    // The constructor copies what it is given, so the buffer is free again.
     this.parts.push(new Blob([this.buffer.subarray(0, this.used) as BlobPart]));
     this.used = 0;
+    // The constructor copied the bytes. The buffer is not used again: see the class.
+    this.buffer = null;
   }
 
   /**
    * Everything that was added, in order, as the parts of one `Blob`. What the buffer holds at
-   * the end is a part as it is (a file of less than the buffer is that one part).
+   * the end is a part as it is (a file of less than the buffer is that one part). The parts
+   * are the caller's from here on: nothing of them is kept.
    */
   finish(): BlobPart[] {
-    if (this.buffer && this.used > 0) {
-      this.parts.push(this.buffer.subarray(0, this.used) as BlobPart);
-    }
+    const parts = this.parts;
+    if (this.buffer && this.used > 0) parts.push(this.buffer.subarray(0, this.used) as BlobPart);
+    this.parts = [];
     this.buffer = null;
     this.used = 0;
-    return this.parts;
+    return parts;
   }
+}
+
+/**
+ * The file of an export: one `Blob` of its parts, which are let go (the `Blob` holds what it
+ * needs of them). A browser that has no room left for the bytes makes the `Blob` all the same,
+ * with the right size, and fails when it is read. So the last byte is read here: the read
+ * waits until the browser has taken every part, and rejects when it could not. The export
+ * then fails instead of handing over a file nobody can read or save.
+ */
+export async function fileOf(parts: BlobPart[], type: string): Promise<Blob> {
+  const blob = new Blob(parts, { type });
+  parts.length = 0;
+  if (blob.size === 0) return blob;
+  try {
+    await blob.slice(blob.size - 1).arrayBuffer();
+  } catch {
+    throw new Error(
+      `[ae-grid] the browser could not keep the exported file of ${blob.size} bytes: it has no room left for it`,
+    );
+  }
+  return blob;
 }
 
 export class Slicer {
