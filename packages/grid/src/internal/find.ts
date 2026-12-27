@@ -47,6 +47,12 @@ interface Spec {
 
 interface Matcher {
   test(text: string): boolean;
+  /**
+   * Whether the query occurs anywhere in a text made of the texts of many cells, one after the
+   * other: where it does not, none of those cells passes `test`. Absent for a query that could
+   * match what is not in such a text (see `spanRule`).
+   */
+  within?(text: string): boolean;
   /** Start and end offsets of the matching pieces of a text that passes `test`. */
   pieces(text: string): number[];
 }
@@ -101,15 +107,31 @@ function toJson(spec: Spec): AeGridFind {
  * query, so the offsets it reports are offsets into the cell's own text (lower-casing a string can
  * change its length). An escaped literal cannot backtrack.
  */
+/**
+ * Whether a query can be ruled out for many cells at once by looking for it in their texts put
+ * one after the other (`Matcher.within`). Not one with half a surrogate pair, which next to the
+ * end of another cell's text can become a whole character, and not one with the mark that a
+ * long text is cut with for display, which is in no value.
+ */
+function spanRule(query: string): boolean {
+  return !/[\ud800-\udfff\u2026]/.test(query);
+}
+
+/** Rows that are read one after the other before find reads a calculated text column in spans. */
+const SPAN_RUN = 4;
+
 function makeMatcher(spec: Spec): Matcher | null {
   const query = spec.query;
   if (query === '') return null;
+  const joined = spanRule(query);
   if (spec.matchCase) {
+    const within = joined ? (text: string) => text.includes(query) : undefined;
     if (spec.wholeCell) {
-      return { test: (text) => text === query, pieces: (text) => [0, text.length] };
+      return { test: (text) => text === query, within, pieces: (text) => [0, text.length] };
     }
     return {
       test: (text) => text.includes(query),
+      within,
       pieces(text) {
         const out: number[] = [];
         let at = text.indexOf(query);
@@ -124,9 +146,11 @@ function makeMatcher(spec: Spec): Matcher | null {
   const escaped = query.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   let test: RegExp;
   let all: RegExp;
+  let any: RegExp;
   try {
     test = new RegExp(spec.wholeCell ? `^(?:${escaped})$` : escaped, 'iu');
     all = new RegExp(escaped, 'giu');
+    any = new RegExp(escaped, 'iu');
   } catch {
     // A lone surrogate cannot be part of a Unicode pattern: compare lower-cased text instead.
     const lower = query.toLowerCase();
@@ -138,6 +162,7 @@ function makeMatcher(spec: Spec): Matcher | null {
   }
   return {
     test: (text) => test.test(text),
+    within: joined ? (text) => any.test(text) : undefined,
     pieces(text) {
       if (spec.wholeCell) return [0, text.length];
       const out: number[] = [];
@@ -631,6 +656,60 @@ function cellTests(
       const text = h.displayText(source, col);
       return text !== '' && matcher.test(text);
     };
+    // Calculated text that is kept in buffers (packed-text.ts) and shown as it is: where the
+    // rows are read in their order, a span of them is one text, and a query that is nowhere in
+    // it is in none of its cells. A cell shows its value, cut when it is very long, so what
+    // matches a cell is in its value. The rows that do not show what the span holds (a row in
+    // error shows its marker, a written cell its new text) are asked one by one, and so are all
+    // rows of a span the query does occur in.
+    const within = matcher.within;
+    if (
+      within &&
+      col.formula !== undefined &&
+      col.type === 'text' &&
+      col.format === null &&
+      !col.cell &&
+      !col.special &&
+      h.shownSource.packed
+    ) {
+      let version = -1;
+      let previous = -2;
+      let run = 0;
+      let from = 0;
+      let until = 0;
+      let clear = false;
+      return (source) => {
+        if (version !== h.contentVersion) {
+          version = h.contentVersion;
+          until = 0;
+          run = 0;
+        }
+        if (source >= from && source < until) return clear ? false : general(source);
+        run = source === previous + 1 ? run + 1 : 0;
+        previous = source;
+        if (run < SPAN_RUN) return general(source);
+        const packed = h.shownSource.packed?.(col);
+        const text = packed ? packed.data.span(source) : null;
+        if (!packed || text === null) return general(source);
+        from = source;
+        until = packed.data.spanUntil;
+        previous = until - 1;
+        clear = !within(text);
+        if (clear) {
+          const { codes } = packed;
+          const written = packed.data.written;
+          if (codes) for (let k = from; k < until && clear; k++) clear = codes[k] === 0;
+          if (clear && written) {
+            if (written.size > until - from) {
+              for (let k = from; k < until && clear; k++) clear = !written.has(k);
+            } else {
+              for (const k of written.keys()) if (k >= from && k < until) clear = false;
+            }
+          }
+        }
+        return clear ? false : general(source);
+      };
+    }
     // A renderer may show another field or a name of its own; text needs no formatting.
     if (!showsItsText(col) || col.special || col.type === 'text') return general;
     const numbers = col.type === 'number' && !numbersCanMatch(h, col, spec);
