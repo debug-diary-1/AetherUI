@@ -10,9 +10,11 @@
  *
  * Nothing here guesses: where the local day and time of a moment cannot be had exactly, or the
  * format writes anything else (the name of a time zone, fractions of a second), there is no
- * writer and the caller formats the value. Every text that is formatted to fill the memory is
- * held against what the grid shows for that moment and against what the memory already holds
- * for its day and its time; one difference retires the writer of that format for good.
+ * writer and the caller formats the value. What is taken from elsewhere than the format itself
+ * is checked against it: the local day and time of a moment against the fields `Intl` writes
+ * for it (at every day that is new, at one moment in a thousand, and at both ends of every
+ * span of a named zone), and every text that fills the memory against what the grid shows for
+ * that moment. One difference retires the writer of that format for good.
  */
 import type { Col, GridHost } from './contracts.js';
 
@@ -32,6 +34,57 @@ const TIME_PARTS = new Set(['hour', 'minute', 'second', 'dayPeriod']);
 type Clock = (epoch: number) => number | undefined;
 
 const scratch = new Date(0);
+
+/**
+ * A format that writes the local fields of a moment in a zone as plain numbers: what `Intl`
+ * itself takes the local time of a moment to be. Null when it cannot be made.
+ */
+function probeOf(zone: string): Intl.DateTimeFormat | null {
+  try {
+    return new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      era: 'short',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    });
+  } catch {
+    return null;
+  }
+}
+
+const checked = new Date(0);
+
+/**
+ * Whether `Intl` puts a moment at the local date and time that an offset puts it at: the
+ * fields the probe writes against the fields of the moment moved by the offset.
+ */
+function agrees(probe: Intl.DateTimeFormat, epoch: number, offset: number): boolean {
+  checked.setTime(epoch + offset);
+  const year = checked.getUTCFullYear();
+  const want: Record<string, number> = {
+    year: year > 0 ? year : 1 - year,
+    month: checked.getUTCMonth() + 1,
+    day: checked.getUTCDate(),
+    hour: checked.getUTCHours(),
+    minute: checked.getUTCMinutes(),
+    second: checked.getUTCSeconds(),
+  };
+  let seen = 0;
+  for (const part of probe.formatToParts(epoch)) {
+    if (part.type === 'era') {
+      if ((part.value === 'AD') !== year > 0) return false;
+    } else if (part.type in want) {
+      if (Number(part.value) !== want[part.type]) return false;
+      seen++;
+    }
+  }
+  return seen === 6;
+}
 
 /** The system's zone: `Date` answers for it, with the rules `Intl` uses for the default zone. */
 const systemClock: Clock = (epoch) => {
@@ -57,6 +110,8 @@ interface TemporalApi {
  * `Temporal` there is no clock for a named zone.
  */
 function zoneClock(zone: string): Clock | null {
+  const probe = probeOf(zone);
+  if (!probe) return null;
   const temporal = (globalThis as { Temporal?: TemporalApi }).Temporal;
   if (!temporal || typeof temporal.Instant?.fromEpochMilliseconds !== 'function') return null;
   const at = (epoch: number) =>
@@ -99,7 +154,12 @@ function zoneClock(zone: string): Clock | null {
         !Number.isInteger(offset) ||
         !(start <= whole) ||
         !(end > whole) ||
-        from.length >= MAX_SPANS
+        from.length >= MAX_SPANS ||
+        // What `Temporal` says of the zone is what `Intl` writes: here, and where the span
+        // starts and ends.
+        !agrees(probe, whole, offset) ||
+        (start > -EPOCH_LIMIT && !agrees(probe, start, offset)) ||
+        (end < EPOCH_LIMIT && !agrees(probe, end - 1, offset))
       ) {
         dead = true;
         return undefined;
@@ -259,6 +319,18 @@ export function dateWriter(
   if (memory.retired) return null;
   const clock = clockOf(formatter, own);
   if (!clock) return null;
+  let probe: Intl.DateTimeFormat | null = null;
+  try {
+    probe = probeOf(formatter.resolvedOptions().timeZone);
+  } catch {
+    probe = null;
+  }
+  if (!probe) return null;
+  const local = probe;
+  // The moment that was located last, without its fraction, and its offset.
+  let at = 0;
+  let offset = 0;
+  let located = 0;
   const m = memory;
   const retire = (): never => {
     m.retired = true;
@@ -274,6 +346,8 @@ export function dateWriter(
   const fill = (epoch: number, day: number, time: number) => {
     const knownDay = m.days.get(day);
     const knownTime = m.times.get(time);
+    // A day that is new: the clock put this moment where `Intl` puts it.
+    if (!knownDay && !agrees(local, at, offset)) return retire();
     const shown = h.format(epoch, col);
     if (two && (knownDay || knownTime)) {
       // One of the two blocks is known: the grid's own text of this moment is that block and
@@ -316,12 +390,16 @@ export function dateWriter(
       if (!(epoch >= -EPOCH_LIMIT && epoch <= EPOCH_LIMIT)) return false;
       // As `Intl` takes a time value: without its fraction, towards zero.
       epoch = Math.trunc(epoch);
-      const offset = clock(epoch);
-      if (offset === undefined) return false;
-      const local = epoch + offset;
-      const day = Math.floor(local / DAY_MS);
+      const found = clock(epoch);
+      if (found === undefined) return false;
+      at = epoch;
+      offset = found;
+      // And one moment in a thousand, whatever is known of its day and its time.
+      if ((++located & 1023) === 0 && !agrees(local, at, offset)) return retire();
+      const moved = epoch + found;
+      const day = Math.floor(moved / DAY_MS);
       writer.day = day;
-      writer.time = Math.floor((local - day * DAY_MS) / m.unit);
+      writer.time = Math.floor((moved - day * DAY_MS) / m.unit);
       return true;
     },
     dateBlocks(epoch) {
