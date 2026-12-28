@@ -339,6 +339,14 @@ describe('ae-file-picker', () => {
       expect(el.checkValidity()).to.be.false;
     });
 
+    it('can be cleared before its first render', () => {
+      const el = document.createElement('ae-file-picker') as AeFilePicker;
+      el.required = true;
+      el.clear();
+      expect(el.files).to.deep.equal([]);
+      expect(el.checkValidity()).to.be.false;
+    });
+
     it('clears on form reset', async () => {
       const { form, el } = await inForm(html`<ae-file-picker name="docs"></ae-file-picker>`);
       await choose(el, [file('a.txt')]);

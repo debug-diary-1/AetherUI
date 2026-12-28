@@ -294,10 +294,10 @@ describe('ae-input', () => {
       expect(withCheckbox.submitters).to.deep.equal([null]);
     });
 
-    it('submits a form that has a control named requestSubmit', async () => {
+    it('submits a form whose controls are named requestSubmit and getRootNode', async () => {
       const { press, submitters } = await formWith(
         html`<ae-input name="q" value="tea"></ae-input
-          ><input type="hidden" name="requestSubmit" />`,
+          ><input type="hidden" name="requestSubmit" /><input type="hidden" name="getRootNode" />`,
       );
       press();
       expect(submitters).to.deep.equal([null]);

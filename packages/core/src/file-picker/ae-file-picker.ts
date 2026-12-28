@@ -255,7 +255,8 @@ export class AeFilePicker extends LitElement {
       this._internals.setValidity(
         { valueMissing: true },
         this.multiple ? 'Please choose at least one file.' : 'Please choose a file.',
-        this._dropzone,
+        // Not rendered yet (`clear()` before the first update): no anchor, and null would throw.
+        this._dropzone ?? undefined,
       );
     } else {
       this._internals.setValidity({});

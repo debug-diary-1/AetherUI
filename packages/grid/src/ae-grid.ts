@@ -4543,7 +4543,15 @@ export class AeGrid extends LitElement {
         : Math.min(rowsHeight, most);
     // The element's height is read now, so the rows' room has to be as of now too: the measured
     // one is older when the height changed since (this runs again before the resize observer).
-    const room = this._bodyHeight + (this._viewport.clientHeight - this._viewportHeight);
+    // Not `_bodyHeight`, which stops at 0: when the header alone is taller than the element, the
+    // rows lack that much more.
+    const room =
+      this._viewport.clientHeight -
+      this._headerHeight -
+      this._headerExtra -
+      this._headerLead -
+      this._bandTop -
+      this._bandBottom;
     const lacking = wanted - room;
     // Nothing is laid out yet (not connected, or hidden): there is no height to correct.
     const current = this.getBoundingClientRect().height;

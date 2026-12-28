@@ -156,6 +156,16 @@ describe('ae-grid autoHeight', () => {
     expect(height(grid)).to.equal(200);
   });
 
+  it('keeps its rows in view when the header becomes taller than the grid was', async () => {
+    const grid = await mountAuto({ data: people(1) });
+    expect(height(grid)).to.equal(32 + 36 + 2);
+
+    grid.headerHeight = 100;
+    await settle(grid);
+    expect(height(grid)).to.equal(32 + 100 + 2);
+    expect(slack(grid)).to.deep.equal({ empty: 0, hidden: 0 });
+  });
+
   it('still grows above a min-height of the page', async () => {
     const grid = await mountAuto({ data: people(3) }, 'width:800px;min-height:200px');
     expect(height(grid)).to.equal(200);

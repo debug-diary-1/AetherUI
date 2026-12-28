@@ -194,10 +194,12 @@ test('themes.css holds light on :root and dark under data-theme="dark"', async (
   assert.deepEqual(definedTokens(darkPart), definedTokens(dark));
   assert.throws(() => combineThemes(light, dark.replace(':root {', 'html {')));
 
-  // The same files checked out with CRLF line endings.
-  const crlf = (css) => css.replaceAll('\n', '\r\n');
-  const fromCrlf = combineThemes(crlf(light), crlf(dark));
-  assert.equal(fromCrlf.replaceAll('\r\n', '\n'), combined);
+  // The same files with LF and with CRLF line endings, whichever this checkout has.
+  const lf = (css) => css.replaceAll('\r\n', '\n');
+  const crlf = (css) => lf(css).replaceAll('\n', '\r\n');
+  const fromLf = combineThemes(lf(light), lf(dark));
+  assert.equal(lf(combined), fromLf);
+  assert.equal(lf(combineThemes(crlf(light), crlf(dark))), fromLf);
 
   const manifest = JSON.parse(await readFile(new URL('package.json', packageRoot), 'utf8'));
   assert.equal(manifest.exports['./themes.css'].import, './dist/themes.css');

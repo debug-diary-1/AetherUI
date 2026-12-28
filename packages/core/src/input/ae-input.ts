@@ -25,7 +25,8 @@ const TEXT_FIELD_TYPES = new Set([
  * are submit buttons too, so they are collected from the form's tree and merged in.
  */
 function defaultButton(form: HTMLFormElement): HTMLElement | undefined {
-  const root = form.getRootNode() as Document | ShadowRoot;
+  // Through the prototype: a control named `getRootNode` hides the form's own method.
+  const root = Node.prototype.getRootNode.call(form) as Document | ShadowRoot;
   const images = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="image"]')).filter(
     (image) => image.form === form,
   );
