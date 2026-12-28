@@ -242,51 +242,173 @@ describe('<ae-grid> export: the bytes of a file', function () {
     );
   });
 
-  // The writer fills its buffers again once they are written, but only for a compressor that
-  // has read a chunk by then, as the browser's own has. These keep every chunk until the file
-  // is closed: what they then read must still be what was written. The second is the first
-  // behind `bind()`, whose source text reads `[native code]` like the browser's.
-  for (const [name, wrap] of [
-    ['a class', (late: typeof CompressionStream) => late],
-    ['a bound function', (late: typeof CompressionStream) => late.bind(null)],
-    [
-      'a proxy',
-      (late: typeof CompressionStream) => new Proxy(late, {}) as typeof CompressionStream,
-    ],
-  ] as const) {
-    it(`Excel through a compressor that a page put in place and that reads its chunks later: ${name}`, async () => {
-      const Real = window.CompressionStream;
-      let kept = 0;
-      const Late = class {
+  // The writer fills its buffers again once they are written, but only for a stream that is
+  // the browser's own compressor, which has read a chunk by then. Everything a page can put
+  // in its place may keep a chunk and read it later: what it then reads must still be what
+  // was written. `kept` counts the chunks a stand-in held on to.
+  type Stand = (Real: typeof CompressionStream, kept: () => void) => typeof CompressionStream;
+  /** A compressor that keeps the chunks `keeps` says, as they are, until the file is closed. */
+  const late =
+    (keeps: (chunk: Uint8Array) => boolean = () => true): Stand =>
+    (Real, kept) =>
+      class {
         readonly writable: WritableStream;
         readonly readable: ReadableStream;
         constructor(format: CompressionFormat) {
           const chunks: Uint8Array[] = [];
-          const late = new TransformStream<Uint8Array, Uint8Array>({
+          const stream = new TransformStream<Uint8Array, Uint8Array>({
             transform(chunk) {
-              chunks.push(chunk);
-              kept++;
+              if (keeps(chunk)) kept();
+              chunks.push(keeps(chunk) ? chunk : chunk.slice());
             },
             flush(controller) {
               for (const chunk of chunks) controller.enqueue(chunk);
             },
           });
-          this.writable = late.writable;
-          this.readable = late.readable.pipeThrough(new Real(format));
+          this.writable = stream.writable;
+          this.readable = stream.readable.pipeThrough(new Real(format));
         }
       } as unknown as typeof CompressionStream;
-      window.CompressionStream = wrap(Late);
+  const STANDS: Array<[string, Stand]> = [
+    ['a class', late()],
+    // The source text of these two reads `[native code]`, like the browser's.
+    ['a bound function', (Real, kept) => late()(Real, kept).bind(null)],
+    ['a proxy', (Real, kept) => new Proxy(late()(Real, kept), {})],
+    // Small chunks are copied, large ones kept: a trial with a small chunk says nothing.
+    ['one that copies chunks of up to 32 KiB', late((chunk) => chunk.length > 32768)],
+    // What the constructor makes at one time says nothing about what it makes at another.
+    [
+      "one whose later streams are the browser's own",
+      (Real, kept) => {
+        const Late = late()(Real, kept);
+        let made = 0;
+        return function (format: CompressionFormat) {
+          // The first is made to see that there is a compressor, the second for the sheet.
+          return ++made === 2 ? new Late(format) : new Real(format);
+        } as unknown as typeof CompressionStream;
+      },
+    ],
+    // The browser's own stream, behind a way in that keeps the chunks.
+    [
+      "a subclass of the browser's own with another way in",
+      (Real, kept) => {
+        const Late = late()(Real, kept);
+        return class extends Real {
+          private readonly inner = new Late('deflate-raw');
+          override get writable(): WritableStream {
+            return this.inner.writable;
+          }
+          override get readable(): ReadableStream {
+            return this.inner.readable;
+          }
+        };
+      },
+    ],
+    [
+      "the browser's own with another way in on the stream itself",
+      (Real, kept) => {
+        const Late = late()(Real, kept);
+        return function (format: CompressionFormat) {
+          const stream = new Real(format);
+          const inner = new Late(format);
+          Object.defineProperty(stream, 'writable', { value: inner.writable });
+          Object.defineProperty(stream, 'readable', { value: inner.readable });
+          return stream;
+        } as unknown as typeof CompressionStream;
+      },
+    ],
+  ];
+  for (const [name, stand] of STANDS) {
+    it(`Excel through a compressor that a page put in place and that reads its chunks later: ${name}`, async () => {
+      const Real = window.CompressionStream;
+      let kept = 0;
+      window.CompressionStream = stand(Real, () => kept++);
       try {
         const blob = await atOneMoment(() => grid.exportXlsx());
         expect(kept).to.be.greaterThan(5);
-        // The file of the defaults, to the byte.
-        expect(await digest(blob)).to.equal(DEFAULT_XLSX);
         // The sheet holds what was written, row by row.
         const text = await sheetText(blob);
+        expect(text.startsWith('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')).to.equal(
+          true,
+        );
         expect(text.match(/<row /g)?.length).to.equal(ROWS + 1);
         expect(text).to.contain(`<c r="A${ROWS + 1}"><v>${ROWS - 1}</v></c>`);
+        // The file of the defaults, to the byte.
+        expect(await digest(blob)).to.equal(DEFAULT_XLSX);
       } finally {
         window.CompressionStream = Real;
+      }
+    });
+  }
+
+  it('Excel leaves nothing in the page: the frame the compressor is checked with is gone', async () => {
+    const seen: string[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) seen.push(`+${node.nodeName}`);
+        for (const node of record.removedNodes) seen.push(`-${node.nodeName}`);
+      }
+    });
+    const frames = window.length;
+    // The frame is looked at once for a page: in the first export at the latest.
+    await atOneMoment(() => grid.exportXlsx());
+    expect(document.querySelectorAll('iframe').length).to.equal(0);
+    expect(window.length).to.equal(frames);
+    watch.observe(document.documentElement, { childList: true });
+    await atOneMoment(() => grid.exportXlsx());
+    watch.disconnect();
+    expect(seen).to.deep.equal([]);
+    expect(document.querySelectorAll('iframe').length).to.equal(0);
+  });
+
+  // The first stream is made to see that there is a compressor and is not written to; the
+  // second is the sheet's.
+  for (const failing of [2]) {
+    it(`Excel through a compressor whose stream ${failing} fails: the export fails, and nothing is left unhandled`, async () => {
+      const Real = window.CompressionStream;
+      const unhandled: unknown[] = [];
+      const hear = (event: PromiseRejectionEvent) => {
+        unhandled.push(event.reason);
+        event.preventDefault();
+      };
+      window.addEventListener('unhandledrejection', hear);
+      let made = 0;
+      // One of the streams it makes fails at its first chunk; the others are the browser's.
+      window.CompressionStream = function (format: CompressionFormat) {
+        if (++made !== failing) return new Real(format);
+        const stream = new TransformStream<Uint8Array, Uint8Array>({
+          transform() {
+            return Promise.reject(new Error('no compression today'));
+          },
+        });
+        return { writable: stream.writable, readable: stream.readable };
+      } as unknown as typeof CompressionStream;
+      const log: string[] = [];
+      const heard = () => log.push('export');
+      grid.addEventListener('ae-grid-export', heard);
+      let error: unknown;
+      let blob: Blob | undefined;
+      try {
+        blob = await atOneMoment(() => grid.exportXlsx());
+      } catch (caught) {
+        error = caught;
+      }
+      try {
+        // Rejections that nobody handles are reported after the tasks that left them.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(unhandled.map(String)).to.deep.equal([]);
+        // A part of the workbook could not be written: there is no workbook.
+        expect(blob).to.equal(undefined);
+        expect(String(error)).to.equal('Error: no compression today');
+        expect(log).to.deep.equal([]);
+        // The next export, through streams that work, is the file of the defaults.
+        expect(await digest(await atOneMoment(() => grid.exportXlsx()))).to.equal(DEFAULT_XLSX);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(unhandled.map(String)).to.deep.equal([]);
+      } finally {
+        window.CompressionStream = Real;
+        window.removeEventListener('unhandledrejection', hear);
+        grid.removeEventListener('ae-grid-export', heard);
       }
     });
   }
