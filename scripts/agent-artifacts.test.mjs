@@ -2254,6 +2254,7 @@ test('the grid README and the catalog name the same events', async () => {
     '../packages/mcp/README.md',
     '../packages/docs/src/content/docs/agentic-ui/generate-safely.mdx',
     '../packages/docs/src/content/docs/components/grid.mdx',
+    '../packages/docs/src/content/docs/components/grid-playground.mdx',
     '../CHANGELOG.md',
   ]) {
     const text = await read(path);

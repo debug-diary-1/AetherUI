@@ -97,6 +97,14 @@ test('user can interact with component', async ({ page }) => {
 });
 ```
 
+## Docs site flows
+
+Specs named `docs-*.spec.ts` run in their own Playwright project, `docs`, against the docs site instead of Storybook. `pnpm test:e2e` starts the docs dev server for them; `pnpm test:e2e:static` serves the built site (`packages/docs/dist`, from `pnpm build`) with `scripts/serve-docs.js` beside the built Storybook. `DOCS_URL` names another address, base path included:
+
+```bash
+DOCS_URL=http://127.0.0.1:4321/docs/ pnpm exec playwright test --project=docs
+```
+
 ## 🤝 CI Integration
 
 Tests run automatically on:
