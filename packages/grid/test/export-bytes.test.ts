@@ -37,7 +37,13 @@ const columns = [
     type: 'number' as const,
     format: { style: 'decimal' as const, minimumFractionDigits: 2, maximumFractionDigits: 2 },
   },
-  { id: 'when', header: 'When', type: 'date' as const },
+  // The dates are instants: their text is that of one zone, wherever the test runs.
+  {
+    id: 'when',
+    header: 'When',
+    type: 'date' as const,
+    format: { kind: 'date' as const, timeZone: 'UTC' },
+  },
   { id: 'flag', header: 'Flag', type: 'boolean' as const },
   { id: 'big', header: 'Big', type: 'number' as const },
   { id: 'kind', header: 'Kind' },
