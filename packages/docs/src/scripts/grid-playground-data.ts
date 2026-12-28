@@ -132,8 +132,8 @@ export async function generateTrips(
     dropoff: new Float64Array(rowCount),
     passengers: new Uint8Array(rowCount),
     distance: new Float64Array(rowCount),
-    rate: Array.from<string>({ length: rowCount }),
-    payment: Array.from<string>({ length: rowCount }),
+    rate: new Array<string>(rowCount),
+    payment: new Array<string>(rowCount),
     fare: new Float64Array(rowCount),
     tip: new Float64Array(rowCount),
     tolls: new Float64Array(rowCount),
@@ -209,6 +209,9 @@ export async function generateTrips(
     columns.vendor[i] = VENDOR_VALUES[pick(VENDOR_STEPS, random() % 100)];
   }
   onProgress(rowCount);
+  // The last rows and what the caller does with the data are separate turns.
+  await turn();
+  if (signal.aborted) return null;
   return { rowCount, columns };
 }
 

@@ -31,10 +31,14 @@ const idle = (grid: Locator) => grid.evaluate((element) => (element as GridEleme
 const read = <T>(grid: Locator, reader: (grid: GridElement) => T) =>
   grid.evaluate(reader as (element: Element) => T);
 
-/** Everything the page writes to the console as a warning or an error, and every uncaught error. */
+/**
+ * Everything the page writes to the console as a warning or an error, and every uncaught error.
+ * Lit's notice that it runs in dev mode is left out: a dev server prints it, the built site does not.
+ */
 function watchConsole(page: Page): string[] {
   const messages: string[] = [];
   page.on('console', (message) => {
+    if (message.text().startsWith('Lit is in dev mode')) return;
     if (message.type() === 'error' || message.type() === 'warning') {
       messages.push(`${message.type()}: ${message.text()}`);
     }

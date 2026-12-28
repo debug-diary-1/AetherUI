@@ -27,7 +27,7 @@ import type {
   AeGridSortItem,
   AeGridView,
 } from '@aetherui-kit/grid';
-import '@aetherui-kit/grid/define';
+import { defineAeGrid } from '@aetherui-kit/grid';
 import {
   CHARTS,
   CHART_SETS,
@@ -50,6 +50,9 @@ import {
 } from './grid-playground-config';
 import { csvToData, generateTrips, type Trips } from './grid-playground-data';
 import { createTripServer, type TripServer } from './grid-playground-server';
+
+// Registers <ae-grid>; doing so again is harmless.
+defineAeGrid();
 
 type ExportKind = 'csv' | 'xlsx' | 'pdf';
 
@@ -1075,11 +1078,14 @@ function setUp(root: HTMLElement) {
       );
     });
     // When a pivot has ended the table's columns are back: only then can Fit's hidden ones be shown again.
+    // The grid tells this while it is drawing: what the page sets in answer waits until it is done.
     grid.addEventListener('ae-grid-pivot', () => {
-      if (input('fit').checked) note('');
-      endFit();
-      showPinned();
-      pivotControls();
+      queueMicrotask(() => {
+        if (input('fit').checked) note('');
+        endFit();
+        showPinned();
+        pivotControls();
+      });
     });
     grid.addEventListener('ae-grid-group', groupControl);
     for (const name of ['ae-grid-group', 'ae-grid-sort', 'ae-grid-filter']) {
