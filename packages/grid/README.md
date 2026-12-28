@@ -52,7 +52,7 @@ The core has rows, columns and virtual scrolling, pinned and resizable columns, 
 | `@aetherui-kit/grid/features/side-bar` | `sideBar` with the Columns and Filters tool panels | 42 KB |
 | `@aetherui-kit/grid/features/column-groups` | `columnGroups` and the header rows above the column headers | 12 KB |
 | `@aetherui-kit/grid/features/grouping` | `group`, aggregates in group rows, `grandTotal`, `tree` | 23 KB |
-| `@aetherui-kit/grid/features/pivot` | `pivot`; loads `grouping` and `column-groups` | 15 KB |
+| `@aetherui-kit/grid/features/pivot` | `pivot`; loads `grouping` and `column-groups` | 49 KB |
 | `@aetherui-kit/grid/features/pagination` | `pagination` and the pager | 14 KB |
 | `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 57 KB |
 | `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 99 KB |
@@ -60,13 +60,13 @@ The core has rows, columns and virtual scrolling, pinned and resizable columns, 
 | `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 52 KB |
 | `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 37 KB |
 | `@aetherui-kit/grid/features/formulas` | Calculated columns (`formula`) | 10 KB |
-| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 77 KB |
+| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 75 KB |
 | `@aetherui-kit/grid/features/detail` | `detail`: master/detail rows | 18 KB |
 | `@aetherui-kit/grid/features/pinned-rows` | `pinnedRows` | 9 KB |
 | `@aetherui-kit/grid/features/spans` | Merged and wide cells (`rowSpan`, `colSpan`) | 15 KB |
 | `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 11 KB |
 | `@aetherui-kit/grid/features/row-transfer` | `rowDrop`: rows dragged or sent to another grid | 19 KB |
-| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 10 KB |
+| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 8 KB |
 | `@aetherui-kit/grid/features/status-bar` | `statusBar` | 10 KB |
 | `@aetherui-kit/grid/features/components` | Page-registered header content, status items and overlays | 9 KB |
 | `@aetherui-kit/grid/features/busy` | The visible "working" bar during a long sort or filter | 1 KB |

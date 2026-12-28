@@ -336,7 +336,9 @@ Where the element talks to a layer by name it uses `this._layers.find(...) ?? ab
 
 Two rules keep the split honest, and `scripts/check-packages.mjs` checks both on the built package: the core entry's static imports reach no module in its `featureModules` list, and the README names every file in `features/`. `test/entry-core.test.ts` runs the element with no feature, and `test/entries/<name>.test.ts` runs it with exactly one.
 
-What the core entry still carries of features, through value imports of the element and of shared modules, and so the next to move: `remote.ts` with `server-store.ts` and `server-levels.ts`, `column-menu.ts` with `filter-panel.ts`, `editor-widgets.ts`, `pagination.ts`, and the one stylesheet for all features (`styles.ts`).
+The few things the element needs of a feature at all times live in modules of their own, so that it does not import the feature for them: `id-selection.ts` (the selection of server-side rows), `page-metrics.ts` (row metrics of one page), `column-ui.ts` (where the column menu layer leaves its API for `openColumnMenu()` and its siblings) and `editor-options.ts` (`provideEditorOptions()`).
+
+What the core entry still carries of features, and so the next to split: the one stylesheet for all features (`styles.ts`, a quarter of the bundled core), the messages of every feature (`messages.ts`), and the grouping, pivot and aggregation steps of the pipeline (`pipeline.ts`, `pipeline-core.ts`).
 
 ### The layers together
 

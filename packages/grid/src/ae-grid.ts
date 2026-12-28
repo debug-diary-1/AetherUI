@@ -5,9 +5,9 @@ import type { FormulasLayer } from './internal/formulas.js';
 import type { SideBarLayer } from './internal/side-bar.js';
 // Quick slice
 import type { RowTransferLayer } from './internal/row-transfer.js';
-import { PageRowMetrics } from './internal/pagination.js';
+import { PageRowMetrics } from './internal/page-metrics.js';
 import type { PaginationLayer } from './internal/pagination.js';
-import { columnUi } from './internal/column-menu.js';
+import { columnUi } from './internal/column-ui.js';
 import {
   moveColumnTo,
   resetColumnState,
@@ -56,7 +56,7 @@ import type { SpanApi } from './internal/contracts.js';
 import type { SpanRect } from './internal/span-model.js';
 import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
-import { provideOptions } from './internal/editor-widgets.js';
+import { provideOptions } from './internal/editor-options.js';
 import { registerRenderer } from './internal/cell-render.js';
 import { gridComponents, registerComponent } from './internal/components.js';
 import type { ComponentKind } from './internal/components.js';
@@ -87,7 +87,7 @@ import {
 import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
-import { IdSelection } from './internal/remote.js';
+import { IdSelection } from './internal/id-selection.js';
 import type { RemoteLayer } from './internal/remote.js';
 import type { SheetLayer } from './internal/sheet.js';
 import { Renderer } from './internal/renderer.js';
