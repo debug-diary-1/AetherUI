@@ -6,7 +6,7 @@ import type {
   AeGridChartData,
   AeGridRowsRequestEventDetail,
 } from '../src/index';
-import { DEFAULT_MESSAGES } from '../src/internal/messages';
+import { defaultMessages } from '../src/internal/messages';
 import { media, pause } from './input';
 import { mount, press, root } from './helpers';
 
@@ -925,7 +925,7 @@ describe('ae-grid charts: looks, files and other features', () => {
     it('every text of a chart comes from the message table', async () => {
       const mark = '§';
       const marked: Record<string, string> = {};
-      for (const [key, text] of Object.entries(DEFAULT_MESSAGES)) marked[key] = mark + text;
+      for (const [key, text] of Object.entries(defaultMessages())) marked[key] = mark + text;
       const data = DATA.slice(0, 80).map((row, index) => ({
         ...row,
         // Data is not a message: values without letters.

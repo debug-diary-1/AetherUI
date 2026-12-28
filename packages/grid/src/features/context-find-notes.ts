@@ -1,7 +1,12 @@
 // Feature entry: cell context menu, find in grid, cell notes: before F2 is anyone's
 import { contextFindNotesLayer } from '../internal/context-find-notes.js';
 import { registerLayer } from '../internal/layers.js';
+import { registerMessages } from '../internal/messages.js';
 import { registerStyles } from '../internal/style-registry.js';
+import { chartMenuMessages } from '../messages/chart-menu.js';
+import { columnActionsMessages } from '../messages/column-actions.js';
+import { contextFindNotesMessages } from '../messages/context-find-notes.js';
+import { filtersMessages } from '../messages/filters.js';
 import { customSlotsStyles } from '../styles/custom-slots.js';
 import { findNotesStyles } from '../styles/find-notes.js';
 import { menuStyles } from '../styles/menu.js';
@@ -12,6 +17,10 @@ import { popupStyles } from '../styles/popup.js';
 import { rangeMarksStyles } from '../styles/range-marks.js';
 
 registerLayer('context-find-notes', contextFindNotesLayer);
+registerMessages(chartMenuMessages);
+registerMessages(columnActionsMessages);
+registerMessages(contextFindNotesMessages);
+registerMessages(filtersMessages);
 registerStyles(customSlotsStyles);
 registerStyles(findNotesStyles);
 registerStyles(menuStyles);

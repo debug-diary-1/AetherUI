@@ -43,31 +43,31 @@ import '@aetherui-kit/grid/features/grouping';
 defineAeGrid();
 ```
 
-The core has rows, columns and virtual scrolling, pinned and resizable columns, sorting, `filters` and `quickFilter`, row selection, `view`, and the keyboard model. Bundled and minified it is about 325 KB (103 KB gzip), against 955 KB (318 KB gzip) for everything; the right-hand column says what each feature adds to it. A feature brings its styles with it: the core's stylesheet keeps the rules of the elements it renders itself.
+The core has rows, columns and virtual scrolling, pinned and resizable columns, sorting, `filters` and `quickFilter`, row selection, `view`, and the keyboard model. Bundled and minified it is about 305 KB (97 KB gzip), against 955 KB (319 KB gzip) for everything; the right-hand column says what each feature adds to it. A feature brings its styles and its message texts with it: the core keeps the rules of the elements it renders itself and the texts it shows itself.
 
 | Import | Adds | Minified |
 | --- | --- | --- |
-| `@aetherui-kit/grid/features/column-menu` | Header menus, filter panels, column reordering, hiding and pinning from the header, the column chooser | 61 KB |
-| `@aetherui-kit/grid/features/advanced-filter` | `advancedFilter`, `advancedFilterBar`, the builder, `rowFilter` | 41 KB |
-| `@aetherui-kit/grid/features/side-bar` | `sideBar` with the Columns and Filters tool panels | 62 KB |
+| `@aetherui-kit/grid/features/column-menu` | Header menus, filter panels, column reordering, hiding and pinning from the header, the column chooser | 65 KB |
+| `@aetherui-kit/grid/features/advanced-filter` | `advancedFilter`, `advancedFilterBar`, the builder, `rowFilter` | 45 KB |
+| `@aetherui-kit/grid/features/side-bar` | `sideBar` with the Columns and Filters tool panels | 66 KB |
 | `@aetherui-kit/grid/features/column-groups` | `columnGroups` and the header rows above the column headers | 15 KB |
-| `@aetherui-kit/grid/features/grouping` | `group`, aggregates in group rows, `grandTotal`, `tree` | 28 KB |
+| `@aetherui-kit/grid/features/grouping` | `group`, aggregates in group rows, `grandTotal`, `tree` | 29 KB |
 | `@aetherui-kit/grid/features/pivot` | `pivot`; loads `grouping` and `column-groups` | 58 KB |
 | `@aetherui-kit/grid/features/pagination` | `pagination` and the pager | 23 KB |
-| `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 72 KB |
-| `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 101 KB |
+| `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 73 KB |
+| `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 103 KB |
 | `@aetherui-kit/grid/features/touch` | Long-press cell ranges and range handles on touch screens (with `ranges`) | 7 KB |
-| `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 70 KB |
-| `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 41 KB |
-| `@aetherui-kit/grid/features/formulas` | Calculated columns (`formula`) | 11 KB |
-| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 91 KB |
-| `@aetherui-kit/grid/features/detail` | `detail`: master/detail rows | 22 KB |
+| `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 73 KB |
+| `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 42 KB |
+| `@aetherui-kit/grid/features/formulas` | Calculated columns (`formula`) | 13 KB |
+| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 97 KB |
+| `@aetherui-kit/grid/features/detail` | `detail`: master/detail rows | 23 KB |
 | `@aetherui-kit/grid/features/pinned-rows` | `pinnedRows` | 10 KB |
 | `@aetherui-kit/grid/features/spans` | Merged and wide cells (`rowSpan`, `colSpan`) | 16 KB |
-| `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 17 KB |
+| `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 18 KB |
 | `@aetherui-kit/grid/features/row-transfer` | `rowDrop`: rows dragged or sent to another grid | 23 KB |
-| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 9 KB |
-| `@aetherui-kit/grid/features/status-bar` | `statusBar` | 17 KB |
+| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 13 KB |
+| `@aetherui-kit/grid/features/status-bar` | `statusBar` | 18 KB |
 | `@aetherui-kit/grid/features/components` | Page-registered header content, status items and overlays | 13 KB |
 | `@aetherui-kit/grid/features/busy` | The visible "working" bar during a long sort or filter | 2 KB |
 | `@aetherui-kit/grid/features/all` | All of the above | |
@@ -2964,7 +2964,7 @@ grid.messages = {
 ```
 
 - **It is data.** An object of strings by message key; no functions and no markup (text is always set as text). Unknown keys, values that are not strings and anything that is not a plain object are ignored with a console warning; text longer than 500 characters is cut. Reading `grid.messages` returns a copy of the overrides in effect; assigning `{}` returns to the defaults.
-- **Keys** are listed below and, with their default English texts, in the frozen object `AeGrid.defaultMessages`. Start a translation from a copy of it.
+- **Keys** are listed below and, with their default English texts, in the frozen object `AeGrid.defaultMessages`. Start a translation from a copy of it. With `@aetherui-kit/grid/core` it holds the texts of the features imported so far, and `messages` reports the key of a feature that is not loaded as unknown until the feature is imported.
 - **Placeholders** are `{name}` and are replaced by the values named in the default text of the same key (`{count}`, `{column}`, …). A placeholder the message has no value for is left as written. Counts and positions (rows, cells, columns, pages, a place in a list) arrive written as `grid.locale` writes numbers, with its digits and grouping, in every text: "1,500 of 6,000 rows shown" in `en-US`, "1.500 of 6.000 rows shown" in `de-DE`, in the live region as in the status bar and the pager.
 - **Plural forms.** A message that counts can have variants keyed `key#one`, `key#few`, `key#many`, `key#zero`, `key#two` (the categories of `Intl.PluralRules` for `grid.locale`); the plain key is used when the category has no variant. Overriding a plain key also replaces the default's own `#one` variant.
 - Column headers, group headers, cell values and `editor.patternMessage` are your data and are shown as given. Booleans, numbers and dates are formatted by `format` and `locale`.

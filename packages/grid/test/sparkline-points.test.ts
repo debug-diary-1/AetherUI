@@ -1,6 +1,6 @@
 import { expect } from '@open-wc/testing';
 import type { AeGrid } from '../src/index';
-import { DEFAULT_MESSAGES } from '../src/internal/messages';
+import { defaultMessages } from '../src/internal/messages';
 import { media } from './input';
 import { mount, press, root, scrollTo } from './helpers';
 
@@ -483,7 +483,7 @@ describe('ae-grid sparkline points', () => {
         'negativ',
       ]);
       expect(tipOf(grid)?.textContent).to.equal(`Punkt 2/2 = -0,25 [${list}]`);
-      expect(DEFAULT_MESSAGES.sparkPoint).to.equal('{index} of {count}: {value}');
+      expect(defaultMessages().sparkPoint).to.equal('{index} of {count}: {value}');
     });
 
     it('passes the accessibility checks while a tooltip shows', async () => {

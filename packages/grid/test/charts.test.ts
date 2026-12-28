@@ -7,7 +7,7 @@ import type {
   AeGridChartRenderEventDetail,
   AeGridViewChangeEventDetail,
 } from '../src/index';
-import { DEFAULT_MESSAGES } from '../src/internal/messages';
+import { defaultMessages } from '../src/internal/messages';
 import { media, pause } from './input';
 import { columnar, mount, root } from './helpers';
 
@@ -266,7 +266,7 @@ describe('ae-grid charts', () => {
         expect(data.series[0].label).to.equal(
           fn === 'sum'
             ? 'Units'
-            : `Units (${DEFAULT_MESSAGES[`agg${fn[0].toUpperCase()}${fn.slice(1)}` as 'aggAvg']})`,
+            : `Units (${defaultMessages()[`agg${fn[0].toUpperCase()}${fn.slice(1)}`]})`,
         );
       });
     }
@@ -1365,7 +1365,7 @@ describe('ae-grid charts', () => {
       const hint = root(grid).getElementById(
         (plot.getAttribute('aria-describedby') as string).split(' ')[0],
       );
-      expect(hint?.textContent).to.equal(DEFAULT_MESSAGES.chartHint);
+      expect(hint?.textContent).to.equal(defaultMessages().chartHint);
       expect(at(grid, id)).to.equal('');
       expect(key(grid, id, 'ArrowRight')).to.equal(false);
       expect(at(grid, id)).to.equal('units:0');
