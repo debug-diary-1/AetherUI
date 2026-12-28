@@ -6,6 +6,7 @@ import { expect, fixture, html } from '@open-wc/testing';
 import { defineAeGrid } from '../src/core';
 import type { AeGrid } from '../src/core';
 import { hasLayer, LAYER_ORDER } from '../src/internal/layers';
+import { expectRulesForRenderedClasses } from './entries/smoke';
 
 defineAeGrid();
 
@@ -72,6 +73,7 @@ describe('ae-grid core entry', () => {
     expect(rows(grid).length).to.be.greaterThan(5).and.lessThan(40);
     expect(firstCells(grid)).to.deep.equal(['r0', 'r1', 'r2']);
     expect(warnings).to.deep.equal([]);
+    expectRulesForRenderedClasses(grid);
     await expect(grid).to.be.accessible();
   });
 
@@ -124,6 +126,7 @@ describe('ae-grid core entry', () => {
     press('PageDown');
     await grid.whenIdle();
     expect(grid.activeCell!.rowIndex).to.be.greaterThan(3);
+    expectRulesForRenderedClasses(grid);
   });
 
   it('scrolls to a far row', async () => {

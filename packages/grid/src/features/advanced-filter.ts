@@ -1,5 +1,14 @@
 // Feature entry: advanced filter (builder, bar) and the row filter by id
 import { advancedFilterLayer } from '../internal/advanced-filter.js';
 import { registerLayer } from '../internal/layers.js';
+import { registerStyles } from '../internal/style-registry.js';
+import { advancedFilterStyles } from '../styles/advanced-filter.js';
+import { chromeStyles } from '../styles/chrome.js';
+import { popupControlsStyles } from '../styles/popup-controls.js';
+import { popupInputStyles } from '../styles/popup-input.js';
 
 registerLayer('advanced-filter', advancedFilterLayer);
+registerStyles(advancedFilterStyles);
+registerStyles(chromeStyles);
+registerStyles(popupControlsStyles);
+registerStyles(popupInputStyles);

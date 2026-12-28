@@ -1,4 +1,4 @@
-import { LitElement, html, nothing } from 'lit';
+import { LitElement, adoptStyles, html, nothing } from 'lit';
 import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
 import type { FormulasLayer } from './internal/formulas.js';
@@ -104,7 +104,8 @@ import {
 import { FixedRowMetrics, ScrollScale } from './internal/viewport.js';
 import type { RowMetrics } from './internal/viewport.js';
 import { warn } from './internal/warn.js';
-import { gridStyles } from './styles.js';
+import { gridStyles, registerStyles } from './internal/style-registry.js';
+import { coreStyles } from './styles/core.js';
 import type {
   AeGridAdvancedFilter,
   AeGridChart,
@@ -665,7 +666,18 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * ```
  */
 export class AeGrid extends LitElement {
-  static styles = gridStyles;
+  /**
+   * The stylesheet is the pieces registered so far (the core's, and those of the features the
+   * page imported), read when the grid is created: see internal/style-registry.ts.
+   */
+  protected createRenderRoot(): HTMLElement | DocumentFragment {
+    const root = super.createRenderRoot();
+    // The rules every grid needs; a feature's entry point registers its own. Registered here
+    // and not at the top of the module, which bundlers may treat as free of side effects.
+    registerStyles(coreStyles);
+    if (root instanceof ShadowRoot) adoptStyles(root, [gridStyles()]);
+    return root;
+  }
 
   /** Version of `@aetherui-kit/grid` this class comes from. */
   static readonly version: string = '0.1.0';

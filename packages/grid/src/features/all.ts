@@ -1,4 +1,6 @@
 // Every feature of `<ae-grid>`. The package's main entries import this module.
+import { registerStyles } from '../internal/style-registry.js';
+import { featureStyles } from '../styles/all-features.js';
 import './pivot.js';
 import './grouping.js';
 import './remote.js';
@@ -22,3 +24,5 @@ import './formulas.js';
 import './status-bar.js';
 import './components.js';
 import './busy.js';
+
+registerStyles(featureStyles);

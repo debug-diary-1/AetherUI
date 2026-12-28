@@ -139,6 +139,22 @@ for (const directory of packageDirectories) {
     if (file.startsWith(resolve(dist, 'features')))
       failures.push(`@aetherui-kit/grid: the core entry imports ${file.slice(dist.length + 1)}`);
   }
+  // The stylesheet is split the same way: the core carries its own piece only, and every other
+  // piece is registered by at least one feature entry.
+  const stylesDirectory = resolve(dist, 'styles');
+  const styleModules = existsSync(stylesDirectory)
+    ? readdirSync(stylesDirectory).filter((file) => file.endsWith('.js'))
+    : [];
+  if (!styleModules.includes('core.js'))
+    failures.push('@aetherui-kit/grid: missing dist/styles/core.js');
+  const allFeatures = reach('features/all.js');
+  for (const file of styleModules) {
+    const module = resolve(stylesDirectory, file);
+    if (file !== 'core.js' && core.has(module))
+      failures.push(`@aetherui-kit/grid: the core entry imports styles/${file}`);
+    if (!core.has(module) && !allFeatures.has(module))
+      failures.push(`@aetherui-kit/grid: no entry registers styles/${file}`);
+  }
   // Every feature entry is a public export, so the README names each one.
   const readme = readFileSync(resolve(gridRoot, 'README.md'), 'utf8');
   const featuresDirectory = resolve(dist, 'features');
