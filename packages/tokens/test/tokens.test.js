@@ -129,7 +129,7 @@ const sourceFiles = async (directory) => {
           ? []
           : sourceFiles(url);
       }
-      return /\.ts$/.test(entry.name) && !/\.(test|spec|stories|d)\.ts$/.test(entry.name)
+      return entry.name.endsWith('.ts') && !/\.(test|spec|stories|d)\.ts$/.test(entry.name)
         ? [url]
         : [];
     }),

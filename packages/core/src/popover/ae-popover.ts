@@ -356,7 +356,7 @@ export class AePopover extends LitElement {
                 class="popover-content"
                 role="${this.trigger === 'hover' ? 'tooltip' : 'dialog'}"
                 aria-label="${this.ariaLabel || this._triggerText || 'Popover'}"
-                style="${this.popoverStyles}"
+                .style=${this.popoverStyles}
                 @mouseenter="${this.handlePopoverMouseEnter}"
                 @mouseleave="${this.handlePopoverMouseLeave}"
               >
