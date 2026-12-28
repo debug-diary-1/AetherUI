@@ -142,6 +142,20 @@ const listNotes = (name, shape) => [
 
 export default [
   {
+    tagName: 'ae-button',
+    limits,
+    /**
+     * A button of a document reports a click as an action and does nothing else. With a `type`
+     * it would submit or reset a form of the page around it without the page's action handler.
+     */
+    hostOnly: {
+      type: 'A button in a document does not submit or reset a form of the page; map its `ae-button-click` to an action instead.',
+    },
+    notes: [
+      'A button reports its click as an action (`ae-button-click`). It cannot submit or reset a form of the page: `type` is rejected (`unknown-property`).',
+    ],
+  },
+  {
     tagName: 'ae-autocomplete',
     limits,
     properties: {
@@ -194,6 +208,15 @@ export default [
   {
     tagName: 'ae-input',
     limits,
+    /**
+     * Enter in an input the page wrote submits its form. In a document it must not: the page
+     * around it may hold a form, and submitting it is the page's decision.
+     */
+    hostOnly: {
+      noSubmitOnEnter:
+        'It is always on for an input in a document: Enter there never submits a form of the page.',
+    },
+    hostValues: { noSubmitOnEnter: true },
     properties: {
       pattern: { type: 'string', maxLength: limits.maxPatternLength, 'x-safePattern': 'input' },
       minlength: length,
@@ -214,6 +237,7 @@ export default [
     notes: [
       `\`pattern\` is a regular expression the browser checks the text against. A document's pattern is screened first (\`unsafe-pattern\`): at most ${limits.maxPatternLength} characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (\`(a+)+\`, \`(a|ab)*\`; \`[a-z0-9]+(-[a-z0-9]+)*\` is fine) and at most two open-ended repetitions that can trade characters with what follows them (\`[^@\\s]+@[^@\\s]+\\.[^@\\s]+\`, not \`.+@.+\\..+\`). Browsers compile the pattern with the \`v\` flag and ignore one that is not valid that way: inside a character class write a hyphen as \`\\-\` (\`[\\w.\\-]+\`, not \`[\\w.-]+\`) and escape \`( ) [ ] { } / |\`, or the input checks nothing. A class that holds \`&&\` or \`--\` is rejected. With a \`pattern\`, a \`value\` or \`defaultValue\` in the document is at most ${limits.maxPatternSubjectLength.toLocaleString('en-US')} characters (\`limit-exceeded\`).`,
       `\`minlength\` and \`maxlength\` are whole numbers from 0 to ${thousands(limits.maxTextLengthBound)}; \`min\` and \`max\` are numbers from -1e15 to 1e15; \`step\` is greater than 0 and at most 1e15. ${outOfRange}`,
+      'Enter in an input of a document never submits a form of the page: the renderer sets `noSubmitOnEnter`, which a document cannot change (`unknown-property`). Map `ae-input-change` to an action instead.',
     ],
   },
   {

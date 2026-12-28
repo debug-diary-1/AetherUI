@@ -245,6 +245,11 @@ export interface AgentUiComponentContract {
    */
   hostOnly?: { readonly [name: string]: string };
   /**
+   * Values the renderer assigns to host-only properties of every element it builds from a
+   * document, which the document therefore cannot change.
+   */
+  hostValues?: { readonly [name: string]: string | number | boolean };
+  /**
    * Names that are not properties of the element but that a document may try as one (a name
    * of an earlier version, a method or an option of one), each with what to say. Refused as
    * `unknown-property`, and the issue gives the text. The names here and under `hostOnly`

@@ -71,6 +71,8 @@ const collectComponents = async (source) => {
           member.privacy !== 'private' &&
           member.privacy !== 'protected' &&
           !member.name.startsWith('_') &&
+          // A host-only property stays out of the contract, with or without an attribute.
+          !Object.hasOwn(contract?.hostOnly ?? {}, member.name) &&
           // Property-only fields often hold functions or live objects. They join the
           // contract only when the package declares a schema for their JSON value.
           (typeof member.attribute === 'string' || Object.hasOwn(schemas, member.name)),
@@ -162,6 +164,7 @@ const collectComponents = async (source) => {
                   conflicts: contract.conflicts ?? [],
                   requires: contract.requires ?? [],
                   hostOnly: contract.hostOnly ?? {},
+                  hostValues: contract.hostValues ?? {},
                   notProperties: contract.notProperties ?? {},
                   assignLast: contract.assignLast ?? [],
                   textLimits: contract.textLimits ?? [],
@@ -558,6 +561,7 @@ const compactContracts = components.map(({ tagName, properties, events, agent })
   ...(agent && agent.requires.length > 0 ? { requires: agent.requires } : {}),
   ...(agent && agent.assignLast.length > 0 ? { assignLast: agent.assignLast } : {}),
   ...(agent && Object.keys(agent.hostOnly).length > 0 ? { hostOnly: agent.hostOnly } : {}),
+  ...(agent && Object.keys(agent.hostValues).length > 0 ? { hostValues: agent.hostValues } : {}),
   ...(agent && Object.keys(agent.notProperties).length > 0
     ? { notProperties: agent.notProperties }
     : {}),

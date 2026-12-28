@@ -340,11 +340,6 @@ export const componentCatalog = [
         "type": "'sm' | 'md' | 'lg'"
       },
       {
-        "name": "type",
-        "attribute": "type",
-        "type": "'button' | 'submit' | 'reset'"
-      },
-      {
         "name": "unstyled",
         "attribute": "unstyled",
         "type": "boolean"
@@ -360,7 +355,10 @@ export const componentCatalog = [
         "name": "ae-button-click",
         "type": "CustomEvent<{sourceEvent: Event}>"
       }
-    ]
+    ],
+    "hostOnly": {
+      "type": "A button in a document does not submit or reset a form of the page; map its `ae-button-click` to an action instead."
+    }
   },
   {
     "tagName": "ae-checkbox",
@@ -10565,6 +10563,12 @@ export const componentCatalog = [
         "type": "CustomEvent<{value: string}>"
       }
     ],
+    "hostOnly": {
+      "noSubmitOnEnter": "It is always on for an input in a document: Enter there never submits a form of the page."
+    },
+    "hostValues": {
+      "noSubmitOnEnter": true
+    },
     "textLimits": [
       {
         "property": "value",

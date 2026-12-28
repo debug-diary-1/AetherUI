@@ -248,7 +248,6 @@ Properties:
 - `iconOnly` (boolean, default false): Whether the button contains only an icon (auto-detected, but can be set manually)
 - `iconPosition` ('start' | 'end', default 'start'): Position of the icon relative to the label (defaults to 'start')
 - `size` ('sm' | 'md' | 'lg', default 'md'): Size of the button affecting padding and font-size (defaults to 'md')
-- `type` ('button' | 'submit' | 'reset', default 'button'): What a click does to the form the button belongs to (defaults to 'button', which does nothing)
 - `unstyled` (boolean, default false): Whether to use unstyled/headless mode (no default styles)
 - `variant` ('primary' | 'secondary' | 'ghost', default 'primary'): Visual style of the button (defaults to 'primary')
 
@@ -263,6 +262,9 @@ CSS parts:
 - `base`: The button element itself
 - `icon`: The icon wrapper element
 - `label`: Text wrapper element for the default slot content
+
+In agent documents (`@aetherui-kit/agent`):
+- A button reports its click as an action (`ae-button-click`). It cannot submit or reset a form of the page: `type` is rejected (`unknown-property`).
 
 ## `<ae-checkbox>`
 
@@ -1060,6 +1062,7 @@ CSS parts:
 In agent documents (`@aetherui-kit/agent`):
 - `pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\s]+@[^@\s]+\.[^@\s]+`, not `.+@.+\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\-` (`[\w.\-]+`, not `[\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).
 - `minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+- Enter in an input of a document never submits a form of the page: the renderer sets `noSubmitOnEnter`, which a document cannot change (`unknown-property`). Map `ae-input-change` to an action instead.
 
 ## `<ae-menu>`
 

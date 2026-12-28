@@ -193,6 +193,27 @@ describe('ae-input', () => {
       return { form, el, press, submitters };
     };
 
+    it('leaves the form alone with no-submit-on-enter', async () => {
+      const alone = await formWith(
+        html`<ae-input name="q" value="tea" no-submit-on-enter></ae-input>`,
+      );
+      alone.press();
+      expect(alone.submitters).to.deep.equal([]);
+
+      const withButton = await formWith(
+        html`<ae-input name="q" no-submit-on-enter></ae-input><button id="go">Go</button>`,
+      );
+      let clicks = 0;
+      withButton.form.querySelector('#go')!.addEventListener('click', () => clicks++);
+      withButton.press();
+      expect(clicks).to.equal(0);
+      expect(withButton.submitters).to.deep.equal([]);
+
+      withButton.el.noSubmitOnEnter = false;
+      withButton.press();
+      expect(withButton.submitters).to.have.length(1);
+    });
+
     it('submits the form', async () => {
       const { press, submitters } = await formWith(
         html`<ae-input name="q" value="tea"></ae-input>`,

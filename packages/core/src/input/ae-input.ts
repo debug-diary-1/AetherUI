@@ -77,6 +77,7 @@ function textFieldCount(form: HTMLFormElement): number {
  * @property {string} autocomplete - Autocomplete attribute
  * @property {boolean} clearable - Whether to show a clear button
  * @property {string} ariaLabel - Accessible label for the input (used when no visible label)
+ * @property {boolean} noSubmitOnEnter - Enter does not submit the owning form
  *
  * @fires {CustomEvent<{value: string}>} ae-input-change - Fired when the input value changes
  * @fires {CustomEvent<{value: string}>} ae-input-input - Fired on input event
@@ -182,6 +183,13 @@ export class AeInput extends LitElement {
 
   @property({ type: String, attribute: 'aria-label' })
   accessor ariaLabel = '';
+
+  /**
+   * Enter does not submit the owning form. For a page that confirms a submission some other way, and
+   * set by `@aetherui-kit/agent` on every input of a model-written document.
+   */
+  @property({ type: Boolean, reflect: true, attribute: 'no-submit-on-enter' })
+  noSubmitOnEnter = false;
 
   @state()
   private accessor focused = false;
@@ -293,6 +301,7 @@ export class AeInput extends LitElement {
   private handleKeyDown(event: KeyboardEvent) {
     const form = this._internals.form;
     if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented || !form) return;
+    if (this.noSubmitOnEnter) return;
     if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
 
     // What a native text field does on Enter (HTML, "implicit submission"): activate the form's

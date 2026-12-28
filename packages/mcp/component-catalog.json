@@ -477,6 +477,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -744,13 +745,6 @@
           "description": "Size of the button affecting padding and font-size (defaults to 'md')"
         },
         {
-          "name": "type",
-          "attribute": "type",
-          "type": "'button' | 'submit' | 'reset'",
-          "default": "'button'",
-          "description": "What a click does to the form the button belongs to (defaults to 'button', which does nothing)"
-        },
-        {
           "name": "unstyled",
           "attribute": "unstyled",
           "type": "boolean",
@@ -857,7 +851,45 @@
           "name": "--ae-button-transition-timing",
           "description": "Transition timing function (default: ease)"
         }
-      ]
+      ],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {
+          "type": "A button in a document does not submit or reset a form of the page; map its `ae-button-click` to an action instead."
+        },
+        "hostValues": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
+        },
+        "notes": [
+          "A button reports its click as an action (`ae-button-click`). It cannot submit or reset a form of the page: `type` is rejected (`unknown-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-checkbox",
@@ -1166,6 +1198,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -1663,6 +1696,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -12634,6 +12668,7 @@
           "statusItems": "Every entry names a status bar item registered in code. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
           "overlays": "Each names an overlay registered in code. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
         },
+        "hostValues": {},
         "notProperties": {
           "page": "Paging is one setting: `pagination: { page, pageSize }`, and in a view `view.pagination: { page, pageSize }`.",
           "pageSize": "Paging is one setting: `pagination: { page, pageSize }`, and in a view `view.pagination: { page, pageSize }`.",
@@ -13326,7 +13361,12 @@
         "defaults": {},
         "conflicts": [],
         "requires": [],
-        "hostOnly": {},
+        "hostOnly": {
+          "noSubmitOnEnter": "It is always on for an input in a document: Enter there never submits a form of the page."
+        },
+        "hostValues": {
+          "noSubmitOnEnter": true
+        },
         "notProperties": {},
         "assignLast": [],
         "textLimits": [
@@ -13363,7 +13403,8 @@
         },
         "notes": [
           "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).",
-          "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+          "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
+          "Enter in an input of a document never submits a form of the page: the renderer sets `noSubmitOnEnter`, which a document cannot change (`unknown-property`). Map `ae-input-change` to an action instead."
         ],
         "example": null
       }
@@ -13758,6 +13799,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -13893,6 +13935,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -14038,6 +14081,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -14414,6 +14458,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -14972,6 +15017,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -15115,6 +15161,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -15265,6 +15312,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -16228,6 +16276,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],

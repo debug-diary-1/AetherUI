@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@aetherui-kit/grid` ships its `custom-elements.json`.
 - `@aetherui-kit/grid`: `autoHeight` (`auto-height`) makes `<ae-grid>` as tall as its rows, for short lists, up to `autoHeightMaxRows` rows (1 to 500, default 50); beyond that, or at a `max-height` of the host, it scrolls as before.
 - `@aetherui-kit/core`: `<ae-file-picker>` (`@aetherui-kit/core/file-picker`), a file field. Files are chosen by click, keyboard or drag and drop, listed with their sizes and removed one by one. It takes `accept`, `multiple`, `max-size`, `max-files`, `required` and `disabled`, submits its files with the form, clears on form reset, and reports what it left out in `ae-file-picker-reject` (`type`, `size` or `count`).
-- `@aetherui-kit/core`: `<ae-button>` has a `type` of `button` (the default, as before), `submit` or `reset` and acts on its form; `ae-button-click` is cancelable. Enter in an `<ae-input>` submits its form.
+- `@aetherui-kit/core`: `<ae-button>` has a `type` of `button` (the default, as before), `submit` or `reset` and acts on its form; `ae-button-click` is cancelable. Enter in an `<ae-input>` submits its form, unless it has `no-submit-on-enter`. In a model-written document (`@aetherui-kit/agent`) neither reaches a form of the page: `type` on `<ae-button>` is rejected, and every `<ae-input>` is rendered with `noSubmitOnEnter`.
 - `@aetherui-kit/tokens`: `themes.css` holds the light theme and, under `data-theme="dark"` on the root element, the dark theme, so one stylesheet serves both.
 
 ### Changed
