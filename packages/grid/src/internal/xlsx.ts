@@ -91,9 +91,22 @@ interface DeflateStream {
 type DeflateConstructor = new (format: 'deflate-raw') => DeflateStream;
 
 type Side<T> = (this: unknown) => T;
+/** What a file needs of the writer of its stream. */
+interface DeflateWriter {
+  write(bytes: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}
 /** `undefined`: not looked for yet. `null`: not to be had. */
 let ownSides:
-  | { writable: Side<WritableStream<Uint8Array>>; readable: Side<ReadableStream<Uint8Array>> }
+  | {
+      writable: Side<WritableStream<Uint8Array>>;
+      readable: Side<ReadableStream<Uint8Array>>;
+      getWriter: WritableStream['getWriter'];
+      write: WritableStreamDefaultWriter['write'];
+      close: WritableStreamDefaultWriter['close'];
+      abort: WritableStreamDefaultWriter['abort'];
+    }
   | null
   | undefined;
 
@@ -116,7 +129,9 @@ let ownSides:
  * stream itself, or in a subclass), and those are then used, with buffers of their own.
  * Whatever goes wrong here means "not the browser's", and buffers of its own for that stream.
  */
-function ownCompressor(stream: DeflateStream): DeflateStream | null {
+function ownCompressor(
+  stream: DeflateStream,
+): (DeflateStream & { writer(): DeflateWriter }) | null {
   if (ownSides === undefined) {
     ownSides = null;
     let frame: HTMLIFrameElement | null = null;
@@ -128,18 +143,34 @@ function ownCompressor(stream: DeflateStream): DeflateStream | null {
       const model = realm?.CompressionStream?.prototype;
       const writable = model && Object.getOwnPropertyDescriptor(model, 'writable')?.get;
       const readable = model && Object.getOwnPropertyDescriptor(model, 'readable')?.get;
-      if (writable && readable) ownSides = { writable, readable };
+      const { getWriter } = realm?.WritableStream?.prototype ?? {};
+      const { write, close, abort } = realm?.WritableStreamDefaultWriter?.prototype ?? {};
+      if (writable && readable && getWriter && write && close && abort) {
+        ownSides = { writable, readable, getWriter, write, close, abort };
+      }
     } catch {
       // No frame, no window in it, no compressor there.
     } finally {
       frame?.remove();
     }
   }
-  if (!ownSides) return null;
+  const own = ownSides;
+  if (!own) return null;
   try {
+    const writable = Reflect.apply(own.writable, stream, []);
     return {
-      writable: Reflect.apply(ownSides.writable, stream, []),
-      readable: Reflect.apply(ownSides.readable, stream, []),
+      writable,
+      readable: Reflect.apply(own.readable, stream, []),
+      // The way to the stream is the browser's too: a page can put a writer of its own, or a
+      // `write()` of its own, on every stream, and such a thing may keep a chunk as well.
+      writer() {
+        const writer = Reflect.apply(own.getWriter, writable, []);
+        return {
+          write: (bytes) => Reflect.apply(own.write, writer, [bytes]),
+          close: () => Reflect.apply(own.close, writer, []),
+          abort: () => Reflect.apply(own.abort, writer, []),
+        };
+      },
     };
   } catch {
     return null;
@@ -153,7 +184,7 @@ class ZipFile {
   /** The data of the file as it will stand in the archive, handed over as it comes. */
   private data = new FileParts();
   private packed = 0;
-  private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  private writer: DeflateWriter | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private pump: Promise<void> | null = null;
   /** The stream of this file is the browser's own compressor (`ownCompressor()`). */
@@ -170,7 +201,14 @@ class ZipFile {
     const stream: DeflateStream = { writable: made.writable, readable: made.readable };
     const own = ownCompressor(made);
     this.own = own !== null && own.writable === stream.writable && own.readable === stream.readable;
-    this.writer = stream.writable.getWriter();
+    if (own && this.own) {
+      try {
+        this.writer = own.writer();
+      } catch {
+        this.own = false;
+      }
+    }
+    this.writer ??= stream.writable.getWriter();
     const reader = stream.readable.getReader();
     this.reader = reader;
     this.pump = (async () => {

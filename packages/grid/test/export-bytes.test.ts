@@ -347,6 +347,78 @@ describe('<ae-grid> export: the bytes of a file', function () {
     });
   }
 
+  // The browser's own compressor, with its own ends, written to through something a page put
+  // on the way: the chunks are held back until the file is closed.
+  const WAYS: Array<[string, (kept: () => void) => () => void]> = [
+    [
+      'a writer whose write() keeps the chunks',
+      (kept) => {
+        const model = WritableStreamDefaultWriter.prototype;
+        const { write, close } = model;
+        const held = new Map<WritableStreamDefaultWriter, unknown[]>();
+        model.write = function (this: WritableStreamDefaultWriter, chunk?: unknown) {
+          if (!(chunk instanceof Uint8Array) || chunk.length < 1024) return write.call(this, chunk);
+          held.set(this, [...(held.get(this) ?? []), chunk]);
+          kept();
+          return Promise.resolve();
+        };
+        model.close = async function (this: WritableStreamDefaultWriter) {
+          for (const chunk of held.get(this) ?? []) await write.call(this, chunk);
+          held.delete(this);
+          return close.call(this);
+        };
+        return () => Object.assign(model, { write, close });
+      },
+    ],
+    [
+      'a getWriter() that hands out such a writer',
+      (kept) => {
+        const model = WritableStream.prototype;
+        const getWriter = model.getWriter;
+        model.getWriter = function (this: WritableStream) {
+          const writer = getWriter.call(this);
+          const held: unknown[] = [];
+          return {
+            write(chunk: unknown) {
+              if (!(chunk instanceof Uint8Array) || chunk.length < 1024) return writer.write(chunk);
+              held.push(chunk);
+              kept();
+              return Promise.resolve();
+            },
+            async close() {
+              for (const chunk of held) await writer.write(chunk);
+              return writer.close();
+            },
+            abort: (reason: unknown) => writer.abort(reason),
+            releaseLock: () => writer.releaseLock(),
+            closed: writer.closed,
+            ready: writer.ready,
+            desiredSize: 1,
+          } as unknown as WritableStreamDefaultWriter;
+        };
+        return () => Object.assign(model, { getWriter });
+      },
+    ],
+  ];
+  for (const [name, put] of WAYS) {
+    it(`Excel through the browser's compressor behind ${name}`, async () => {
+      let kept = 0;
+      const restore = put(() => kept++);
+      let blob: Blob;
+      try {
+        blob = await atOneMoment(() => grid.exportXlsx());
+      } finally {
+        restore();
+      }
+      const text = await sheetText(blob);
+      expect(text.match(/<row /g)?.length).to.equal(ROWS + 1);
+      expect(text).to.contain(`<c r="A${ROWS + 1}"><v>${ROWS - 1}</v></c>`);
+      expect(await digest(blob)).to.equal(DEFAULT_XLSX);
+      // Nothing the page put there was on the way of the bytes.
+      expect(kept).to.equal(0);
+    });
+  }
+
   it('Excel leaves nothing in the page: the frame the compressor is checked with is gone', async () => {
     const seen: string[] = [];
     const watch = new MutationObserver((records) => {
