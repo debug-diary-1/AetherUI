@@ -4,10 +4,18 @@
  * that needs them (internal/pipeline.ts, `calc*`), shows the results through the row source, and
  * reports what could not be computed. See INTERNALS.md, "Calculated columns".
  */
+import { PackedText } from './packed-text.js';
 import type { AeGridFormulaIssue, AeGridFormulaIssuesEventDetail } from '../types.js';
 import { announce } from './announce.js';
 import { setCellDescription } from './cell-attrs.js';
-import type { ColumnLookup, GridHost, GridLayer, RenderWindow, RowSource } from './contracts.js';
+import type {
+  ColumnLookup,
+  GridHost,
+  GridLayer,
+  PackedColumn,
+  RenderWindow,
+  RowSource,
+} from './contracts.js';
 import { CALC_FIELD, calcValue, ISSUE_MARKERS, planFormulas, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import type { MessageKey, Msg } from './messages.js';
@@ -60,6 +68,13 @@ function calculatedSource(inner: RowSource, pipeline: Pipeline): RowSource {
       const result = results.get(col.id);
       return result ? calcValue(result, sourceIndex) : pipeline.calcCell(col, sourceIndex);
     },
+    packed(col) {
+      if (col.formula === undefined) return undefined;
+      const result = results.get(col.id);
+      return result && result.marker === null && result.data instanceof PackedText
+        ? (result as PackedColumn)
+        : undefined;
+    },
     rowId: (sourceIndex) => inner.rowId(sourceIndex),
     indexOfId: (id) => inner.indexOfId(id),
     isLoaded: (sourceIndex) => inner.isLoaded(sourceIndex),
@@ -68,7 +83,9 @@ function calculatedSource(inner: RowSource, pipeline: Pipeline): RowSource {
       if (!field.startsWith(CALC_FIELD)) return inner.column?.(field);
       // A computed number column is a typed array of its values: the pipeline uses it as it is.
       const result = results.get(field.slice(CALC_FIELD.length));
-      return result && result.type === 'number' && result.data ? result.data : undefined;
+      return result && result.type === 'number' && result.data instanceof Float64Array
+        ? result.data
+        : undefined;
     },
   };
   // A calculated cell has no place in the data to write to.

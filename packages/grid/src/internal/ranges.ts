@@ -38,7 +38,7 @@ import {
   walkChunked,
   walkSync,
 } from './cell-io.js';
-import { Slicer, abortError, abortable } from './chunked.js';
+import { Slicer, abortError, abortable, fileOf } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
   CellNote,
@@ -220,7 +220,29 @@ function fileName(input: string, extension: string): string {
   return name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
 }
 
+/** How long the address of a saved file is kept when nothing asks for it to go sooner. */
+const SAVE_ADDRESS_KEPT = 30_000;
+/** How long the address of a saved file is kept at least: the browser reads it after the click. */
+const SAVE_ADDRESS_NEEDED = 2000;
+/** The addresses of files that were handed to the browser to save, oldest first. */
+const saving: Array<{ url: string; since: number; timer: number }> = [];
+
+function forget(entry: (typeof saving)[number]): void {
+  const at = saving.indexOf(entry);
+  if (at < 0) return;
+  saving.splice(at, 1);
+  clearTimeout(entry.timer);
+  URL.revokeObjectURL(entry.url);
+}
+
 function download(blob: Blob, name: string): void {
+  // An address holds its file in the browser's store whether or not the page still has the
+  // `Blob`, so a page that saves one large file after another would hold them all for as long
+  // as their addresses live. A save that has begun does not need its address any more: the
+  // earlier ones go when the next file is saved.
+  const now = performance.now();
+  const begun = saving.filter((earlier) => now - earlier.since >= SAVE_ADDRESS_NEEDED);
+  for (const earlier of begun) forget(earlier);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -230,7 +252,9 @@ function download(blob: Blob, name: string): void {
   link.click();
   link.remove();
   // The browser reads the URL after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  const entry = { url, since: now, timer: 0 };
+  entry.timer = window.setTimeout(() => forget(entry), SAVE_ADDRESS_KEPT);
+  saving.push(entry);
 }
 
 export function rangesLayer(): GridLayer & RangesApi {
@@ -1913,7 +1937,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       maxRows,
       progressReporter('csv', plan.rows),
     );
-    const blob = new Blob(writer.finish(), { type: 'text/csv;charset=utf-8' });
+    const blob = await fileOf(writer.finish(), 'text/csv;charset=utf-8');
     return finishExport('csv', blob, plan, walked.rows, walked.stopped);
   }
 
@@ -1937,7 +1961,10 @@ export function rangesLayer(): GridLayer & RangesApi {
     const stop = (): void => writer.cancel();
     plan.signal?.addEventListener('abort', stop);
     try {
-      const slicer = new Slicer(plan.signal);
+      // A slice of rows is followed by the compression of what it wrote, in the same task and
+      // on this thread: slices are shorter than elsewhere so that the two stay well under
+      // 50 ms together.
+      const slicer = new Slicer(plan.signal, 6);
       const maxRows = Math.min(
         XLSX_MAX_ROWS,
         Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
@@ -1952,10 +1979,10 @@ export function rangesLayer(): GridLayer & RangesApi {
         maxRows,
         progressReporter('xlsx', plan.rows),
       );
-      const parts = await writer.finish();
-      const blob = new Blob(parts as BlobPart[], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
+      const blob = await fileOf(
+        await writer.finish(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
       return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
     } finally {
       plan.signal?.removeEventListener('abort', stop);
@@ -2152,7 +2179,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       progressReporter('pdf', plan.rows),
     );
     const parts = await writer.finish(() => (slicer.due ? slicer.pause() : null));
-    const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
+    const blob = await fileOf(parts as BlobPart[], 'application/pdf');
     const replaced = writer.replaced;
     const unshaped = writer.unshaped;
     // A file that stopped at its page limit: the console says so only when nobody set that

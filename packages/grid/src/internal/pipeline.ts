@@ -24,6 +24,7 @@ import {
 } from './formula-cost.js';
 import { ISSUE_MARKERS, judgeFormulas, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
+import { PackedText } from './packed-text.js';
 import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
 // Charts slice
 import type { CoreChart, CoreChartRequest } from './pipeline-core.js';
@@ -35,6 +36,7 @@ import type {
   CoreCalc,
   CoreCalcNode,
   CoreCalcResult,
+  CorePackedText,
   CoreFilter,
   CoreGroupRequest,
   CoreGroups,
@@ -76,9 +78,10 @@ const CALC_BLOCK_MS = 2;
 /**
  * The Worker computes a column a stretch of rows at a time: this many to begin with, then as
  * many as take about `CALC_CHUNK_MS`, so that it is never busy for long with one request. Text
- * comes back by structured clone, which the page pays for: at most `CALC_CHUNK_TEXT_ROWS` rows
- * and about `CALC_CHUNK_TEXT_BYTES` of text at a time (with stretches of several megabytes the
- * engine's collections of memory bunched into pauses of 100 to 170 ms, measured).
+ * comes back in two buffers a stretch (`CorePackedText`), which are transferred and kept as
+ * they are (`PackedText`): at most `CALC_CHUNK_TEXT_ROWS` rows and about
+ * `CALC_CHUNK_TEXT_BYTES` of text at a time, so that a stretch that is handed back to the
+ * Worker later (`uploadPacked`) is a small copy.
  */
 /**
  * A write is followed by the calculated columns row by row, at once, for up to this many steps
@@ -550,6 +553,9 @@ export class Pipeline {
     this.workerCols.clear();
     this.lastNeeded.clear();
     // Calculated columns slice: results belong to the rows they were computed from.
+    for (const result of this.calcResults.values()) {
+      if (result.data instanceof PackedText) result.data.retired = true;
+    }
     this.calcResults.clear();
     this.calcAsked.clear();
     this.calcSort();
@@ -838,6 +844,7 @@ export class Pipeline {
   /** Forget a result and every key derived from it. */
   private calcDrop(id: string, result: CalcResult): void {
     this.calcResults.delete(id);
+    if (result.data instanceof PackedText) result.data.retired = true;
     this.calcChars -= result.chars;
     for (const type of KEY_TYPES) {
       const key = `${type}|${result.field}`;
@@ -1275,12 +1282,9 @@ export class Pipeline {
       // plan ends the work here.
       const n = source.rowCount;
       const text = entry.col.type === 'text';
-      let data: Float64Array | Array<string | null>;
-      if (text) {
-        // Made for all rows at once: an array that grows stretch by stretch is copied as it grows.
-        data = [];
-        data.length = n;
-      } else data = new Float64Array(n);
+      // Text stays in the buffers it arrives in, a stretch of rows each: as a string a cell,
+      // tens of millions of cells are more than the engine collects without pausing the page.
+      const data = text ? new PackedText(n) : new Float64Array(n);
       let codes: Uint8Array | null = null;
       // The rows in error of the calculated columns this one reads go with every stretch, as
       // they are then (a stretch is copied on its way). A write meanwhile computes the column
@@ -1298,6 +1302,7 @@ export class Pipeline {
           worker.postMessage({
             t: 'calc',
             id,
+            pack: true,
             spec: {
               ast: entry.ast as CoreCalcNode,
               deps,
@@ -1321,9 +1326,8 @@ export class Pipeline {
           outcome = 'capped';
           break;
         }
-        if (Array.isArray(data)) {
-          const rows = part.data as Array<string | null>;
-          for (let j = 0; j < rows.length; j++) data[at + j] = rows[j];
+        if (data instanceof PackedText) {
+          data.add(at, part.data as unknown as CorePackedText);
           chars += part.size ?? 0;
         } else data.set(part.data as Float64Array, at);
         if (part.codes) {
@@ -1487,7 +1491,7 @@ export class Pipeline {
     const fill = this.calcFills.get(col.id);
     if (result) {
       if (result.marker !== null || result.data === null) return result.marker;
-      key = result.data[index];
+      key = result.data instanceof PackedText ? result.data.get(index) : result.data[index];
       code = result.codes ? result.codes[index] : 0;
     } else if (fill && fill.entry === entry && index < fill.filled) {
       key = fill.data[index];
@@ -1681,9 +1685,10 @@ export class Pipeline {
       });
       for (const id of deps) this.local.drop(id);
       if (part.codes && !result.codes) result.codes = new Uint8Array(source.rowCount);
-      const data = result.data as unknown[];
+      const data = result.data as unknown[] | PackedText;
       for (let j = 0; j < n; j++) {
-        data[indices[j]] = part.data[j];
+        if (data instanceof PackedText) data.set(indices[j], part.data[j] as string | null);
+        else data[indices[j]] = part.data[j];
         if (result.codes) result.codes[indices[j]] = part.codes ? part.codes[j] : 0;
       }
       if (this.cellsChanged(entry.col, indices)) affects = true;
@@ -2417,7 +2422,7 @@ export class Pipeline {
     chart?: CoreChart;
     // Calculated columns slice
     c?: number;
-    data?: Float64Array | Array<string | null>;
+    data?: CoreCalcResult['data'] | CorePackedText;
     codes?: Uint8Array | null;
     size?: number;
   }) {
@@ -2434,7 +2439,12 @@ export class Pipeline {
       resolve(
         message.error !== undefined || !message.data
           ? null
-          : { data: message.data, codes: message.codes ?? null, size: message.size },
+          : {
+              // (Text asked for in buffers: `calcRemote` knows what it asked for.)
+              data: message.data as CoreCalcResult['data'],
+              codes: message.codes ?? null,
+              size: message.size,
+            },
       );
       return;
     }
@@ -2825,6 +2835,12 @@ export class Pipeline {
     const mask = this.masks.get(id);
     const current = () =>
       this.epoch === epoch && this.worker === worker && this.masks.get(id) === mask;
+    // Calculated columns slice: text that came from the Worker in buffers goes back in them.
+    if (this.packedFor(id, col)) {
+      const packed = await this.uploadPacked(worker, id, col, current);
+      if (packed !== null) return packed;
+      if (!current()) return false;
+    }
     let job = this.jobFor(id, col);
     let key = job.key;
     // Text, and big integers kept in a plain array, are posted a slice at a time: their
@@ -2876,6 +2892,90 @@ export class Pipeline {
     this.workerCols.add(id);
     // The keys now live in the worker; do not hold a second copy here.
     if (!this.localCols.has(id)) this.keys.delete(id);
+    return true;
+  }
+
+  /** The result of a calculated column whose text keys `id` names, when it is kept in buffers. */
+  private packedFor(id: string, col: Col): CalcResult | null {
+    if (col.type !== 'text' || col.formula === undefined || keyId(col) !== id) return null;
+    if (this.keys.has(id) || this.provided.has(id) || pathDelimiters.has(col)) return null;
+    const result = this.calcResults.get(col.id);
+    return result && result.marker === null && result.data instanceof PackedText ? result : null;
+  }
+
+  /**
+   * Calculated columns slice: hand the text keys of a calculated column to the Worker as the
+   * buffers its text is kept in (copies of them), a stretch of rows at a time, so that no string
+   * is made here for a row. The rows whose key is not their text go beside them: a row in error
+   * (its key is the marker it shows) and a row written since. Null when the column is not kept
+   * that way, or stopped being while it was on its way: the keys then go over as any text.
+   */
+  private async uploadPacked(
+    worker: Worker,
+    id: string,
+    col: Col,
+    current: () => boolean,
+  ): Promise<boolean | null> {
+    const held = () => this.packedFor(id, col);
+    const result = held();
+    if (!result) return null;
+    const data = result.data as PackedText;
+    const n = data.rowCount;
+    const version = () => this.edits.get(id) ?? 0;
+    let seen = version();
+    let started = performance.now();
+    for (let k = 0; k < data.stretches.length; k++) {
+      const stretch = data.stretches[k];
+      const count = stretch.ends.length;
+      // A row and its key, in turns.
+      const other: Array<number | string | null> = [];
+      const codes = result.codes;
+      if (codes) {
+        for (let j = 0; j < count; j++) {
+          const code = codes[stretch.from + j];
+          if (code !== 0) other.push(j, ROW_MARKERS[code]);
+        }
+      }
+      const written = data.written;
+      if (written) {
+        const add = (index: number, value: string | null) => {
+          const code = codes ? codes[index] : 0;
+          other.push(index - stretch.from, code !== 0 ? ROW_MARKERS[code] : value);
+        };
+        if (written.size <= count) {
+          for (const [index, value] of written) {
+            if (index >= stretch.from && index < stretch.from + count) add(index, value);
+          }
+        } else {
+          // More written cells than the stretch has rows (cells written empty count nothing
+          // against what makes a column compute again, so they can be many): ask its rows,
+          // or every stretch would go through all of them.
+          for (let index = stretch.from; index < stretch.from + count; index++) {
+            const value = written.get(index);
+            if (value !== undefined) add(index, value);
+          }
+        }
+      }
+      const ends = stretch.ends.slice();
+      const bytes = stretch.bytes.slice();
+      worker.postMessage({ t: 'part', id, n, at: stretch.from, p: { ends, bytes }, w: other }, [
+        ends.buffer,
+        bytes.buffer,
+      ]);
+      if (performance.now() - started >= STRETCH_MS && k + 1 < data.stretches.length) {
+        await pause();
+        if (!current()) return false;
+        // Computed again or dropped meanwhile: as any text, from the first row.
+        if (held() !== result) return null;
+        if (version() !== seen) {
+          seen = version();
+          k = -1;
+        }
+        started = performance.now();
+      }
+    }
+    if (n === 0) worker.postMessage({ t: 'part', id, n, at: 0, rows: [] });
+    this.workerCols.add(id);
     return true;
   }
 

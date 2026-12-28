@@ -26,6 +26,7 @@ import type {
   FormulaVerdict,
   FormulaWork,
 } from './formula-cost.js';
+import { PackedText } from './packed-text.js';
 import type { CoreCalcNode } from './pipeline-core.js';
 
 export const MAX_FORMULA_LENGTH = 1000;
@@ -279,7 +280,7 @@ export interface CalcResult {
   field: string;
   type: Col['type'];
   /** Keys per row (text, or numbers with NaN for blank or failed rows); null with a `marker`. */
-  data: Float64Array | Array<string | null> | null;
+  data: Float64Array | Array<string | null> | PackedText | null;
   /** Per row the code of its error, when any row has one. */
   codes: Uint8Array | null;
   /** Set when the whole column cannot be computed: what every cell shows. */
@@ -294,6 +295,7 @@ export interface CalcResult {
 export function calcValue(result: CalcResult, index: number): unknown {
   if (result.marker !== null || result.data === null) return result.marker;
   if (result.codes !== null && result.codes[index] !== 0) return ROW_MARKERS[result.codes[index]];
+  if (result.data instanceof PackedText) return result.data.get(index);
   const value = result.data[index];
   if (result.type === 'text') return value;
   if (value !== value) return null;

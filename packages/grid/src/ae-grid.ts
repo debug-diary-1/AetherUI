@@ -4866,6 +4866,8 @@ export class AeGrid extends LitElement {
       Object.defineProperty(view, 'value', {
         value: (sourceIndex: number, col: Col) => batch.value(sourceIndex, col, base),
       });
+      // What a staged view shows is asked of it cell by cell, never read from the buffers below.
+      Object.defineProperty(view, 'packed', { value: undefined });
       this._stagedView = { base, view };
     }
     return this._stagedView.view;

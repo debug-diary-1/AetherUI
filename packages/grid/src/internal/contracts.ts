@@ -2,6 +2,7 @@
  * Internal seams of `<ae-grid>`. Nothing here is exported from the package.
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
+import type { PackedText } from './packed-text.js';
 import type { ColumnState } from './columns.js';
 import type { CellSpec } from './cell-spec.js';
 import type { ComponentRef } from './components.js';
@@ -135,10 +136,27 @@ export interface ColumnLayout {
  * Where rows come from. The pipeline and the renderer read data only through this interface, so a
  * server-side or infinite source can replace the in-memory ones.
  */
+/**
+ * Calculated columns slice: a text column kept in buffers, as `RowSource.packed` hands it out.
+ * The object is the column's result itself: `codes` is read when it is needed (a write can add
+ * the array), and `data.retired` says that the result is no longer the column's.
+ */
+export interface PackedColumn {
+  readonly data: PackedText;
+  readonly codes: Uint8Array | null;
+}
+
 export interface RowSource {
   readonly rowCount: number;
   /** Raw value of a cell. */
   value(sourceIndex: number, col: Col): unknown;
+  /**
+   * Calculated columns slice: the text of a calculated column where it is kept in buffers
+   * (packed-text.ts), with the codes of its rows in error, for a reader that works on many rows
+   * at once. What `value` returns for a row is its text there, unless the row has a code or was
+   * written since.
+   */
+  packed?(col: Col): PackedColumn | undefined;
   rowId(sourceIndex: number): AeGridRowId;
   /** Source index of a row id, or -1. */
   indexOfId(id: AeGridRowId): number;
