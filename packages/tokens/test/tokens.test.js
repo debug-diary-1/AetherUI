@@ -178,3 +178,21 @@ test('light and dark themes define every token a component reads without a fallb
   assert.ok(checked > 200);
   assert.deepEqual([...new Set(missing)], []);
 });
+
+test('themes.css holds light on :root and dark under data-theme="dark"', async () => {
+  const { combineThemes } = await import('../scripts/combine-themes.mjs');
+  const [light, dark] = await Promise.all(
+    ['light.css', 'dark.css'].map((name) => readFile(new URL(`src/${name}`, packageRoot), 'utf8')),
+  );
+  const combined = combineThemes(light, dark);
+  const [lightPart, darkPart] = combined.split(":root:where([data-theme='dark']) {");
+
+  assert.equal(combined.match(/@import/g).length, 1);
+  assert.equal(combined.match(/^:root \{$/gm).length, 1);
+  assert.deepEqual(definedTokens(lightPart), definedTokens(light));
+  assert.deepEqual(definedTokens(darkPart), definedTokens(dark));
+  assert.throws(() => combineThemes(light, dark.replace(':root {', 'html {')));
+
+  const manifest = JSON.parse(await readFile(new URL('package.json', packageRoot), 'utf8'));
+  assert.equal(manifest.exports['./themes.css'].import, './dist/themes.css');
+});

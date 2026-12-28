@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 import dts from 'unplugin-dts/vite';
 import { resolve } from 'path';
-import { copyFileSync, mkdirSync } from 'fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { combineThemes } from './scripts/combine-themes.mjs';
 
 export default defineConfig({
   build: {
@@ -40,6 +41,12 @@ export default defineConfig({
           copyFileSync(
             resolve(import.meta.dirname, 'src/dark.css'),
             resolve(import.meta.dirname, 'dist/dark.css'),
+          );
+          const source = (name: string) =>
+            readFileSync(resolve(import.meta.dirname, `src/${name}`), 'utf8');
+          writeFileSync(
+            resolve(import.meta.dirname, 'dist/themes.css'),
+            combineThemes(source('light.css'), source('dark.css')),
           );
           console.log('✅ CSS theme files copied to dist/');
         } catch (error) {

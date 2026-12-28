@@ -35,7 +35,18 @@ Or in HTML:
 |-------|--------|
 | Light | `@aetherui-kit/tokens/light.css` |
 | Dark | `@aetherui-kit/tokens/dark.css` |
+| Light and dark together | `@aetherui-kit/tokens/themes.css` |
 | Minimal (semantic tokens only) | `@aetherui-kit/tokens/minimal.css` |
+
+### Switching between light and dark
+
+`light.css` and `dark.css` both set their tokens on `:root`, so a page that loads both gets whichever came last. To switch at run time, load `themes.css` instead. It applies the light theme by default and the dark theme when the root element has `data-theme="dark"`:
+
+```js
+import '@aetherui-kit/tokens/themes.css';
+
+document.documentElement.dataset.theme = 'dark'; // remove the attribute for light
+```
 
 ## Customization
 
