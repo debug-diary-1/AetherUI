@@ -92,7 +92,7 @@ export class AeProgress extends LitElement {
         aria-label="${this.ariaLabel || 'Progress'}"
       >
         <div part="track" class="progress-track">
-          <div part="bar" class="progress-bar" style="width: ${this.percentage}%"></div>
+          <div part="bar" class="progress-bar" .style=${`width: ${this.percentage}%`}></div>
         </div>
         ${
           this.showLabel

@@ -147,6 +147,7 @@
             "ae-drawer",
             "ae-dropdown",
             "ae-dropdown-item",
+            "ae-file-picker",
             "ae-grid",
             "ae-input",
             "ae-menu",
@@ -487,6 +488,28 @@
               },
               "actions": {
                 "$ref": "#/$defs/ae-dropdown-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-file-picker"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-file-picker.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-file-picker.actions"
               }
             }
           }
@@ -1752,6 +1775,73 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "ae-file-picker.props": {
+      "description": "Properties a document may set on <ae-file-picker>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "helpText": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "maxFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000000
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-file-picker.actions": {
+      "description": "Events of <ae-file-picker> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-file-picker-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-file-picker-reject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
     },
     "ae-grid.props": {
       "description": "Properties a document may set on <ae-grid>.",
@@ -3175,6 +3265,14 @@
         },
         "autoColumns": {
           "type": "boolean"
+        },
+        "autoHeight": {
+          "type": "boolean"
+        },
+        "autoHeightMaxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
         },
         "cellSelection": {
           "enum": [

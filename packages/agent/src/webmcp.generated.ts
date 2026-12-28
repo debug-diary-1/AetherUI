@@ -149,6 +149,7 @@ export const agentUiSchema = {
             "ae-drawer",
             "ae-dropdown",
             "ae-dropdown-item",
+            "ae-file-picker",
             "ae-grid",
             "ae-input",
             "ae-menu",
@@ -489,6 +490,28 @@ export const agentUiSchema = {
               },
               "actions": {
                 "$ref": "#/$defs/ae-dropdown-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-file-picker"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-file-picker.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-file-picker.actions"
               }
             }
           }
@@ -1754,6 +1777,73 @@ export const agentUiSchema = {
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "ae-file-picker.props": {
+      "description": "Properties a document may set on <ae-file-picker>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "helpText": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "maxFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000000
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-file-picker.actions": {
+      "description": "Events of <ae-file-picker> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-file-picker-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-file-picker-reject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
     },
     "ae-grid.props": {
       "description": "Properties a document may set on <ae-grid>.",
@@ -3177,6 +3267,14 @@ export const agentUiSchema = {
         },
         "autoColumns": {
           "type": "boolean"
+        },
+        "autoHeight": {
+          "type": "boolean"
+        },
+        "autoHeightMaxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
         },
         "cellSelection": {
           "enum": [
@@ -14516,7 +14614,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-button",
-    "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).",
+    "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).\n\nWith `type=\"submit\"` a click validates and submits the owning form, as `form.requestSubmit()` does; with\n`type=\"reset\"` it resets the form. The owning form is the nearest `<form>` ancestor, or the one named by the\n`form` attribute. A disabled button does neither, and nor does one whose `ae-button-click` event was cancelled.",
     "slots": [
       {
         "name": "",
@@ -14527,7 +14625,9 @@ export const componentGuide = [
         "description": "Icon content (SVG or other icon element)"
       }
     ],
-    "notes": []
+    "notes": [
+      "A button reports its click as an action (`ae-button-click`). It cannot submit or reset a form of the page: `type` is rejected (`unknown-property`)."
+    ]
   },
   {
     "tagName": "ae-checkbox",
@@ -14585,6 +14685,20 @@ export const componentGuide = [
     "notes": []
   },
   {
+    "tagName": "ae-file-picker",
+    "description": "Lets a person choose files by clicking, with the keyboard, or by dropping them, lists the chosen\nfiles and lets each be removed. Participates in native form submission via the ElementInternals\nAPI: a named, enabled picker submits each chosen file under its name, and a required picker\nwithout a file is invalid.\n\nWithout `multiple` a new choice replaces the current file; with it, new files are added to the\nlist and a file already in the list (same name, size and modification time) is skipped. Files\nthat do not match `accept`, are larger than `maxSize`, or would exceed `maxFiles` are left out and\nreported in `ae-file-picker-reject`. Resetting the form clears the list.\n\nThe files stay in the page. Uploading them is the application's job, through the form or with\nthe `files` property.",
+    "slots": [
+      {
+        "name": "",
+        "description": "Prompt shown in the drop zone (default: \"Choose a file or drop it here\")"
+      }
+    ],
+    "notes": [
+      "`maxSize` is a whole number of bytes from 1 to 1e15 and `maxFiles` a whole number from 1 to 10,000; leave either out for no limit. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
+      "The person chooses the files; a document cannot set them. The detail of an `ae-file-picker-change` action holds the chosen `File` objects (`files`) and that of an `ae-file-picker-reject` action the files that were not added, each with its reason; the renderer passes both on as they are, so the page that handles the action receives the files themselves."
+    ]
+  },
+  {
     "tagName": "ae-grid",
     "description": "A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of\nmillions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard\nmodel keeps working. Columns, formats, filters, sort and the whole view are plain JSON.\n\nKeyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,\nHome/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header\nrow; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a\nheader resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in\nthe DOM while scrolled out of view, so focus is never lost to the document. Shift with the\nnavigation keys extends a cell range from the active cell, which keeps focus; plain navigation\nclears it; Ctrl/⌘+C copies the range and Ctrl/⌘+V pastes into it (as an `ae-grid-paste` event).\n\nColumn menus: Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header opens the column menu\n(sort, pin, hide, auto-size, filter, choose columns); F2 on a header moves into its filter;\nCtrl+Shift+ArrowLeft/ArrowRight on a header moves the column. Escape closes a popup and returns\nfocus to the header cell.\n\nEditing (columns with `editable: true`): Enter, F2, a printable key, Backspace or a double\nclick opens one editor inside the active cell; Enter commits and moves down, Tab / Shift+Tab\ncommit and edit the next / previous editable cell, Escape cancels, leaving the editor commits.\nCtrl+Z and Ctrl+Y undo and redo writes the grid made.",
     "slots": [
@@ -14604,6 +14718,7 @@ export const componentGuide = [
       "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
       "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
       "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
+      "`autoHeight: true` makes the grid as tall as its rows, for a short list: use it for up to a few dozen rows and leave it out for long data. It grows to `autoHeightMaxRows` rows (a whole number from 1 to 500, default 50) and scrolls beyond that.",
       "At most 16 sort keys for the columns of the data and 16 for the generated columns of a pivot (`sort` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set`, `compound` and `combined`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
       "A condition and a list of values on one column: `{ kind: \"combined\", condition, set }`, where `condition` is a `text`, `number`, `date` or `compound` filter and `set` a `set` filter; a row passes both. `filterMode: \"condition\" | \"values\" | \"both\"` on a column chooses what its filter menu offers. `combined` belongs to `filters` and `view.filters` only, not to `advancedFilter` or `conditional`.",
       "Two conditions on one column: `{ kind: \"compound\", join: \"and\" | \"or\", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.",
@@ -14651,7 +14766,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-input",
-    "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.",
+    "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.\nEnter submits the owning form as it does in a native text input: through the form's first submit button\nwhen it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener\nin the capture phase, or the form's `submit` event, can cancel it.",
     "slots": [
       {
         "name": "prefix",
@@ -14664,7 +14779,8 @@ export const componentGuide = [
     ],
     "notes": [
       "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).",
-      "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+      "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
+      "Enter in an input of a document never submits a form of the page: the renderer sets `noSubmitOnEnter`, which a document cannot change (`unknown-property`). Map `ae-input-change` to an action instead."
     ]
   },
   {

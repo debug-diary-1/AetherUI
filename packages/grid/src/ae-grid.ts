@@ -194,6 +194,13 @@ function hasOwnColumns(value: unknown): boolean {
   return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
 }
 
+/** Rows an `autoHeight` grid grows to show unless `autoHeightMaxRows` says otherwise. */
+const DEFAULT_AUTO_HEIGHT_ROWS = 50;
+/** The most rows `autoHeightMaxRows` takes: every row of an `autoHeight` grid is in the DOM. */
+const MAX_AUTO_HEIGHT_ROWS = 500;
+/** Rows' worth of height an `autoHeight` grid keeps for its "no rows" message. */
+const EMPTY_AUTO_HEIGHT_ROWS = 3;
+
 function clampSize(value: unknown, fallback: number, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     if (value !== undefined && value !== null) warn(`${what} must be a number; using ${fallback}`);
@@ -235,6 +242,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {string} rowId - Field that identifies a row; default is the row's index in `data`
  * @property {number} rowHeight - Row height in CSS pixels, 16–400 (default 32)
  * @property {number} headerHeight - Header height in CSS pixels, 16–400 (default 36)
+ * @property {boolean} autoHeight - Make the grid as tall as its rows instead of a fixed height, for short lists: no empty space under the last row and no vertical scrolling, up to `autoHeightMaxRows` rows; beyond that the grid keeps that height and scrolls. Without rows it is three rows tall. A `max-height` on the element also caps it. Ignored while a page is fitted to the height (`pagination` with `pageSize: "auto"`)
+ * @property {number} autoHeightMaxRows - With `autoHeight`: the most rows the grid grows to show, 1–500 (default 50)
  * @property {string} locale - BCP 47 tag for formatting and text sorting
  * @property {AeGridSortItem[]} sort - Sort keys in order of precedence
  * @property {AeGridFilters} filters - Column filters keyed by column id
@@ -670,6 +679,8 @@ export class AeGrid extends LitElement {
     filterRow: { type: Boolean, attribute: 'filter-row' },
     // Status bar slice
     statusBar: { type: Boolean, attribute: 'status-bar' },
+    autoHeight: { type: Boolean, attribute: 'auto-height', reflect: true },
+    autoHeightMaxRows: { type: Number, attribute: 'auto-height-max-rows', noAccessor: true },
     // range selection, clipboard and export slice
     cellSelection: { type: String, attribute: 'cell-selection', noAccessor: true },
     ranges: { attribute: false, noAccessor: true },
@@ -754,6 +765,7 @@ export class AeGrid extends LitElement {
    * the numbers among them.
    */
   declare statusBar: boolean;
+  declare autoHeight: boolean;
   /**
    * Charts slice: offer "Chart" in the cell context menu: a chart of the selected cells, or of
    * the pivot while one is on display. Default `false`. `charts` and `createChart()` work either way.
@@ -775,6 +787,9 @@ export class AeGrid extends LitElement {
   private _rowId = '';
   private _rowHeight = DEFAULT_ROW_HEIGHT;
   private _headerHeight = DEFAULT_HEADER_HEIGHT;
+  private _autoHeightMaxRows = DEFAULT_AUTO_HEIGHT_ROWS;
+  /** The height `autoHeight` last asked for, in CSS pixels; -1 while it asks for none. */
+  private _autoHeightPx = -1;
   private _locale = '';
   private _selectionMode: SelectionMode = 'none';
   private _checkboxSelection = false;
@@ -941,6 +956,7 @@ export class AeGrid extends LitElement {
     this.loading = false;
     this.filterRow = false;
     this.statusBar = false;
+    this.autoHeight = false;
     this.charting = false;
     // Pivot slice: row and column keys are formatted like cells of their columns.
     this._pivoting.formatWith(
@@ -1130,6 +1146,23 @@ export class AeGrid extends LitElement {
   /** Height of the header row in CSS pixels (16–400). Default 36. */
   get headerHeight(): number {
     return this._headerHeight;
+  }
+
+  get autoHeightMaxRows(): number {
+    return this._autoHeightMaxRows;
+  }
+
+  set autoHeightMaxRows(value: number) {
+    const old = this._autoHeightMaxRows;
+    const rows =
+      typeof value === 'number' && Number.isFinite(value)
+        ? Math.min(MAX_AUTO_HEIGHT_ROWS, Math.max(1, Math.floor(value)))
+        : DEFAULT_AUTO_HEIGHT_ROWS;
+    if (value !== undefined && value !== null && rows !== value) {
+      warn(`autoHeightMaxRows ${String(value)} was read as ${rows}`);
+    }
+    this._autoHeightMaxRows = rows;
+    this.requestUpdate('autoHeightMaxRows', old);
   }
 
   set headerHeight(value: number) {
@@ -4407,7 +4440,7 @@ export class AeGrid extends LitElement {
       this._rowHeight,
       this._fitPass >= 2 ? this._fitLeast : undefined,
     );
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}|${page ? `${page.first}:${page.last}` : ''}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}|${page ? `${page.first}:${page.last}` : ''}|${this.autoHeight ? `${this._autoHeightMaxRows}${this._paging.fitted ? 'f' : ''}` : ''}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     const before = this._metrics;
@@ -4470,6 +4503,7 @@ export class AeGrid extends LitElement {
     );
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
+    this._syncAutoHeight(scrolled, page !== null && this._paging.fitted);
     // Sizes changed, so scrollbars may have appeared or gone.
     this._measure();
     // Quick slice: so the height the page was fitted to may be another now (a horizontal
@@ -4485,6 +4519,51 @@ export class AeGrid extends LitElement {
         this._fitPass--;
       }
     }
+  }
+
+  /**
+   * `autoHeight`: give the element the height at which the scrolling area is exactly as tall as
+   * its rows. Everything else in the element (headers, pinned rows, bars, a horizontal scrollbar,
+   * borders) keeps its height, so the element has to grow by what the rows lack, or shrink by
+   * what they leave empty. The height is a private custom property that the host's own rule
+   * reads, so a height or `max-height` the page sets is not overwritten.
+   */
+  private _syncAutoHeight(rowsHeight: number, fitted: boolean): void {
+    if (!this.autoHeight || fitted) {
+      if (this._autoHeightPx >= 0) {
+        this._autoHeightPx = -1;
+        this.style.removeProperty('--_auto-height');
+      }
+      return;
+    }
+    const most = this._autoHeightMaxRows * this._rowHeight;
+    const wanted =
+      this._view.rowCount === 0
+        ? EMPTY_AUTO_HEIGHT_ROWS * this._rowHeight
+        : Math.min(rowsHeight, most);
+    // The element's height is read now, so the rows' room has to be as of now too: the measured
+    // one is older when the height changed since (this runs again before the resize observer).
+    // Not `_bodyHeight`, which stops at 0: when the header alone is taller than the element, the
+    // rows lack that much more.
+    const room =
+      this._viewport.clientHeight -
+      this._headerHeight -
+      this._headerExtra -
+      this._headerLead -
+      this._bandTop -
+      this._bandBottom;
+    const lacking = wanted - room;
+    // Nothing is laid out yet (not connected, or hidden): there is no height to correct.
+    const current = this.getBoundingClientRect().height;
+    if (current === 0 && this._viewportHeight === 0) return;
+    // The element is shorter than the last height it was given: something outside caps it
+    // (a `max-height`). Taller is no cap: a `min-height` holds it there and it can still grow.
+    const capped = this._autoHeightPx >= 0 && current < this._autoHeightPx - 1;
+    if (Math.abs(lacking) < 0.5 || (capped && lacking > 0)) return;
+    const height = Math.max(0, Math.round(current + lacking));
+    if (height === this._autoHeightPx) return;
+    this._autoHeightPx = height;
+    this.style.setProperty('--_auto-height', `${height}px`);
   }
 
   /** The interface layers work against (see GridHost in internal/contracts.ts). */

@@ -37,6 +37,9 @@
     "./dark.css": {
       "import": "./dist/dark.css"
     },
+    "./themes.css": {
+      "import": "./dist/themes.css"
+    },
     "./minimal.css": {
       "import": "./dist/minimal.css"
     }

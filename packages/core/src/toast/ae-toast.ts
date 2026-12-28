@@ -301,7 +301,7 @@ export class AeToast extends LitElement {
         tabindex="0"
         @click=${this._handleClick}
         @keydown=${this._handleKeyDown}
-        style=${showProgress ? `--ae-toast-duration: ${durationInSeconds}s` : ''}
+        .style=${showProgress ? `--ae-toast-duration: ${durationInSeconds}s` : ''}
       >
         ${this._getDefaultIcon()}
 

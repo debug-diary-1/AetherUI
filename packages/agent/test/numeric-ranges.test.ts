@@ -21,6 +21,8 @@ const SAFE = 9_007_199_254_740_991;
 const RANGES: Range[] = [
   { tag: 'ae-autocomplete', name: 'maxItems', min: 0, max: 10_000, whole: true },
   { tag: 'ae-autocomplete', name: 'minChars', min: 0, max: 1000, whole: true },
+  { tag: 'ae-file-picker', name: 'maxSize', min: 1, max: 1e15, whole: true },
+  { tag: 'ae-file-picker', name: 'maxFiles', min: 1, max: 10_000, whole: true },
   { tag: 'ae-input', name: 'minlength', min: 0, max: 1_000_000, whole: true },
   { tag: 'ae-input', name: 'maxlength', min: 0, max: 1_000_000, whole: true },
   { tag: 'ae-input', name: 'min', min: -1e15, max: 1e15, whole: false },

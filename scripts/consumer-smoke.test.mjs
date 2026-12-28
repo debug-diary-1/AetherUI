@@ -801,6 +801,23 @@ for (const [theme, token] of [
   });
 }
 
+test('themes.css switches between light and dark by data-theme', async (t) => {
+  const page = await consumer(t, `import '@aetherui-kit/tokens/themes.css';`);
+  const textColor = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--ae-text-primary').trim(),
+    );
+  const light = await textColor();
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  const dark = await textColor();
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
+
+  assert.notEqual(light, '');
+  assert.notEqual(dark, '');
+  assert.notEqual(dark, light);
+  assert.equal(await textColor(), light);
+});
+
 test('bare core component imports survive production tree shaking', async (t) => {
   const page = await consumer(
     t,

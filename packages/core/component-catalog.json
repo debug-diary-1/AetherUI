@@ -476,6 +476,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -496,7 +497,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
@@ -683,7 +685,7 @@
       "package": "@aetherui-kit/core",
       "className": "AeButton",
       "module": "src/button/ae-button.ts",
-      "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).",
+      "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).\n\nWith `type=\"submit\"` a click validates and submits the owning form, as `form.requestSubmit()` does; with\n`type=\"reset\"` it resets the form. The owning form is the nearest `<form>` ancestor, or the one named by the\n`form` attribute. A disabled button does neither, and nor does one whose `ae-button-click` event was cancelled.",
       "properties": [
         {
           "name": "ariaExpanded",
@@ -760,7 +762,7 @@
         {
           "name": "ae-button-click",
           "type": "CustomEvent<{sourceEvent: Event}>",
-          "description": "Fired when the button is clicked and not disabled"
+          "description": "Fired when the button is clicked and not disabled. Cancelable: `preventDefault()` stops a submit or reset."
         }
       ],
       "slots": [
@@ -848,7 +850,45 @@
           "name": "--ae-button-transition-timing",
           "description": "Transition timing function (default: ease)"
         }
-      ]
+      ],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {
+          "type": "A button in a document does not submit or reset a form of the page; map its `ae-button-click` to an action instead."
+        },
+        "hostValues": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
+        },
+        "notes": [
+          "A button reports its click as an action (`ae-button-click`). It cannot submit or reset a form of the page: `type` is rejected (`unknown-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-checkbox",
@@ -1157,6 +1197,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -1177,7 +1218,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -1426,11 +1468,288 @@
       "cssProperties": []
     },
     {
+      "tagName": "ae-file-picker",
+      "package": "@aetherui-kit/core",
+      "className": "AeFilePicker",
+      "module": "src/file-picker/ae-file-picker.ts",
+      "description": "Lets a person choose files by clicking, with the keyboard, or by dropping them, lists the chosen\nfiles and lets each be removed. Participates in native form submission via the ElementInternals\nAPI: a named, enabled picker submits each chosen file under its name, and a required picker\nwithout a file is invalid.\n\nWithout `multiple` a new choice replaces the current file; with it, new files are added to the\nlist and a file already in the list (same name, size and modification time) is skipped. Files\nthat do not match `accept`, are larger than `maxSize`, or would exceed `maxFiles` are left out and\nreported in `ae-file-picker-reject`. Resetting the form clears the list.\n\nThe files stay in the page. Uploading them is the application's job, through the form or with\nthe `files` property.",
+      "properties": [
+        {
+          "name": "accept",
+          "attribute": "accept",
+          "type": "string",
+          "default": "''",
+          "description": "Comma-separated list of accepted types, as for a native file input: extensions (`.pdf`), MIME types (`image/png`) and wildcards (`image/*`)"
+        },
+        {
+          "name": "ariaLabel",
+          "attribute": "aria-label",
+          "type": "string",
+          "default": "''",
+          "description": "Accessible label for the picker (used when no visible label)"
+        },
+        {
+          "name": "disabled",
+          "attribute": "disabled",
+          "type": "boolean",
+          "default": "false",
+          "description": "Whether the picker is disabled"
+        },
+        {
+          "name": "error",
+          "attribute": "error",
+          "type": "string",
+          "default": "''",
+          "description": "Error message to display"
+        },
+        {
+          "name": "helpText",
+          "attribute": "help-text",
+          "type": "string",
+          "default": "''",
+          "description": "Helper text to display below the picker"
+        },
+        {
+          "name": "label",
+          "attribute": "label",
+          "type": "string",
+          "default": "''",
+          "description": "Label text for the picker"
+        },
+        {
+          "name": "maxFiles",
+          "attribute": "max-files",
+          "type": "number",
+          "default": "undefined",
+          "description": "Most files the list can hold with `multiple` (no limit when unset or not positive)",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        {
+          "name": "maxSize",
+          "attribute": "max-size",
+          "type": "number",
+          "default": "undefined",
+          "description": "Largest accepted size of one file, in bytes (no limit when unset or not positive)",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000000000
+          }
+        },
+        {
+          "name": "multiple",
+          "attribute": "multiple",
+          "type": "boolean",
+          "default": "false",
+          "description": "Whether more than one file can be chosen"
+        },
+        {
+          "name": "name",
+          "attribute": "name",
+          "type": "string",
+          "default": "''",
+          "description": "The name files are submitted under"
+        },
+        {
+          "name": "required",
+          "attribute": "required",
+          "type": "boolean",
+          "default": "false",
+          "description": "Whether at least one file is required"
+        }
+      ],
+      "events": [
+        {
+          "name": "ae-file-picker-change",
+          "type": "CustomEvent<{files: File[]}>",
+          "description": "Fired when the list of chosen files changes through the person's action"
+        },
+        {
+          "name": "ae-file-picker-reject",
+          "type": "CustomEvent<{rejected: AeFilePickerRejection[]}>",
+          "description": "Fired when offered files were left out; each entry has the file and the reason (`type`, `size` or `count`)"
+        }
+      ],
+      "slots": [
+        {
+          "name": "",
+          "description": "Prompt shown in the drop zone (default: \"Choose a file or drop it here\")"
+        }
+      ],
+      "cssParts": [
+        {
+          "name": "base",
+          "description": "The component's base wrapper"
+        },
+        {
+          "name": "dropzone",
+          "description": "The button that opens the file dialog and takes dropped files"
+        },
+        {
+          "name": "error-text",
+          "description": "The error text element"
+        },
+        {
+          "name": "file",
+          "description": "One chosen file"
+        },
+        {
+          "name": "file-name",
+          "description": "The name of a chosen file"
+        },
+        {
+          "name": "file-size",
+          "description": "The size of a chosen file"
+        },
+        {
+          "name": "help-text",
+          "description": "The help text element"
+        },
+        {
+          "name": "label",
+          "description": "The label element"
+        },
+        {
+          "name": "list",
+          "description": "The list of chosen files"
+        },
+        {
+          "name": "remove",
+          "description": "The button that removes a chosen file"
+        }
+      ],
+      "cssProperties": [
+        {
+          "name": "--ae-file-picker-bg",
+          "description": "Drop zone background"
+        },
+        {
+          "name": "--ae-file-picker-bg-disabled",
+          "description": "Drop zone background when disabled"
+        },
+        {
+          "name": "--ae-file-picker-bg-dragging",
+          "description": "Drop zone background with a file dragged over it"
+        },
+        {
+          "name": "--ae-file-picker-border",
+          "description": "Drop zone border"
+        },
+        {
+          "name": "--ae-file-picker-border-error",
+          "description": "Drop zone border color with an error"
+        },
+        {
+          "name": "--ae-file-picker-border-focus",
+          "description": "Drop zone border color with focus or a file dragged over it"
+        },
+        {
+          "name": "--ae-file-picker-border-hover",
+          "description": "Drop zone border color on hover"
+        },
+        {
+          "name": "--ae-file-picker-border-radius",
+          "description": "Corner radius (default: 0.375rem)"
+        },
+        {
+          "name": "--ae-file-picker-color",
+          "description": "Text color"
+        },
+        {
+          "name": "--ae-file-picker-color-disabled",
+          "description": "Text color when disabled"
+        },
+        {
+          "name": "--ae-file-picker-file-bg",
+          "description": "Background of a chosen file"
+        },
+        {
+          "name": "--ae-file-picker-file-border-color",
+          "description": "Border color of a chosen file"
+        },
+        {
+          "name": "--ae-file-picker-file-meta-color",
+          "description": "Color of a file's size"
+        },
+        {
+          "name": "--ae-file-picker-focus-ring",
+          "description": "Focus ring color"
+        },
+        {
+          "name": "--ae-file-picker-min-height",
+          "description": "Smallest height of the drop zone (default: 5rem)"
+        },
+        {
+          "name": "--ae-file-picker-padding",
+          "description": "Drop zone padding (default: 1rem)"
+        }
+      ],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "hostValues": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
+        },
+        "notes": [
+          "`maxSize` is a whole number of bytes from 1 to 1e15 and `maxFiles` a whole number from 1 to 10,000; leave either out for no limit. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
+          "The person chooses the files; a document cannot set them. The detail of an `ae-file-picker-change` action holds the chosen `File` objects (`files`) and that of an `ae-file-picker-reject` action the files that were not added, each with its reason; the renderer passes both on as they are, so the page that handles the action receives the files themselves."
+        ],
+        "example": {
+          "version": "1",
+          "root": {
+            "component": "ae-file-picker",
+            "id": "receipts",
+            "props": {
+              "label": "Receipts",
+              "helpText": "PDF or image, up to 5 MB each",
+              "accept": ".pdf,image/*",
+              "multiple": true,
+              "maxSize": 5000000,
+              "maxFiles": 10
+            },
+            "actions": {
+              "ae-file-picker-change": "receipts-chosen",
+              "ae-file-picker-reject": "receipts-rejected"
+            }
+          }
+        }
+      }
+    },
+    {
       "tagName": "ae-input",
       "package": "@aetherui-kit/core",
       "className": "AeInput",
       "module": "src/input/ae-input.ts",
-      "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.",
+      "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.\nEnter submits the owning form as it does in a native text input: through the form's first submit button\nwhen it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener\nin the capture phase, or the form's `submit` event, can cancel it.",
       "properties": [
         {
           "name": "ariaLabel",
@@ -1685,7 +2004,12 @@
         "defaults": {},
         "conflicts": [],
         "requires": [],
-        "hostOnly": {},
+        "hostOnly": {
+          "noSubmitOnEnter": "It is always on for an input in a document: Enter there never submits a form of the page."
+        },
+        "hostValues": {
+          "noSubmitOnEnter": true
+        },
         "notProperties": {},
         "assignLast": [],
         "textLimits": [
@@ -1717,11 +2041,13 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).",
-          "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+          "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
+          "Enter in an input of a document never submits a form of the page: the renderer sets `noSubmitOnEnter`, which a document cannot change (`unknown-property`). Map `ae-input-change` to an action instead."
         ],
         "example": null
       }
@@ -2116,6 +2442,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -2136,7 +2463,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`siblingCount` is a whole number from 0 to 10, and the element draws at most 25 page buttons and gaps in all. In the middle of the range that is `siblingCount` pages on each side of the current page; near the first or last page the pages that have no room on one side are drawn on the other, so the row keeps its length: page 1 of 80 with 10 siblings shows pages 1 to 23, a gap and page 80. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
@@ -2250,6 +2578,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -2270,7 +2599,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`offset` is a number of pixels from -10,000 to 10,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
@@ -2394,6 +2724,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -2414,7 +2745,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`value` is a number from 0 to 1e15 and `max` a number greater than 0 and at most 1e15; a `value` above `max` shows a full bar. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
@@ -2769,6 +3101,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -2789,7 +3122,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -3326,6 +3660,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -3346,7 +3681,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`rows` is a whole number from 1 to 1,000; `minlength` and `maxlength` are whole numbers from 0 to 1,000,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
@@ -3468,6 +3804,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -3488,7 +3825,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`duration` is a number of milliseconds from 0 (the toast stays until it is closed) to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
@@ -3617,6 +3955,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -3637,7 +3976,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`hoverDelay` and `hideDelay` are numbers of milliseconds from 0 to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
@@ -4579,6 +4919,7 @@
         "conflicts": [],
         "requires": [],
         "hostOnly": {},
+        "hostValues": {},
         "notProperties": {},
         "assignLast": [],
         "textLimits": [],
@@ -4599,7 +4940,8 @@
           "maxTextareaRows": 1000,
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
-          "maxIndentSize": 1000
+          "maxIndentSize": 1000,
+          "maxFileCount": 10000
         },
         "notes": [
           "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",

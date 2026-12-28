@@ -155,6 +155,10 @@ export function renderAgentUi(
       place = `${path}.props.${name}`;
       (element as unknown as Record<string, unknown>)[name] = props[name];
     }
+    // What the contract decides for a document: host-only properties it cannot set.
+    for (const [name, value] of Object.entries(contract?.hostValues ?? {})) {
+      (element as unknown as Record<string, unknown>)[name] = value;
+    }
     place = path;
 
     for (const [eventName, actionId] of Object.entries(node.actions ?? {})) {

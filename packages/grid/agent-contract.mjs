@@ -63,6 +63,8 @@ export const limits = {
   maxColumnWidth: 4000,
   minRowHeight: 16,
   maxRowHeight: 400,
+  /** The most rows an `autoHeight` grid grows to show (`MAX_AUTO_HEIGHT_ROWS`). */
+  maxAutoHeightRows: 500,
   maxNumberTextLength: 64,
   /** The N of a `top` or `bottom` number filter. */
   maxRankCount: 1_000_000_000,
@@ -1673,6 +1675,7 @@ export default {
     `Inline at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} rows and ${count(limits.maxCells)} cell values. For more rows, the host application assigns \`data\` itself.`,
     `Cell values are strings (at most ${count(limits.maxCellTextLength)} characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.`,
     `Column widths are ${limits.minColumnWidth}–${limits.maxColumnWidth} CSS pixels; \`rowHeight\` and \`headerHeight\` are ${limits.minRowHeight}–${limits.maxRowHeight}.`,
+    `\`autoHeight: true\` makes the grid as tall as its rows, for a short list: use it for up to a few dozen rows and leave it out for long data. It grows to \`autoHeightMaxRows\` rows (a whole number from 1 to ${limits.maxAutoHeightRows}, default 50) and scrolls beyond that.`,
     `At most ${limits.maxSortKeys} sort keys for the columns of the data and ${limits.maxSortKeys} for the generated columns of a pivot (\`sort\` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\`, \`set\`, \`compound\` and \`combined\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
     'A condition and a list of values on one column: `{ kind: "combined", condition, set }`, where `condition` is a `text`, `number`, `date` or `compound` filter and `set` a `set` filter; a row passes both. `filterMode: "condition" | "values" | "both"` on a column chooses what its filter menu offers. `combined` belongs to `filters` and `view.filters` only, not to `advancedFilter` or `conditional`.',
     `Two conditions on one column: \`{ kind: "compound", join: "and" | "or", conditions: [c1, c2] }\`, where each condition is a \`text\`, \`number\` or \`date\` filter with its \`kind\`. At most ${limits.maxFilterConditions} conditions; both must be of the same kind, or no rows match.`,
@@ -1768,6 +1771,7 @@ export default {
     ranges,
     readOnlyField: { ...fieldName, minLength: 0 },
     rowHeight: size,
+    autoHeightMaxRows: { type: 'integer', minimum: 1, maximum: limits.maxAutoHeightRows },
     rowId: { ...fieldName, minLength: 0 },
     selectedRowIds: rowIds,
     sort,

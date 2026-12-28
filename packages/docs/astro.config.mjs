@@ -82,6 +82,7 @@ export default defineConfig({
             { label: 'Drawer', slug: 'components/drawer' },
             { label: 'Dropdown', slug: 'components/dropdown' },
             { label: 'Grid', slug: 'components/grid' },
+            { label: 'File Picker', slug: 'components/file-picker' },
             { label: 'Input', slug: 'components/input' },
             { label: 'Menu', slug: 'components/menu' },
             { label: 'Modal', slug: 'components/modal' },

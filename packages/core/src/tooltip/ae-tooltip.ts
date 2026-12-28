@@ -1,7 +1,7 @@
 import { LitElement, html, type PropertyValues } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
-import { styleMap } from 'lit/directives/style-map.js';
+import { cssText } from '../internal/css-text';
 import { tooltipStyles } from './styles.js';
 import { timerDelay } from '../internal/timer-delay';
 import { positionTooltip, createAutoUpdate, type Placement, type Strategy } from './middleware.js';
@@ -156,11 +156,11 @@ export class AeTooltip extends LitElement {
                 id=${this._tooltipId}
                 part="overlay"
                 role="tooltip"
-                style=${styleMap({ ...this._tooltipStyles, position: this.strategy })}
+                .style=${cssText({ ...this._tooltipStyles, position: this.strategy })}
               >
                 ${
                   this.showArrow
-                    ? html` <div part="arrow" style=${styleMap(this._arrowStyles)}></div> `
+                    ? html` <div part="arrow" .style=${cssText(this._arrowStyles)}></div> `
                     : ''
                 }
                 <span part="content">${this.text}</span>

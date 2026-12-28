@@ -65,7 +65,7 @@ ae-toast::part(toast) {
 | `--ae-toast-bg-error`        | `#fdecea`                    | Error background.            |
 | `--ae-toast-fg-*`            | matching text colors         | Foreground text.             |
 | `--ae-toast-radius`          | `var(--ae-border-radius-lg)` | Corner rounding.             |
-| `--ae-toast-shadow`          | `var(--ae-elevation-4)`      | Elevation shadow.            |
+| `--ae-toast-shadow`          | set by the theme             | Elevation shadow.            |
 | `--ae-toast-progress-height` | `3px`                        | Progress bar thickness.      |
 | `--ae-toast-z-index`         | `1100`                       | Stacking layer above modals. |
 
