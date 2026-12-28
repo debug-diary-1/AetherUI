@@ -118,8 +118,8 @@ function setUp(root: HTMLElement) {
   let withDay = false; // the hidden day column is among the columns
   let pinned: Record<string, unknown>[] = []; // copies of the rows pinned to the top
   let widthsBeforeFit: Record<string, number> | null = null;
-  let hiddenForFit: string[] = []; // the ID columns and the buttons step aside while the columns are fitted
-  const FIT_HIDES = ['pickupZone', 'dropoffZone', 'vendor', 'open'];
+  let hiddenForFit: string[] = []; // the columns that step aside while the main ones are fitted
+  const FIT_HIDES = ['dropoff', 'perMile', 'tolls', 'pickupZone', 'dropoffZone', 'vendor', 'open'];
   const PIN_LIMIT = 5;
   const columnar = () => grid.data as AeGridColumnarData;
   const idOf = (column: AeGridColumn) => column.id ?? column.field ?? '';
@@ -459,16 +459,16 @@ function setUp(root: HTMLElement) {
       ),
       flexible({ id: 'payment', header: 'Payment', tooltip: true }, 1.5, 110),
       flexible({ id: 'rate', header: 'Rate', tooltip: true }, 1.5, 110),
-      flexible({ id: 'distance', header: 'Miles', type: 'number', format: miles }, 1, 80),
+      flexible({ id: 'distance', header: 'Miles', type: 'number', format: miles }, 1, 96),
       flexible(
         { id: 'fare', header: 'Fare', type: 'number', format: money, aggregate: 'avg' },
         1,
-        90,
+        104,
       ),
       flexible(
         { id: 'tip', header: 'Tip', type: 'number', format: money, aggregate: 'avg' },
         1,
-        80,
+        96,
       ),
       flexible(
         { id: 'total', header: 'Total', type: 'number', format: money, aggregate: 'sum' },
@@ -922,7 +922,7 @@ function setUp(root: HTMLElement) {
         grid.sizeColumnsToFit();
         note(
           hiddenForFit.length
-            ? 'Columns fitted to the width of the grid; the ID columns and the Details buttons are hidden meanwhile.'
+            ? 'The main columns are fitted to the width of the grid; the others are hidden meanwhile.'
             : 'Columns fitted to the width of the grid.',
         );
       } else if (widthsBeforeFit) {

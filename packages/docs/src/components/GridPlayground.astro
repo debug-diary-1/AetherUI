@@ -52,8 +52,8 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
     <summary>Sort and filter</summary>
     <p>
       Sorts and filters are data set on the grid: several sort columns, a filter per column, the
-      largest values of a column, and conditions joined with "and" and "or". See
-      <a href={doc('sorting-and-filtering')}>Sorting and filtering</a> and
+      largest values of a column, and conditions joined with "and" and "or". See{' '}
+      <a href={doc('sorting-and-filtering')}>Sorting and filtering</a> and{' '}
       <a href={doc('advanced-filter')}>Advanced filter</a>.
     </p>
     <div class="pg-tools">
@@ -88,8 +88,8 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
     <summary>Summarise</summary>
     <p>
       The grid groups rows with counts and averages, turns them into a pivot table, and draws charts
-      that follow the rows; a click on a bar filters the grid. See
-      <a href={doc('grouping-and-aggregates')}>Grouping and aggregates</a>,
+      that follow the rows; a click on a bar filters the grid. See{' '}
+      <a href={doc('grouping-and-aggregates')}>Grouping and aggregates</a>,{' '}
       <a href={doc('pivot')}>Pivot</a> and <a href={doc('charts')}>Charts</a>.
     </p>
     <div class="pg-tools">
@@ -146,18 +146,18 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
     <ul>
       <li>
         Right-click or long-press a cell for its menu: copy, fill, notes, "Filter by this value",
-        "Chart" for the selected cells and the details of the row. See
+        "Chart" for the selected cells and the details of the row. See{' '}
         <a href={doc('cell-menu-find-notes-fill-handle-and-batch-editing')}>Cell menu and find</a>.
       </li>
       <li>
         Drag across cells, or hold Shift and use the arrow keys, to select a range: the status bar
         under the rows adds up its numbers, and for dates shows the earliest and the latest. Ctrl+C
-        copies, Ctrl+X cuts, Ctrl+V pastes. See
+        copies, Ctrl+X cuts, Ctrl+V pastes. See{' '}
         <a href={doc('cell-ranges-clipboard-and-export')}>Cell ranges and clipboard</a>.
       </li>
       <li>
         Double-click or press Enter to edit Pickup (a calendar), Passengers, Rate, Payment (type to
-        search), Fare and Tip; Ctrl+Z undoes. Edits change only the copy in this page. See
+        search), Fare and Tip; Ctrl+Z undoes. Edits change only the copy in this page. See{' '}
         <a href={doc('editing')}>Editing</a>.
       </li>
       <li>
@@ -168,7 +168,7 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
       <li>
         In the chart "Trips by payment type", click a bar (or go to it with the arrow keys and press
         Enter) to see only those trips; "Clear filter" under the chart brings the others back. See{' '}
-        <a href={doc('filtering-the-grid-from-a-chart')}>Filtering from a chart</a> and
+        <a href={doc('filtering-the-grid-from-a-chart')}>Filtering from a chart</a> and{' '}
         <a href={doc('a-time-axis')}>A time axis</a>.
       </li>
       <li>
@@ -178,18 +178,18 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
       <li>
         Each column header has a menu for sorting, filtering, pinning and hiding. Drag a header
         sideways to move its column and its right edge to change the width. The headings Ride, Money
-        and Places fold their columns away. See
+        and Places fold their columns away. See{' '}
         <a href={doc('column-groups-row-numbers-pinned-rows-and-the-status-bar')}>Column groups</a>.
       </li>
       <li>
         ▲ marks a tip of at least a fifth of the fare, ▼ a fare below zero, ! a trip of zero miles;
         a slanted $0.00 is a trip with no tip on record. Tip % and $ per mile are calculated from
-        the other columns. See
-        <a href={doc('conditional-tones-and-cell-tooltips')}>Conditional tones</a> and
+        the other columns. See{' '}
+        <a href={doc('conditional-tones-and-cell-tooltips')}>Conditional tones</a> and{' '}
         <a href={doc('calculated-columns')}>Calculated columns</a>.
       </li>
       <li>
-        The Details button of a row opens a panel with its fields under it. See
+        The Details button of a row opens a panel with its fields under it. See{' '}
         <a href={doc('masterdetail')}>Master/detail</a>.
       </li>
     </ul>
@@ -232,7 +232,7 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
     <summary>Edit</summary>
     <p>
       Cells are edited in place, with undo and redo. Edits can also wait, marked in their cells,
-      until they are saved or discarded together. See <a href={doc('editing')}>Editing</a> and
+      until they are saved or discarded together. See <a href={doc('editing')}>Editing</a> and{' '}
       <a href={doc('batch-editing')}>Batch editing</a>.
     </p>
     <div class="pg-tools">
@@ -252,11 +252,11 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
     <summary>Layout</summary>
     <p>
       A side bar, a filter row, pages, merged cells, rows pinned to the top and rows that can be
-      dragged, also to a second grid. See <a href={doc('side-bar')}>Side bar</a>,
-      <a href={doc('pagination')}>Pagination</a>, <a href={doc('merged-cells')}>Merged cells</a>,
-      <a href={doc('moving-rows')}>Moving rows</a> and
+      dragged, also to a second grid. See <a href={doc('side-bar')}>Side bar</a>,{' '}
+      <a href={doc('pagination')}>Pagination</a>, <a href={doc('merged-cells')}>Merged cells</a>,{' '}
+      <a href={doc('moving-rows')}>Moving rows</a> and{' '}
       <a href={doc('column-sizing-and-columns-from-the-data')}>Column sizing</a>. The grid's own
-      texts can be translated, and it can run right to left: see
+      texts can be translated, and it can run right to left: see{' '}
       <a href={doc('translations-and-right-to-left')}>Translations and right to left</a>.
     </p>
     <div class="pg-tools">
@@ -301,9 +301,9 @@ const doc = (section: string) => `${base}components/grid/#${section}`;
     <summary>Export and view</summary>
     <p>
       The grid writes CSV, XLSX and PDF files itself, reports its progress and can be cancelled. The
-      whole view is plain JSON that can be saved and applied again. See
-      <a href={doc('cell-ranges-clipboard-and-export')}>Export</a>,
-      <a href={doc('export-limits-and-cancelling')}>Export limits and cancelling</a>,
+      whole view is plain JSON that can be saved and applied again. See{' '}
+      <a href={doc('cell-ranges-clipboard-and-export')}>Export</a>,{' '}
+      <a href={doc('export-limits-and-cancelling')}>Export limits and cancelling</a>,{' '}
       <a href={doc('pdf')}>PDF</a> and <a href={doc('view-state')}>View state</a>.
     </p>
     <div class="pg-tools">
