@@ -7,7 +7,6 @@ export const toastStyles = css`
   :host {
     display: block;
     --ae-toast-radius: var(--ae-border-radius-lg, 0.5rem);
-    --ae-toast-shadow: var(--ae-elevation-4);
     --ae-toast-progress-height: 3px;
     --ae-toast-z-index: 1100;
     box-sizing: border-box;

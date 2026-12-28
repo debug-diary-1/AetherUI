@@ -4,10 +4,56 @@ import { customElement } from '../internal/custom-element';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { inputStyles } from './styles';
 
+/** Native input types whose Enter submits a form only when no other such field is in it. */
+const TEXT_FIELD_TYPES = new Set([
+  'text',
+  'search',
+  'url',
+  'tel',
+  'email',
+  'password',
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+  'number',
+]);
+
+/**
+ * The form's first submit button in tree order. `form.elements` leaves out image buttons, which
+ * are submit buttons too, so they are collected from the form's tree and merged in.
+ */
+function defaultButton(form: HTMLFormElement): HTMLElement | undefined {
+  // Through the prototype: a control named `getRootNode` hides the form's own method.
+  const root = Node.prototype.getRootNode.call(form) as Document | ShadowRoot;
+  const images = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="image"]')).filter(
+    (image) => image.form === form,
+  );
+  const buttons = (Array.from(form.elements) as HTMLElement[]).filter(
+    (element) => (element as HTMLButtonElement).type === 'submit',
+  );
+  return [...buttons, ...images].sort((a, b) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+  )[0];
+}
+
+/** How many of the form's fields are text fields, counting each `ae-input` as one. */
+function textFieldCount(form: HTMLFormElement): number {
+  return Array.from(form.elements).filter((element) =>
+    element instanceof HTMLInputElement
+      ? TEXT_FIELD_TYPES.has(element.type)
+      : element.localName === 'ae-input',
+  ).length;
+}
+
 /**
  * A text input component with support for various input types, validation, and form participation.
  * Participates in native form submission via ElementInternals API.
  * Enabled, named inputs submit empty strings. Validity follows changes to native constraints.
+ * Enter submits the owning form as it does in a native text input: through the form's first submit button
+ * when it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener
+ * in the capture phase, or the form's `submit` event, can cancel it.
  *
  * @element ae-input
  *
@@ -31,6 +77,7 @@ import { inputStyles } from './styles';
  * @property {string} autocomplete - Autocomplete attribute
  * @property {boolean} clearable - Whether to show a clear button
  * @property {string} ariaLabel - Accessible label for the input (used when no visible label)
+ * @property {boolean} noSubmitOnEnter - Enter does not submit the owning form
  *
  * @fires {CustomEvent<{value: string}>} ae-input-change - Fired when the input value changes
  * @fires {CustomEvent<{value: string}>} ae-input-input - Fired on input event
@@ -137,6 +184,13 @@ export class AeInput extends LitElement {
   @property({ type: String, attribute: 'aria-label' })
   accessor ariaLabel = '';
 
+  /**
+   * Enter does not submit the owning form. For a page that confirms a submission some other way, and
+   * set by `@aetherui-kit/agent` on every input of a model-written document.
+   */
+  @property({ type: Boolean, reflect: true, attribute: 'no-submit-on-enter' })
+  noSubmitOnEnter = false;
+
   @state()
   private accessor focused = false;
 
@@ -242,6 +296,28 @@ export class AeInput extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  private handleKeyDown(event: KeyboardEvent) {
+    const form = this._internals.form;
+    if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented || !form) return;
+    if (this.noSubmitOnEnter) return;
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+
+    // What a native text field does on Enter (HTML, "implicit submission"): activate the form's
+    // first submit button, and without one submit only a form with a single text field.
+    const submitter = defaultButton(form);
+    if (submitter) {
+      if (submitter.matches(':disabled')) return;
+      // Activating the button runs its own click listeners, so they can still cancel.
+      // An `ae-button` listens on the button inside it.
+      const inner = submitter.localName === 'ae-button' ? submitter.shadowRoot : null;
+      (inner?.querySelector<HTMLElement>('button') ?? submitter).click();
+      return;
+    }
+    if (textFieldCount(form) > 1) return;
+    // Through the prototype: a control named `requestSubmit` hides the form's own method.
+    HTMLFormElement.prototype.requestSubmit.call(form);
   }
 
   private handleFocus() {
@@ -369,6 +445,7 @@ export class AeInput extends LitElement {
             )}"
             @input="${this.handleInput}"
             @change="${this.handleChange}"
+            @keydown="${this.handleKeyDown}"
             @focus="${this.handleFocus}"
             @blur="${this.handleBlur}"
           />

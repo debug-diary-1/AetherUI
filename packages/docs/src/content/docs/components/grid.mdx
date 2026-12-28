@@ -72,6 +72,12 @@ A feature that is not loaded reads as switched off. The first time the page sets
 
 The grid needs a height. Give the host one (`style="height: 480px"`, a flex or grid track); without one it is `24rem` tall (`--ae-grid-height`). Give it an accessible name with `aria-label` or `aria-labelledby`.
 
+For a short list, `auto-height` makes the grid as tall as its rows instead: no empty space under the last row and no vertical scrolling. It grows to `auto-height-max-rows` rows (1 to 500, default 50) and scrolls beyond that; a `max-height` on the host caps it too. Without rows it is three rows tall. Every row of an auto-height grid is in the DOM, so keep it for lists of up to a few dozen rows. It has no effect while `pagination` uses `pageSize: 'auto'`, which fits the page to the height.
+
+```html
+<ae-grid aria-label="Open orders" auto-height></ae-grid>
+```
+
 <GridExample demo="basic" label="Orders" />
 
 Click a header to sort, and Shift+click to add a further sort key. Every header has a menu for sorting, filtering, pinning, grouping, auto-sizing and hiding its column.

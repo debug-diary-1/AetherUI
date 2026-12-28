@@ -430,6 +430,12 @@ export function checkAgentContract(contract, file) {
     if (!Object.hasOwn(contract.properties ?? {}, name))
       fail(`defaults.${name} needs a schema under properties`);
   }
+  for (const [name, value] of Object.entries(contract.hostValues ?? {})) {
+    if (!Object.hasOwn(contract.hostOnly ?? {}, name))
+      fail(`hostValues.${name} must be listed under hostOnly`);
+    if (!['boolean', 'number', 'string'].includes(typeof value))
+      fail(`hostValues.${name} must be a boolean, a number or text`);
+  }
   if (contract.assignLast !== undefined) {
     const names = contract.assignLast;
     const valid =

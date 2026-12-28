@@ -290,11 +290,11 @@ export class AeTreeView extends LitElement {
         tabindex="0"
         aria-label="${this.label || 'Tree'}"
         aria-multiselectable="${this.selectionMode === 'multiple'}"
-        style="--ae-treeview-indent: ${this.indentSize}px;"
+        .style=${`--ae-treeview-indent: ${this.indentSize}px`}
         class="tree-data-mode"
         @click="${this.handleNodeClick}"
       >
-        <slot @slotchange="${this.handleSlotChange}" style="display: none;"></slot>
+        <slot @slotchange="${this.handleSlotChange}" hidden></slot>
         ${this.renderNodes(this.data)}
       </div>
     `;

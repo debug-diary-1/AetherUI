@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const packageRoot = new URL('../', import.meta.url);
@@ -90,6 +90,7 @@ for (const theme of ['light.css', 'dark.css']) {
         .filter((name) => name !== 'danger')
         .map((name) => [`--ae-badge-color-${name}-outline`, '--ae-bg-primary']),
       ['--ae-pagination-color-active', '--ae-pagination-bg-active'],
+      ['--ae-treeview-row-selected-fg', '--ae-treeview-row-selected-bg'],
       ['--ae-autocomplete-text-color', '--ae-autocomplete-background'],
       ['--ae-autocomplete-dropdown-text-color', '--ae-autocomplete-dropdown-background'],
       ['--ae-autocomplete-highlight-text-color', '--ae-autocomplete-highlight-background'],
@@ -110,3 +111,96 @@ for (const theme of ['light.css', 'dark.css']) {
     assert.deepEqual(failures, []);
   });
 }
+
+// Names a component reads without a fallback but that a theme may leave unset.
+const optionalTokens = new Set([
+  '--ae-grid-tone-positive-fg',
+  '--ae-grid-tone-negative-fg',
+  '--ae-grid-tone-warning-fg',
+  '--ae-grid-tone-info-fg',
+]);
+
+const sourceFiles = async (directory) => {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map((entry) => {
+      const url = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, directory);
+      if (entry.isDirectory()) {
+        return /^(node_modules|dist|__tests__|test|demos|test-utils)$/.test(entry.name)
+          ? []
+          : sourceFiles(url);
+      }
+      return entry.name.endsWith('.ts') && !/\.(test|spec|stories|d)\.ts$/.test(entry.name)
+        ? [url]
+        : [];
+    }),
+  );
+  return nested.flat();
+};
+
+const definedTokens = (cssText) =>
+  new Set([...cssText.matchAll(/(--ae-[\w-]+)\s*:/g)].map((match) => match[1]));
+
+test('light and dark themes define every token a component reads without a fallback', async () => {
+  const [minimal, light, dark] = await Promise.all(
+    ['minimal.css', 'light.css', 'dark.css'].map((name) =>
+      readFile(new URL(`src/${name}`, packageRoot), 'utf8'),
+    ),
+  );
+  const themes = {
+    light: definedTokens(minimal + light),
+    dark: definedTokens(minimal + dark),
+  };
+  const files = (
+    await Promise.all(
+      ['core', 'accordion', 'grid'].map((name) =>
+        sourceFiles(new URL(`../${name}/src/`, packageRoot)),
+      ),
+    )
+  ).flat();
+  assert.ok(files.length > 50);
+
+  const missing = [];
+  let checked = 0;
+  for (const file of files) {
+    const source = await readFile(file, 'utf8');
+    const ownTokens = definedTokens(source);
+    for (const [, name, hasFallback] of source.matchAll(/var\(\s*(--ae-[\w-]+)\s*(,)?/g)) {
+      if (hasFallback || ownTokens.has(name) || optionalTokens.has(name)) continue;
+      checked += 1;
+      for (const [theme, tokens] of Object.entries(themes)) {
+        if (!tokens.has(name)) {
+          missing.push(`${theme}: ${name} (${file.pathname.split('/packages/')[1]})`);
+        }
+      }
+    }
+  }
+
+  assert.ok(checked > 200);
+  assert.deepEqual([...new Set(missing)], []);
+});
+
+test('themes.css holds light on :root and dark under data-theme="dark"', async () => {
+  const { combineThemes } = await import('../scripts/combine-themes.mjs');
+  const [light, dark] = await Promise.all(
+    ['light.css', 'dark.css'].map((name) => readFile(new URL(`src/${name}`, packageRoot), 'utf8')),
+  );
+  const combined = combineThemes(light, dark);
+  const [lightPart, darkPart] = combined.split(":root:where([data-theme='dark']) {");
+
+  assert.equal(combined.match(/@import/g).length, 1);
+  assert.equal(combined.match(/^:root \{$/gm).length, 1);
+  assert.deepEqual(definedTokens(lightPart), definedTokens(light));
+  assert.deepEqual(definedTokens(darkPart), definedTokens(dark));
+  assert.throws(() => combineThemes(light, dark.replace(':root {', 'html {')));
+
+  // The same files with LF and with CRLF line endings, whichever this checkout has.
+  const lf = (css) => css.replaceAll('\r\n', '\n');
+  const crlf = (css) => lf(css).replaceAll('\n', '\r\n');
+  const fromLf = combineThemes(lf(light), lf(dark));
+  assert.equal(lf(combined), fromLf);
+  assert.equal(lf(combineThemes(crlf(light), crlf(dark))), fromLf);
+
+  const manifest = JSON.parse(await readFile(new URL('package.json', packageRoot), 'utf8'));
+  assert.equal(manifest.exports['./themes.css'].import, './dist/themes.css');
+});

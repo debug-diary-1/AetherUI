@@ -233,6 +233,10 @@ CSS parts:
 
 Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).
 
+With `type="submit"` a click validates and submits the owning form, as `form.requestSubmit()` does; with
+`type="reset"` it resets the form. The owning form is the nearest `<form>` ancestor, or the one named by the
+`form` attribute. A disabled button does neither, and nor does one whose `ae-button-click` event was cancelled.
+
 Package: `@aetherui-kit/core`
 
 Properties:
@@ -248,7 +252,7 @@ Properties:
 - `variant` ('primary' | 'secondary' | 'ghost', default 'primary'): Visual style of the button (defaults to 'primary')
 
 Events:
-- `ae-button-click` (CustomEvent<{sourceEvent: Event}>): Fired when the button is clicked and not disabled
+- `ae-button-click` (CustomEvent<{sourceEvent: Event}>): Fired when the button is clicked and not disabled. Cancelable: `preventDefault()` stops a submit or reset.
 
 Slots:
 - `default`: Button label text (default slot)
@@ -258,6 +262,9 @@ CSS parts:
 - `base`: The button element itself
 - `icon`: The icon wrapper element
 - `label`: Text wrapper element for the default slot content
+
+In agent documents (`@aetherui-kit/agent`):
+- A button reports its click as an action (`ae-button-click`). It cannot submit or reset a form of the page: `type` is rejected (`unknown-property`).
 
 ## `<ae-checkbox>`
 
@@ -404,6 +411,83 @@ Slots:
 CSS parts:
 - None documented
 
+## `<ae-file-picker>`
+
+Lets a person choose files by clicking, with the keyboard, or by dropping them, lists the chosen
+files and lets each be removed. Participates in native form submission via the ElementInternals
+API: a named, enabled picker submits each chosen file under its name, and a required picker
+without a file is invalid.
+
+Without `multiple` a new choice replaces the current file; with it, new files are added to the
+list and a file already in the list (same name, size and modification time) is skipped. Files
+that do not match `accept`, are larger than `maxSize`, or would exceed `maxFiles` are left out and
+reported in `ae-file-picker-reject`. Resetting the form clears the list.
+
+The files stay in the page. Uploading them is the application's job, through the form or with
+the `files` property.
+
+Package: `@aetherui-kit/core`
+
+Properties:
+- `accept` (string, default ''): Comma-separated list of accepted types, as for a native file input: extensions (`.pdf`), MIME types (`image/png`) and wildcards (`image/*`)
+- `ariaLabel` (string, default ''): Accessible label for the picker (used when no visible label)
+- `disabled` (boolean, default false): Whether the picker is disabled
+- `error` (string, default ''): Error message to display
+- `helpText` (string, default ''): Helper text to display below the picker
+- `label` (string, default ''): Label text for the picker
+- `maxFiles` (number, default undefined): Most files the list can hold with `multiple` (no limit when unset or not positive)
+- `maxSize` (number, default undefined): Largest accepted size of one file, in bytes (no limit when unset or not positive)
+- `multiple` (boolean, default false): Whether more than one file can be chosen
+- `name` (string, default ''): The name files are submitted under
+- `required` (boolean, default false): Whether at least one file is required
+
+Events:
+- `ae-file-picker-change` (CustomEvent<{files: File[]}>): Fired when the list of chosen files changes through the person's action
+- `ae-file-picker-reject` (CustomEvent<{rejected: AeFilePickerRejection[]}>): Fired when offered files were left out; each entry has the file and the reason (`type`, `size` or `count`)
+
+Slots:
+- `default`: Prompt shown in the drop zone (default: "Choose a file or drop it here")
+
+CSS parts:
+- `base`: The component's base wrapper
+- `dropzone`: The button that opens the file dialog and takes dropped files
+- `error-text`: The error text element
+- `file`: One chosen file
+- `file-name`: The name of a chosen file
+- `file-size`: The size of a chosen file
+- `help-text`: The help text element
+- `label`: The label element
+- `list`: The list of chosen files
+- `remove`: The button that removes a chosen file
+
+In agent documents (`@aetherui-kit/agent`):
+- `maxSize` is a whole number of bytes from 1 to 1e15 and `maxFiles` a whole number from 1 to 10,000; leave either out for no limit. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+- The person chooses the files; a document cannot set them. The detail of an `ae-file-picker-change` action holds the chosen `File` objects (`files`) and that of an `ae-file-picker-reject` action the files that were not added, each with its reason; the renderer passes both on as they are, so the page that handles the action receives the files themselves.
+
+Example agent document:
+
+```json
+{
+  "version": "1",
+  "root": {
+    "component": "ae-file-picker",
+    "id": "receipts",
+    "props": {
+      "label": "Receipts",
+      "helpText": "PDF or image, up to 5 MB each",
+      "accept": ".pdf,image/*",
+      "multiple": true,
+      "maxSize": 5000000,
+      "maxFiles": 10
+    },
+    "actions": {
+      "ae-file-picker-change": "receipts-chosen",
+      "ae-file-picker-reject": "receipts-rejected"
+    }
+  }
+}
+```
+
 ## `<ae-grid>`
 
 A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of
@@ -436,6 +520,8 @@ Properties:
 - `aggregates` (Record<string, AeGridAggregate|null>): Aggregates chosen for columns on top of their definitions (`null`: none)
 - `ariaLabel` (string): Accessible name of the grid. Required for assistive technology.
 - `autoColumns` (boolean): Generate columns from the data while `columns` is empty (default true; attribute `auto-columns="false"` turns it off)
+- `autoHeight` (boolean, default false): Make the grid as tall as its rows instead of a fixed height, for short lists: no empty space under the last row and no vertical scrolling, up to `autoHeightMaxRows` rows; beyond that the grid keeps that height and scrolls. Without rows it is three rows tall. A `max-height` on the element also caps it. Ignored while a page is fitted to the height (`pagination` with `pageSize: "auto"`)
+- `autoHeightMaxRows` (number): With `autoHeight`: the most rows the grid grows to show, 1–500 (default 50)
 - `cellSelection` ('range'|'none'): Cell range selection with Shift+arrows, Shift+click and dragging (default `range`)
 - `charting` (boolean, default false): Offer "Chart" in the cell context menu, for the selected cells or the pivot (default `false`)
 - `charts` (AeGridChart[]): The charts of the grid as data: `[{ type, category, series, ... }]` (at most 8); part of `view`
@@ -714,6 +800,7 @@ In agent documents (`@aetherui-kit/agent`):
 - Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.
 - Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.
 - Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.
+- `autoHeight: true` makes the grid as tall as its rows, for a short list: use it for up to a few dozen rows and leave it out for long data. It grows to `autoHeightMaxRows` rows (a whole number from 1 to 500, default 50) and scrolls beyond that.
 - At most 16 sort keys for the columns of the data and 16 for the generated columns of a pivot (`sort` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set`, `compound` and `combined`; `{ kind: "invalid" }` is what the grid reports for a filter it could not read and is rejected in a document.
 - A condition and a list of values on one column: `{ kind: "combined", condition, set }`, where `condition` is a `text`, `number`, `date` or `compound` filter and `set` a `set` filter; a row passes both. `filterMode: "condition" | "values" | "both"` on a column chooses what its filter menu offers. `combined` belongs to `filters` and `view.filters` only, not to `advancedFilter` or `conditional`.
 - Two conditions on one column: `{ kind: "compound", join: "and" | "or", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.
@@ -923,6 +1010,9 @@ Example agent document:
 A text input component with support for various input types, validation, and form participation.
 Participates in native form submission via ElementInternals API.
 Enabled, named inputs submit empty strings. Validity follows changes to native constraints.
+Enter submits the owning form as it does in a native text input: through the form's first submit button
+when it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener
+in the capture phase, or the form's `submit` event, can cancel it.
 
 Package: `@aetherui-kit/core`
 
@@ -973,6 +1063,7 @@ CSS parts:
 In agent documents (`@aetherui-kit/agent`):
 - `pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\s]+@[^@\s]+\.[^@\s]+`, not `.+@.+\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\-` (`[\w.\-]+`, not `[\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).
 - `minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+- Enter in an input of a document never submits a form of the page: the renderer sets `noSubmitOnEnter`, which a document cannot change (`unknown-property`). Map `ae-input-change` to an action instead.
 
 ## `<ae-menu>`
 

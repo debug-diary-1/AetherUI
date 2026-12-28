@@ -150,7 +150,7 @@ export class AeTreeItem extends LitElement {
           part="item"
           class="tree-item ${this.selected ? 'selected' : ''} ${this.disabled ? 'disabled' : ''}"
           @click="${this.handleItemClick}"
-          style="padding-left: calc(${indent} * var(--indent-size, 1.5rem))"
+          .style=${`padding-left: calc(${indent} * var(--indent-size, 1.5rem))`}
         >
           ${
             this.hasChildren

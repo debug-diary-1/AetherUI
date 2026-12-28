@@ -8,6 +8,10 @@ import { buttonStyles } from './styles';
 /**
  * Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).
  *
+ * With `type="submit"` a click validates and submits the owning form, as `form.requestSubmit()` does; with
+ * `type="reset"` it resets the form. The owning form is the nearest `<form>` ancestor, or the one named by the
+ * `form` attribute. A disabled button does neither, and nor does one whose `ae-button-click` event was cancelled.
+ *
  * @element ae-button
  *
  * @property {'primary' | 'secondary' | 'ghost'} variant - Visual style of the button (defaults to 'primary')
@@ -15,8 +19,9 @@ import { buttonStyles } from './styles';
  * @property {boolean} disabled - Whether the button is disabled and cannot be interacted with
  * @property {'start' | 'end'} iconPosition - Position of the icon relative to the label (defaults to 'start')
  * @property {boolean} iconOnly - Whether the button contains only an icon (auto-detected, but can be set manually)
+ * @property {'button' | 'submit' | 'reset'} type - What a click does to the form the button belongs to (defaults to 'button', which does nothing)
  *
- * @fires {CustomEvent<{sourceEvent: Event}>} ae-button-click - Fired when the button is clicked and not disabled
+ * @fires {CustomEvent<{sourceEvent: Event}>} ae-button-click - Fired when the button is clicked and not disabled. Cancelable: `preventDefault()` stops a submit or reset.
  *
  * @slot - Button label text (default slot)
  * @slot icon - Icon content (SVG or other icon element)
@@ -65,6 +70,11 @@ import { buttonStyles } from './styles';
 export class AeButton extends LitElement {
   static styles = buttonStyles;
 
+  /** @internal */
+  static formAssociated = true;
+
+  private _internals = this.attachInternals();
+
   /**
    * The visual style of the button
    * @type {'primary' | 'secondary' | 'ghost'}
@@ -91,6 +101,13 @@ export class AeButton extends LitElement {
    */
   @property({ type: String, reflect: true, attribute: 'icon-position' })
   accessor iconPosition: 'start' | 'end' = 'start';
+
+  /**
+   * What a click does to the owning form
+   * @type {'button' | 'submit' | 'reset'}
+   */
+  @property({ type: String, reflect: true })
+  accessor type: 'button' | 'submit' | 'reset' = 'button';
 
   /**
    * Whether the button contains only an icon
@@ -173,15 +190,27 @@ export class AeButton extends LitElement {
     }
 
     // Dispatch standardized event
-    this.dispatchEvent(
+    const proceed = this.dispatchEvent(
       new CustomEvent('ae-button-click', {
         bubbles: true,
         composed: true,
+        cancelable: true,
         detail: {
           sourceEvent: e,
         },
       }),
     );
+
+    const form = this._internals.form;
+    // A listener may have disabled the button just now, before the attribute follows the property.
+    // `:disabled` also covers a disabled fieldset around the button.
+    if (!proceed || e.defaultPrevented || !form || this.disabled || this.matches(':disabled')) {
+      return;
+    }
+    // Through the prototype: a control named `requestSubmit` or `reset` (this button with
+    // `id="reset"`, for one) hides the form's own method of that name.
+    if (this.type === 'submit') HTMLFormElement.prototype.requestSubmit.call(form);
+    else if (this.type === 'reset') HTMLFormElement.prototype.reset.call(form);
   }
 
   /** @internal */

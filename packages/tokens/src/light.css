@@ -542,4 +542,87 @@
   --ae-popover-padding: 0.75rem 1rem;
   --ae-popover-max-width: 300px;
   --ae-popover-arrow-size: 8px;
+
+  /* ===== Component state tokens ===== */
+  /* Names the components read. Where an older name exists it stays the source of the value. */
+
+  /* Input */
+  --ae-input-label-color: #374151;
+  --ae-input-border-hover: #9ca3af;
+  --ae-input-border-focus: var(--ae-input-focus-border);
+  --ae-input-focus-ring: var(--ae-input-focus-border);
+  --ae-input-border-error: var(--ae-input-error-border);
+  --ae-input-focus-ring-error: var(--ae-input-error-border);
+  --ae-input-bg-disabled: var(--ae-input-disabled-bg);
+  --ae-input-border-disabled: var(--ae-input-disabled-border);
+  --ae-input-color-disabled: var(--ae-input-disabled-color);
+  --ae-input-clear-button-color: #6b7280;
+  --ae-input-clear-button-hover: #111827;
+  --ae-input-clear-button-bg-hover: #f3f4f6;
+  --ae-input-affix-color: #6b7280;
+  --ae-input-help-text-color: #6b7280;
+  --ae-input-error-text-color: var(--ae-input-error-color);
+
+  /* Select */
+  --ae-select-border-hover: #9ca3af;
+  --ae-select-border-focus: var(--ae-select-focus-border);
+  --ae-select-focus-ring: var(--ae-select-focus-border);
+  --ae-select-border-error: var(--ae-select-error-border);
+  --ae-select-focus-ring-error: var(--ae-select-error-border);
+  --ae-select-icon-color-disabled: var(--ae-select-color-disabled);
+  --ae-select-error-text-color: var(--ae-select-error-color);
+
+  /* Menu item */
+  --ae-menu-item-bg-hover: var(--ae-menu-item-hover-bg);
+  --ae-menu-item-color-hover: #111827;
+  --ae-menu-item-bg-focus: var(--ae-menu-item-hover-bg);
+  --ae-menu-item-focus-ring: var(--ae-border-focus);
+  --ae-menu-item-color-disabled: var(--ae-menu-item-disabled-color);
+
+  /* Tree view */
+  --ae-treeview-row-hover-bg: var(--ae-treeview-hover-bg);
+  --ae-treeview-row-selected-bg: var(--ae-treeview-selected-bg);
+  --ae-treeview-row-selected-fg: var(--ae-treeview-selected-color);
+  --ae-treeview-caret-open: #111827;
+  --ae-treeview-checkbox-checked-icon-color: #ffffff;
+
+  /* Combo */
+  --ae-combo-disabled-bg: #f3f4f6;
+  --ae-combo-empty-color: #6b7280;
+
+  /* Breadcrumb */
+  --ae-breadcrumb-link-hover: var(--ae-breadcrumb-link-hover-color);
+  --ae-breadcrumb-focus-ring: var(--ae-border-focus);
+
+  /* Progress */
+  --ae-progress-track-bg: var(--ae-progress-bg);
+  --ae-progress-label-color: var(--ae-text-secondary);
+
+  /* Autocomplete */
+  --ae-autocomplete-selected-background: var(--ae-autocomplete-highlight-background);
+
+  /* Spinner */
+  --ae-spinner-track-color: #e5e7eb;
+
+  /* File picker */
+  --ae-file-picker-bg: white;
+  --ae-file-picker-border: 1px dashed #9ca3af;
+  --ae-file-picker-color: #374151;
+  --ae-file-picker-border-hover: #6b7280;
+  --ae-file-picker-border-focus: #4f46e5;
+  --ae-file-picker-focus-ring: #4f46e5;
+  --ae-file-picker-bg-dragging: #eef2ff;
+  --ae-file-picker-border-error: #dc2626;
+  --ae-file-picker-bg-disabled: #f3f4f6;
+  --ae-file-picker-color-disabled: #6b7280;
+  --ae-file-picker-label-color: #374151;
+  --ae-file-picker-required-color: #dc2626;
+  --ae-file-picker-help-text-color: #6b7280;
+  --ae-file-picker-error-text-color: #dc2626;
+  --ae-file-picker-file-bg: #f9fafb;
+  --ae-file-picker-file-border-color: #e5e7eb;
+  --ae-file-picker-file-meta-color: #6b7280;
+  --ae-file-picker-remove-color: #6b7280;
+  --ae-file-picker-remove-color-hover: #111827;
+  --ae-file-picker-remove-bg-hover: #e5e7eb;
 }
