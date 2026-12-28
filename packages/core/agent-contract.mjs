@@ -270,6 +270,25 @@ export default [
       `\`maxSize\` is a whole number of bytes from 1 to 1e15 and \`maxFiles\` a whole number from 1 to ${thousands(limits.maxFileCount)}; leave either out for no limit. ${outOfRange}`,
       'The person chooses the files; a document cannot set them. The detail of an `ae-file-picker-change` action holds the chosen `File` objects (`files`) and that of an `ae-file-picker-reject` action the files that were not added, each with its reason; the renderer passes both on as they are, so the page that handles the action receives the files themselves.',
     ],
+    example: {
+      version: '1',
+      root: {
+        component: 'ae-file-picker',
+        id: 'receipts',
+        props: {
+          label: 'Receipts',
+          helpText: 'PDF or image, up to 5 MB each',
+          accept: '.pdf,image/*',
+          multiple: true,
+          maxSize: 5_000_000,
+          maxFiles: 10,
+        },
+        actions: {
+          'ae-file-picker-change': 'receipts-chosen',
+          'ae-file-picker-reject': 'receipts-rejected',
+        },
+      },
+    },
   },
   {
     tagName: 'ae-toast',
