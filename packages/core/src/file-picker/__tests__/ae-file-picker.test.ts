@@ -97,6 +97,19 @@ describe('ae-file-picker', () => {
     expect(opened).to.equal(1);
   });
 
+  it('keeps the drop zone a tab stop that the keyboard activates, and none while disabled', async () => {
+    const el = await fixture<AeFilePicker>(html`<ae-file-picker label="File"></ae-file-picker>`);
+    // A native button in the tab order: Enter and Space activate it as the browser does.
+    expect(dropzone(el).localName).to.equal('button');
+    expect(dropzone(el).tabIndex).to.equal(0);
+    expect(dropzone(el).matches(':disabled')).to.be.false;
+    expect(nativeInput(el).tabIndex).to.equal(-1);
+
+    el.disabled = true;
+    await el.updateComplete;
+    expect(dropzone(el).matches(':disabled')).to.be.true;
+  });
+
   it('moves focus to the drop zone when the host is focused', async () => {
     const el = await fixture<AeFilePicker>(html`<ae-file-picker label="File"></ae-file-picker>`);
     el.focus();
@@ -300,6 +313,30 @@ describe('ae-file-picker', () => {
       el.required = false;
       await el.updateComplete;
       expect(form.checkValidity()).to.be.true;
+    });
+
+    it('has the new files and validity in the form when the change event fires', async () => {
+      const { form, el } = await inForm(
+        html`<ae-file-picker name="doc" label="Document" required></ae-file-picker>`,
+      );
+      const seen: Array<{ names: string[]; valid: boolean }> = [];
+      el.addEventListener('ae-file-picker-change', () =>
+        seen.push({
+          names: new FormData(form).getAll('doc').map((entry) => (entry as File).name),
+          valid: el.checkValidity(),
+        }),
+      );
+      await choose(el, [file('a.txt')]);
+      await choose(el, [file('b.txt')]);
+      expect(seen).to.deep.equal([
+        { names: ['a.txt'], valid: true },
+        { names: ['b.txt'], valid: true },
+      ]);
+
+      // And right after a change from code, before the next render.
+      el.removeFile(0);
+      expect(new FormData(form).getAll('doc')).to.deep.equal([]);
+      expect(el.checkValidity()).to.be.false;
     });
 
     it('clears on form reset', async () => {

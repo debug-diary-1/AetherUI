@@ -243,7 +243,7 @@
   --ae-treeview-indent: 1.5rem;
   --ae-treeview-node-padding: 0.5rem;
   --ae-treeview-selected-bg: #1e3a5f;
-  --ae-treeview-selected-color: var(--ae-color-primary);
+  --ae-treeview-selected-color: #93c5fd;
   --ae-treeview-hover-bg: #374151;
   --ae-treeview-focus-color: var(--ae-color-primary);
   --ae-treeview-icon-color: #9ca3af;

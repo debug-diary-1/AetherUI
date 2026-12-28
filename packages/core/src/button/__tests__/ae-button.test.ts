@@ -138,6 +138,33 @@ describe('ae-button', () => {
       return { form, el, click, submits: () => submits };
     };
 
+    it('does not submit when a listener disables the button', async () => {
+      const { el, click, submits } = await formWith(
+        html`<ae-button type="submit">Save</ae-button>`,
+      );
+      await el.updateComplete;
+      el.addEventListener('ae-button-click', () => (el.disabled = true));
+      click();
+      expect(submits()).to.equal(0);
+    });
+
+    it('submits and resets a form whose controls hide those methods by name', async () => {
+      const { form, el, click, submits } = await formWith(
+        html`<input type="hidden" name="requestSubmit" /><ae-button type="submit">Save</ae-button
+          ><ae-button id="reset" type="reset">Reset</ae-button>`,
+      );
+      await el.updateComplete;
+      click();
+      expect(submits()).to.equal(1);
+
+      const city = form.querySelector<HTMLInputElement>('input[name="city"]')!;
+      city.value = 'Bergen';
+      const reset = form.querySelector<HTMLElement>('#reset')!;
+      await (reset as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+      reset.shadowRoot!.querySelector('button')!.click();
+      expect(city.value).to.equal('Oslo');
+    });
+
     it('does nothing to the form by default', async () => {
       const { el, click, submits } = await formWith(html`<ae-button>Save</ae-button>`);
       expect(el.type).to.equal('button');

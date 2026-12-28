@@ -1,11 +1,14 @@
 import { html, fixture, expect, oneEvent } from '@open-wc/testing';
 import { AeInput } from '../ae-input.js';
 import '../ae-input.js';
+import { type AeButton, defineAeButton } from '../../button/index.js';
 import {
   getComponentStyles,
   assertNoHardcodedColors,
   assertCSSVariablesUsed,
 } from '../../test-utils/theme-test-helpers.js';
+
+defineAeButton();
 
 describe('ae-input', () => {
   it('has correct default properties', async () => {
@@ -230,6 +233,74 @@ describe('ae-input', () => {
       el.addEventListener('keydown', (event) => event.preventDefault(), { capture: true });
       press();
       expect(submitters).to.deep.equal([]);
+    });
+
+    it('activates the submit button, so its click listeners run and can cancel', async () => {
+      const native = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><button>Go</button>`,
+      );
+      let clicks = 0;
+      native.form.querySelector('button')!.addEventListener('click', (event) => {
+        clicks += 1;
+        event.preventDefault();
+      });
+      native.press();
+      expect(clicks).to.equal(1);
+      expect(native.submitters).to.deep.equal([]);
+
+      const custom = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><ae-button type="submit">Go</ae-button>`,
+      );
+      const button = custom.form.querySelector('ae-button') as AeButton;
+      await button.updateComplete;
+      let actions = 0;
+      custom.press();
+      expect(custom.submitters).to.have.length(1);
+      button.addEventListener('ae-button-click', (event) => {
+        actions += 1;
+        event.preventDefault();
+      });
+      custom.press();
+      expect(actions).to.equal(1);
+      expect(custom.submitters).to.have.length(1);
+    });
+
+    it('stops at a disabled image button that comes first', async () => {
+      const { press, submitters } = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input
+          ><input type="image" alt="Go" disabled /><button>Save</button>`,
+      );
+      press();
+      expect(submitters).to.deep.equal([]);
+    });
+
+    it('without a submit button, submits only a form with one text field', async () => {
+      const two = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><input name="a" /><input name="b" />`,
+      );
+      two.press();
+      expect(two.submitters).to.deep.equal([]);
+
+      const pair = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><ae-input name="r"></ae-input>`,
+      );
+      pair.press();
+      expect(pair.submitters).to.deep.equal([]);
+
+      const withCheckbox = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><input type="checkbox" name="c" />`,
+      );
+      withCheckbox.press();
+      expect(withCheckbox.submitters).to.deep.equal([null]);
+    });
+
+    it('submits a form that has a control named requestSubmit', async () => {
+      const { press, submitters } = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input
+          ><input type="hidden" name="requestSubmit" />`,
+      );
+      press();
+      expect(submitters).to.deep.equal([null]);
     });
 
     it('does nothing outside a form', async () => {

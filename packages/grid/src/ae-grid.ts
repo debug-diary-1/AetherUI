@@ -4440,7 +4440,7 @@ export class AeGrid extends LitElement {
       this._rowHeight,
       this._fitPass >= 2 ? this._fitLeast : undefined,
     );
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}|${page ? `${page.first}:${page.last}` : ''}|${this.autoHeight ? this._autoHeightMaxRows : ''}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}|${page ? `${page.first}:${page.last}` : ''}|${this.autoHeight ? `${this._autoHeightMaxRows}${this._paging.fitted ? 'f' : ''}` : ''}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     const before = this._metrics;
@@ -4541,12 +4541,16 @@ export class AeGrid extends LitElement {
       this._view.rowCount === 0
         ? EMPTY_AUTO_HEIGHT_ROWS * this._rowHeight
         : Math.min(rowsHeight, most);
-    const lacking = wanted - this._bodyHeight;
+    // The element's height is read now, so the rows' room has to be as of now too: the measured
+    // one is older when the height changed since (this runs again before the resize observer).
+    const room = this._bodyHeight + (this._viewport.clientHeight - this._viewportHeight);
+    const lacking = wanted - room;
     // Nothing is laid out yet (not connected, or hidden): there is no height to correct.
     const current = this.getBoundingClientRect().height;
     if (current === 0 && this._viewportHeight === 0) return;
-    // The element did not take the last height it was given: something outside caps it.
-    const capped = this._autoHeightPx >= 0 && Math.abs(current - this._autoHeightPx) > 1;
+    // The element is shorter than the last height it was given: something outside caps it
+    // (a `max-height`). Taller is no cap: a `min-height` holds it there and it can still grow.
+    const capped = this._autoHeightPx >= 0 && current < this._autoHeightPx - 1;
     if (Math.abs(lacking) < 0.5 || (capped && lacking > 0)) return;
     const height = Math.max(0, Math.round(current + lacking));
     if (height === this._autoHeightPx) return;

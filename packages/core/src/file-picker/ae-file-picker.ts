@@ -180,13 +180,13 @@ export class AeFilePicker extends LitElement {
 
   /** Removes every chosen file. Fires no event. */
   clear(): void {
-    this._files = [];
+    this._setFiles([]);
   }
 
   /** Removes the chosen file at `index`. Fires no event. */
   removeFile(index: number): void {
     if (!Number.isInteger(index) || index < 0 || index >= this._files.length) return;
-    this._files = this._files.filter((_, position) => position !== index);
+    this._setFiles(this._files.filter((_, position) => position !== index));
   }
 
   /** Whether the picker satisfies its constraints. */
@@ -227,6 +227,17 @@ export class AeFilePicker extends LitElement {
     if (changed.has('_files') || changed.has('required') || changed.has('multiple')) {
       this._updateValidity();
     }
+  }
+
+  /**
+   * Replace the files and bring the form value and validity up to date at once, so a listener of
+   * the change event, or code right after `clear()` or `removeFile()`, reads the new state from
+   * the form. `updated()` does the same again later, for `name`, `required` and `multiple`.
+   */
+  private _setFiles(files: File[]) {
+    this._files = files;
+    this._updateFormValue();
+    this._updateValidity();
   }
 
   private _updateFormValue() {
@@ -294,7 +305,7 @@ export class AeFilePicker extends LitElement {
     }
 
     if (added > 0) {
-      this._files = kept;
+      this._setFiles(kept);
       this._emitChange();
     }
     if (rejected.length > 0) {

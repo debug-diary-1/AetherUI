@@ -90,6 +90,7 @@ for (const theme of ['light.css', 'dark.css']) {
         .filter((name) => name !== 'danger')
         .map((name) => [`--ae-badge-color-${name}-outline`, '--ae-bg-primary']),
       ['--ae-pagination-color-active', '--ae-pagination-bg-active'],
+      ['--ae-treeview-row-selected-fg', '--ae-treeview-row-selected-bg'],
       ['--ae-autocomplete-text-color', '--ae-autocomplete-background'],
       ['--ae-autocomplete-dropdown-text-color', '--ae-autocomplete-dropdown-background'],
       ['--ae-autocomplete-highlight-text-color', '--ae-autocomplete-highlight-background'],
@@ -192,6 +193,11 @@ test('themes.css holds light on :root and dark under data-theme="dark"', async (
   assert.deepEqual(definedTokens(lightPart), definedTokens(light));
   assert.deepEqual(definedTokens(darkPart), definedTokens(dark));
   assert.throws(() => combineThemes(light, dark.replace(':root {', 'html {')));
+
+  // The same files checked out with CRLF line endings.
+  const crlf = (css) => css.replaceAll('\n', '\r\n');
+  const fromCrlf = combineThemes(crlf(light), crlf(dark));
+  assert.equal(fromCrlf.replaceAll('\r\n', '\n'), combined);
 
   const manifest = JSON.parse(await readFile(new URL('package.json', packageRoot), 'utf8'));
   assert.equal(manifest.exports['./themes.css'].import, './dist/themes.css');

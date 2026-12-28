@@ -813,6 +813,7 @@ test('themes.css switches between light and dark by data-theme', async (t) => {
   await page.evaluate(() => delete document.documentElement.dataset.theme);
 
   assert.notEqual(light, '');
+  assert.notEqual(dark, '');
   assert.notEqual(dark, light);
   assert.equal(await textColor(), light);
 });

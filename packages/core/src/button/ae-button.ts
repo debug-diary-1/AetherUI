@@ -202,10 +202,15 @@ export class AeButton extends LitElement {
     );
 
     const form = this._internals.form;
+    // A listener may have disabled the button just now, before the attribute follows the property.
     // `:disabled` also covers a disabled fieldset around the button.
-    if (!proceed || e.defaultPrevented || !form || this.matches(':disabled')) return;
-    if (this.type === 'submit') form.requestSubmit();
-    else if (this.type === 'reset') form.reset();
+    if (!proceed || e.defaultPrevented || !form || this.disabled || this.matches(':disabled')) {
+      return;
+    }
+    // Through the prototype: a control named `requestSubmit` or `reset` (this button with
+    // `id="reset"`, for one) hides the form's own method of that name.
+    if (this.type === 'submit') HTMLFormElement.prototype.requestSubmit.call(form);
+    else if (this.type === 'reset') HTMLFormElement.prototype.reset.call(form);
   }
 
   /** @internal */

@@ -4,6 +4,48 @@ import { customElement } from '../internal/custom-element';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { inputStyles } from './styles';
 
+/** Native input types whose Enter submits a form only when no other such field is in it. */
+const TEXT_FIELD_TYPES = new Set([
+  'text',
+  'search',
+  'url',
+  'tel',
+  'email',
+  'password',
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+  'number',
+]);
+
+/**
+ * The form's first submit button in tree order. `form.elements` leaves out image buttons, which
+ * are submit buttons too, so they are collected from the form's tree and merged in.
+ */
+function defaultButton(form: HTMLFormElement): HTMLElement | undefined {
+  const root = form.getRootNode() as Document | ShadowRoot;
+  const images = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="image"]')).filter(
+    (image) => image.form === form,
+  );
+  const buttons = (Array.from(form.elements) as HTMLElement[]).filter(
+    (element) => (element as HTMLButtonElement).type === 'submit',
+  );
+  return [...buttons, ...images].sort((a, b) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+  )[0];
+}
+
+/** How many of the form's fields are text fields, counting each `ae-input` as one. */
+function textFieldCount(form: HTMLFormElement): number {
+  return Array.from(form.elements).filter((element) =>
+    element instanceof HTMLInputElement
+      ? TEXT_FIELD_TYPES.has(element.type)
+      : element.localName === 'ae-input',
+  ).length;
+}
+
 /**
  * A text input component with support for various input types, validation, and form participation.
  * Participates in native form submission via ElementInternals API.
@@ -252,13 +294,20 @@ export class AeInput extends LitElement {
     if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented || !form) return;
     if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
 
-    const submitter = Array.from(form.elements).find(
-      (element) => (element as HTMLButtonElement).type === 'submit',
-    );
-    if (submitter?.matches(':disabled')) return;
-    // Only a native button can be named as the submitter.
-    const native = submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement;
-    form.requestSubmit(native ? submitter : null);
+    // What a native text field does on Enter (HTML, "implicit submission"): activate the form's
+    // first submit button, and without one submit only a form with a single text field.
+    const submitter = defaultButton(form);
+    if (submitter) {
+      if (submitter.matches(':disabled')) return;
+      // Activating the button runs its own click listeners, so they can still cancel.
+      // An `ae-button` listens on the button inside it.
+      const inner = submitter.localName === 'ae-button' ? submitter.shadowRoot : null;
+      (inner?.querySelector<HTMLElement>('button') ?? submitter).click();
+      return;
+    }
+    if (textFieldCount(form) > 1) return;
+    // Through the prototype: a control named `requestSubmit` hides the form's own method.
+    HTMLFormElement.prototype.requestSubmit.call(form);
   }
 
   private handleFocus() {

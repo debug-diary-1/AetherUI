@@ -1688,7 +1688,7 @@
         },
         "notes": [
           "`maxSize` is a whole number of bytes from 1 to 1e15 and `maxFiles` a whole number from 1 to 10,000; leave either out for no limit. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
-          "The person chooses the files; a document cannot set them, and an action reports only that the list changed. The page reads the files from the element."
+          "The person chooses the files; a document cannot set them. The detail of an `ae-file-picker-change` action holds the chosen `File` objects (`files`) and that of an `ae-file-picker-reject` action the files that were not added, each with its reason; the renderer passes both on as they are, so the page that handles the action receives the files themselves."
         ],
         "example": null
       }

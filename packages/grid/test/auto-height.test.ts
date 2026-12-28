@@ -156,6 +156,46 @@ describe('ae-grid autoHeight', () => {
     expect(height(grid)).to.equal(200);
   });
 
+  it('still grows above a min-height of the page', async () => {
+    const grid = await mountAuto({ data: people(3) }, 'width:800px;min-height:200px');
+    expect(height(grid)).to.equal(200);
+
+    grid.data = people(8);
+    await settle(grid);
+    expect(height(grid)).to.equal(8 * 32 + 36 + 2);
+    expect(slack(grid)).to.deep.equal({ empty: 0, hidden: 0 });
+  });
+
+  it('is as tall as one page with pagination', async () => {
+    const short = await mountAuto({
+      data: people(30),
+      pagination: { pageSize: 3, pager: false },
+    });
+    expect(height(short)).to.equal(3 * 32 + 36 + 2);
+    expect(slack(short)).to.deep.equal({ empty: 0, hidden: 0 });
+
+    const paged = await mountAuto({ data: people(30), pagination: { pageSize: 10 } });
+    const pager = root(paged).querySelector('[part~="pager"]') as HTMLElement;
+    // The pager's own border makes its box a pixel taller or shorter than its height.
+    expect(height(paged)).to.be.closeTo(
+      10 * 32 + 36 + 2 + pager.getBoundingClientRect().height,
+      1.5,
+    );
+    expect(slack(paged)).to.deep.equal({ empty: 0, hidden: 0 });
+  });
+
+  it('gives the height back when a page is fitted to it, even with the same rows', async () => {
+    const grid = await mountAuto({
+      data: people(3),
+      pagination: { pageSize: 3, pager: false },
+    });
+    expect(height(grid)).to.equal(3 * 32 + 36 + 2);
+
+    grid.pagination = { pageSize: 'auto', pager: false };
+    await settle(grid);
+    expect(height(grid)).to.equal(384);
+  });
+
   it('goes back to the fixed height when turned off', async () => {
     const grid = await mountAuto({ data: people(3) });
     grid.autoHeight = false;
