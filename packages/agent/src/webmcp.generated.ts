@@ -149,6 +149,7 @@ export const agentUiSchema = {
             "ae-drawer",
             "ae-dropdown",
             "ae-dropdown-item",
+            "ae-file-picker",
             "ae-grid",
             "ae-input",
             "ae-menu",
@@ -489,6 +490,28 @@ export const agentUiSchema = {
               },
               "actions": {
                 "$ref": "#/$defs/ae-dropdown-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-file-picker"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-file-picker.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-file-picker.actions"
               }
             }
           }
@@ -1761,6 +1784,73 @@ export const agentUiSchema = {
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "ae-file-picker.props": {
+      "description": "Properties a document may set on <ae-file-picker>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "helpText": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "maxFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000000
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-file-picker.actions": {
+      "description": "Events of <ae-file-picker> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-file-picker-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-file-picker-reject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
     },
     "ae-grid.props": {
       "description": "Properties a document may set on <ae-grid>.",
@@ -14590,6 +14680,20 @@ export const componentGuide = [
     "description": "",
     "slots": [],
     "notes": []
+  },
+  {
+    "tagName": "ae-file-picker",
+    "description": "Lets a person choose files by clicking, with the keyboard, or by dropping them, lists the chosen\nfiles and lets each be removed. Participates in native form submission via the ElementInternals\nAPI: a named, enabled picker submits each chosen file under its name, and a required picker\nwithout a file is invalid.\n\nWithout `multiple` a new choice replaces the current file; with it, new files are added to the\nlist and a file already in the list (same name, size and modification time) is skipped. Files\nthat do not match `accept`, are larger than `maxSize`, or would exceed `maxFiles` are left out and\nreported in `ae-file-picker-reject`. Resetting the form clears the list.\n\nThe files stay in the page. Uploading them is the application's job, through the form or with\nthe `files` property.",
+    "slots": [
+      {
+        "name": "",
+        "description": "Prompt shown in the drop zone (default: \"Choose a file or drop it here\")"
+      }
+    ],
+    "notes": [
+      "`maxSize` is a whole number of bytes from 1 to 1e15 and `maxFiles` a whole number from 1 to 10,000; leave either out for no limit. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).",
+      "The person chooses the files; a document cannot set them, and an action reports only that the list changed. The page reads the files from the element."
+    ]
   },
   {
     "tagName": "ae-grid",

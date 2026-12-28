@@ -56,6 +56,8 @@ export const limits = {
   maxOffset: 10_000,
   /** Pixels `ae-treeview` indents each level. */
   maxIndentSize: 1000,
+  /** Files `ae-file-picker` may be told to hold (`maxFiles`). */
+  maxFileCount: 10_000,
 };
 
 /** A whole number from `minimum` to `maximum`. */
@@ -255,6 +257,18 @@ export default [
     },
     notes: [
       `\`rows\` is a whole number from 1 to ${thousands(limits.maxTextareaRows)}; \`minlength\` and \`maxlength\` are whole numbers from 0 to ${thousands(limits.maxTextLengthBound)}. ${outOfRange}`,
+    ],
+  },
+  {
+    tagName: 'ae-file-picker',
+    limits,
+    properties: {
+      maxSize: count(1, limits.maxNumber),
+      maxFiles: count(1, limits.maxFileCount),
+    },
+    notes: [
+      `\`maxSize\` is a whole number of bytes from 1 to 1e15 and \`maxFiles\` a whole number from 1 to ${thousands(limits.maxFileCount)}; leave either out for no limit. ${outOfRange}`,
+      'The person chooses the files; a document cannot set them, and an action reports only that the list changed. The page reads the files from the element.',
     ],
   },
   {

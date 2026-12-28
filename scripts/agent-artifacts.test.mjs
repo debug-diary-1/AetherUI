@@ -2157,7 +2157,7 @@ test('every number a document may set has a range, in the contract and in the pu
       }
     }
   }
-  assert.equal(properties, 22);
+  assert.equal(properties, 24);
   assert.ok(nested > 60, `${nested} numeric schemas`);
 });
 

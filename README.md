@@ -102,7 +102,7 @@ import { AeModal } from '@aetherui-kit/core/modal';
 |----------|------------|
 | **Actions & navigation** | Button, Dropdown, Menu, Breadcrumb, Pagination, Tabs |
 | **Overlays** | Modal, Drawer, Popover, Tooltip, Toast |
-| **Forms** | Input, Textarea, Select, Checkbox, Radio, Switch, Combo, Autocomplete |
+| **Forms** | Input, Textarea, File Picker, Select, Checkbox, Radio, Switch, Combo, Autocomplete |
 | **Feedback & data display** | Alert, Badge, Progress, Spinner, Accordion, TreeView |
 
 See the [component docs](https://debug-diary-1.github.io/AetherUI/docs/components/button/) for props, events, slots, and CSS parts of each.

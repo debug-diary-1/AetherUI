@@ -156,6 +156,28 @@
   --ae-tabs-hover-bg: #f8fafc;
   --ae-tabs-inactive-color: #64748b;
 
+  /* ===== File Picker Component ===== */
+  --ae-file-picker-bg: #ffffff;
+  --ae-file-picker-border: 1px dashed #94a3b8;
+  --ae-file-picker-color: #334155;
+  --ae-file-picker-border-hover: #64748b;
+  --ae-file-picker-border-focus: #2563eb;
+  --ae-file-picker-focus-ring: #2563eb;
+  --ae-file-picker-bg-dragging: #eff6ff;
+  --ae-file-picker-border-error: #dc2626;
+  --ae-file-picker-bg-disabled: #f1f5f9;
+  --ae-file-picker-color-disabled: #64748b;
+  --ae-file-picker-label-color: #334155;
+  --ae-file-picker-required-color: #dc2626;
+  --ae-file-picker-help-text-color: #64748b;
+  --ae-file-picker-error-text-color: #dc2626;
+  --ae-file-picker-file-bg: #f8fafc;
+  --ae-file-picker-file-border-color: #e2e8f0;
+  --ae-file-picker-file-meta-color: #64748b;
+  --ae-file-picker-remove-color: #64748b;
+  --ae-file-picker-remove-color-hover: #0f172a;
+  --ae-file-picker-remove-bg-hover: #e2e8f0;
+
   /* ===== Input/Select/Textarea Components ===== */
   --ae-input-bg: #ffffff;
   --ae-input-border: 1px solid #cbd5e1;
@@ -336,6 +358,28 @@
 
 /* Dark mode */
 [data-theme='dark'] {
+  /* ===== File Picker Component ===== */
+  --ae-file-picker-bg: #1e293b;
+  --ae-file-picker-border: 1px dashed #64748b;
+  --ae-file-picker-color: #e2e8f0;
+  --ae-file-picker-border-hover: #94a3b8;
+  --ae-file-picker-border-focus: #60a5fa;
+  --ae-file-picker-focus-ring: #60a5fa;
+  --ae-file-picker-bg-dragging: #1e3a8a;
+  --ae-file-picker-border-error: #f87171;
+  --ae-file-picker-bg-disabled: #334155;
+  --ae-file-picker-color-disabled: #94a3b8;
+  --ae-file-picker-label-color: #e2e8f0;
+  --ae-file-picker-required-color: #f87171;
+  --ae-file-picker-help-text-color: #94a3b8;
+  --ae-file-picker-error-text-color: #f87171;
+  --ae-file-picker-file-bg: #0f172a;
+  --ae-file-picker-file-border-color: #334155;
+  --ae-file-picker-file-meta-color: #94a3b8;
+  --ae-file-picker-remove-color: #94a3b8;
+  --ae-file-picker-remove-color-hover: #f8fafc;
+  --ae-file-picker-remove-bg-hover: #334155;
+
   --ae-color-primary: #3b82f6;
   --ae-color-brand-600: #60a5fa;
   --ae-color-text-primary: #f1f5f9;

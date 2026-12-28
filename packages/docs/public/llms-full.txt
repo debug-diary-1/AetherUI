@@ -409,6 +409,59 @@ Slots:
 CSS parts:
 - None documented
 
+## `<ae-file-picker>`
+
+Lets a person choose files by clicking, with the keyboard, or by dropping them, lists the chosen
+files and lets each be removed. Participates in native form submission via the ElementInternals
+API: a named, enabled picker submits each chosen file under its name, and a required picker
+without a file is invalid.
+
+Without `multiple` a new choice replaces the current file; with it, new files are added to the
+list and a file already in the list (same name, size and modification time) is skipped. Files
+that do not match `accept`, are larger than `maxSize`, or would exceed `maxFiles` are left out and
+reported in `ae-file-picker-reject`. Resetting the form clears the list.
+
+The files stay in the page. Uploading them is the application's job, through the form or with
+the `files` property.
+
+Package: `@aetherui-kit/core`
+
+Properties:
+- `accept` (string, default ''): Comma-separated list of accepted types, as for a native file input: extensions (`.pdf`), MIME types (`image/png`) and wildcards (`image/*`)
+- `ariaLabel` (string, default ''): Accessible label for the picker (used when no visible label)
+- `disabled` (boolean, default false): Whether the picker is disabled
+- `error` (string, default ''): Error message to display
+- `helpText` (string, default ''): Helper text to display below the picker
+- `label` (string, default ''): Label text for the picker
+- `maxFiles` (number, default undefined): Most files the list can hold with `multiple` (no limit when unset or not positive)
+- `maxSize` (number, default undefined): Largest accepted size of one file, in bytes (no limit when unset or not positive)
+- `multiple` (boolean, default false): Whether more than one file can be chosen
+- `name` (string, default ''): The name files are submitted under
+- `required` (boolean, default false): Whether at least one file is required
+
+Events:
+- `ae-file-picker-change` (CustomEvent<{files: File[]}>): Fired when the list of chosen files changes through the person's action
+- `ae-file-picker-reject` (CustomEvent<{rejected: AeFilePickerRejection[]}>): Fired when offered files were left out; each entry has the file and the reason (`type`, `size` or `count`)
+
+Slots:
+- `default`: Prompt shown in the drop zone (default: "Choose a file or drop it here")
+
+CSS parts:
+- `base`: The component's base wrapper
+- `dropzone`: The button that opens the file dialog and takes dropped files
+- `error-text`: The error text element
+- `file`: One chosen file
+- `file-name`: The name of a chosen file
+- `file-size`: The size of a chosen file
+- `help-text`: The help text element
+- `label`: The label element
+- `list`: The list of chosen files
+- `remove`: The button that removes a chosen file
+
+In agent documents (`@aetherui-kit/agent`):
+- `maxSize` is a whole number of bytes from 1 to 1e15 and `maxFiles` a whole number from 1 to 10,000; leave either out for no limit. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+- The person chooses the files; a document cannot set them, and an action reports only that the list changed. The page reads the files from the element.
+
 ## `<ae-grid>`
 
 A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of

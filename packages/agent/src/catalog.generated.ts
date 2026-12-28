@@ -611,6 +611,86 @@ export const componentCatalog = [
     "events": []
   },
   {
+    "tagName": "ae-file-picker",
+    "properties": [
+      {
+        "name": "accept",
+        "attribute": "accept",
+        "type": "string"
+      },
+      {
+        "name": "ariaLabel",
+        "attribute": "aria-label",
+        "type": "string"
+      },
+      {
+        "name": "disabled",
+        "attribute": "disabled",
+        "type": "boolean"
+      },
+      {
+        "name": "error",
+        "attribute": "error",
+        "type": "string"
+      },
+      {
+        "name": "helpText",
+        "attribute": "help-text",
+        "type": "string"
+      },
+      {
+        "name": "label",
+        "attribute": "label",
+        "type": "string"
+      },
+      {
+        "name": "maxFiles",
+        "attribute": "max-files",
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      {
+        "name": "maxSize",
+        "attribute": "max-size",
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000000
+        }
+      },
+      {
+        "name": "multiple",
+        "attribute": "multiple",
+        "type": "boolean"
+      },
+      {
+        "name": "name",
+        "attribute": "name",
+        "type": "string"
+      },
+      {
+        "name": "required",
+        "attribute": "required",
+        "type": "boolean"
+      }
+    ],
+    "events": [
+      {
+        "name": "ae-file-picker-change",
+        "type": "CustomEvent<{files: File[]}>"
+      },
+      {
+        "name": "ae-file-picker-reject",
+        "type": "CustomEvent<{rejected: AeFilePickerRejection[]}>"
+      }
+    ]
+  },
+  {
     "tagName": "ae-grid",
     "properties": [
       {

@@ -14,6 +14,7 @@ import { defineAeTooltip } from './tooltip';
 import { defineAeInput } from './input';
 import { defineAeSelect } from './select';
 import { defineAeTextarea } from './textarea';
+import { defineAeFilePicker } from './file-picker';
 import { defineAeBadge } from './badge';
 import { defineAeSpinner } from './spinner';
 import { defineAeSwitch } from './switch';
@@ -42,6 +43,7 @@ export {
   defineAeInput,
   defineAeSelect,
   defineAeTextarea,
+  defineAeFilePicker,
   defineAeBadge,
   defineAeSpinner,
   defineAeSwitch,
@@ -71,6 +73,7 @@ export function defineAll() {
   defineAeInput();
   defineAeSelect();
   defineAeTextarea();
+  defineAeFilePicker();
   defineAeBadge();
   defineAeSpinner();
   defineAeSwitch();
