@@ -948,6 +948,7 @@ class RowsThatCan {
     const { classOf, pattern, whole } = this.query;
     const n = pattern.length;
     let k = 0;
+    let is = true;
     if (!wide) {
       const start = at - place;
       if (start < from || start + n > end) return false;
@@ -966,19 +967,22 @@ class RowsThatCan {
       if (k === n) {
         const { notBefore, notAfter } = this.query;
         const after = start + 2 * n;
-        if (notBefore && start > from && (bytes[start - 1] & 0xfc) === 0xd8) k = 0;
+        if (notBefore && start > from && (bytes[start - 1] & 0xfc) === 0xd8) is = false;
         else if (
           notAfter &&
           after < end &&
           (after - from) >> 1 !== MAX_CELL_TEXT &&
           (bytes[after + 1] & 0xfc) === 0xdc
         ) {
-          k = 0;
+          is = false;
         }
       }
     }
+    // What was compared counts whether or not the query is found there: a query that lies
+    // at every other unit of a cell beside the other half of a pair is compared in whole each
+    // time.
     this.left -= k + 1;
-    return k === n;
+    return is && k === n;
   }
 }
 
