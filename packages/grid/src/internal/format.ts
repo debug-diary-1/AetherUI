@@ -3,7 +3,7 @@ import type { Col } from './contracts.js';
 import { sparkText } from './cell-spec.js';
 import { describe, warn } from './warn.js';
 
-const MAX_CELL_TEXT = 2000;
+export const MAX_CELL_TEXT = 2000;
 const STYLES = ['full', 'long', 'medium', 'short'];
 
 function digits(value: unknown, what: string): number | undefined {

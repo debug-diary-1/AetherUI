@@ -1883,6 +1883,8 @@ Options common to all three (plain data except `signal`):
 | `downloadFileName` | – | Also save the file through the browser under this name. Unsafe characters are removed and the extension is added if missing. |
 | `signal` | – | An `AbortSignal`; aborting rejects the promise with an `AbortError` right away, also while a part of the file is being compressed, and nothing is saved or reported after that. Anything else than an `AbortSignal` (`undefined` and `null` aside) is refused with a warning, and the export then runs without a way to stop it. |
 
+**The file is the browser's to keep.** The `Blob` an export resolves to holds its bytes in the browser, outside the page's memory, and the browser gives them back some time after the page has let go of the `Blob` (when its garbage collector next runs), not at once. Do not keep results you no longer need: a list of the files of earlier exports keeps every one of them. A browser that keeps such files in memory (a private window does) has room for about 2 GB of them. When there is no room for a file, the promise rejects with an `Error` (not an `AbortError`), `ae-grid-export` is not fired and nothing is saved; an export from the grid's menu announces that it failed.
+
 CSV (`exportCsv`), following RFC 4180: records end with CRLF, a field is quoted when it contains the delimiter, a double quote or a line break (or starts or ends with a space), quotes are doubled, the encoding is UTF-8.
 
 | Option | Default | Meaning |

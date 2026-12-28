@@ -4,7 +4,8 @@
  * headers, dates and number formats). No DOM, so it also runs outside a browser.
  */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
-import { cellValue, formattedText, isNumericText, walkChunked } from './cell-io.js';
+import { cellValue, formattedText, isNumericText, numberText, walkChunked } from './cell-io.js';
+import { FileParts } from './chunked.js';
 import type { Slicer } from './chunked.js';
 import type { Col } from './contracts.js';
 import { BlockSpans } from './export-extras.js';
@@ -13,20 +14,48 @@ import { warn } from './warn.js';
 
 // ---------------------------------------------------------------- ZIP
 
+/**
+ * Tables for a CRC-32 that takes eight bytes a step: the first 256 entries are the usual table
+ * (one byte a step), entry `k * 256 + n` is the checksum of byte `n` followed by `k` zero bytes.
+ */
 const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
+  const table = new Uint32Array(8 * 256);
   for (let n = 0; n < 256; n++) {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
     table[n] = c >>> 0;
   }
+  for (let k = 1; k < 8; k++) {
+    for (let n = 0; n < 256; n++) {
+      const before = table[(k - 1) * 256 + n];
+      table[k * 256 + n] = ((before >>> 8) ^ table[before & 0xff]) >>> 0;
+    }
+  }
   return table;
 })();
 
-/** Continue a CRC-32. Start with 0xffffffff; the checksum is the final value XOR 0xffffffff. */
+/**
+ * Continue a CRC-32. Start with 0xffffffff; the checksum is the final value XOR 0xffffffff.
+ * Eight bytes a step (the sheet of a million rows is more than a gigabyte of XML, and a byte a
+ * step was a sixth of the time of the export), the rest one by one.
+ */
 function crc32(state: number, bytes: Uint8Array): number {
+  const T = CRC_TABLE;
   let c = state;
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  let i = 0;
+  for (const end = bytes.length - 7; i < end; i += 8) {
+    const one = c ^ (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24));
+    c =
+      T[1792 + (one & 0xff)] ^
+      T[1536 + ((one >>> 8) & 0xff)] ^
+      T[1280 + ((one >>> 16) & 0xff)] ^
+      T[1024 + (one >>> 24)] ^
+      T[768 + bytes[i + 4]] ^
+      T[512 + bytes[i + 5]] ^
+      T[256 + bytes[i + 6]] ^
+      T[bytes[i + 7]];
+  }
+  for (; i < bytes.length; i++) c = T[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
   return c >>> 0;
 }
 
@@ -55,15 +84,114 @@ function deflateAvailable(): boolean {
   }
 }
 
+interface DeflateStream {
+  writable: WritableStream<Uint8Array>;
+  readable: ReadableStream<Uint8Array>;
+}
+type DeflateConstructor = new (format: 'deflate-raw') => DeflateStream;
+
+type Side<T> = (this: unknown) => T;
+/** What a file needs of the writer of its stream. */
+interface DeflateWriter {
+  write(bytes: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}
+/** `undefined`: not looked for yet. `null`: not to be had. */
+let ownSides:
+  | {
+      writable: Side<WritableStream<Uint8Array>>;
+      readable: Side<ReadableStream<Uint8Array>>;
+      getWriter: WritableStream['getWriter'];
+      write: WritableStreamDefaultWriter['write'];
+      close: WritableStreamDefaultWriter['close'];
+      abort: WritableStreamDefaultWriter['abort'];
+      /** The frame's `Reflect.apply`: the page's own may have been replaced like anything else. */
+      apply: typeof Reflect.apply;
+    }
+  | null
+  | undefined;
+
+/**
+ * The two ends of a stream, read from it as the browser's own compressor has them, or null
+ * when the stream is not one.
+ *
+ * A buffer that was written to the compressor is filled again (`XlsxWriter`), which is right
+ * only when the compressor has read it by then. The browser's own has: it deflates a chunk
+ * when it is written. What a page put in its place (a polyfill, a wrapper) may keep a chunk
+ * and read it later, and neither its looks nor a trial says which it is: the source text of a
+ * bound function or of a proxy reads `[native code]`, a constructor can make one kind of
+ * stream now and another later, and a stream can read small chunks at once and keep large
+ * ones. So the question is put to every stream, and to the browser. `writable` and `readable`
+ * of the compressor's interface are getters that throw for anything but a stream the browser
+ * made as a compressor, wherever it was made. They are taken from a document nothing has run
+ * in (an empty frame, in the page for the length of this call), so that they are the
+ * browser's whatever the page did to its own. The caller compares what they return with the
+ * ends the stream shows: a page can put ends of its own on a stream of the browser's (on the
+ * stream itself, or in a subclass), and those are then used, with buffers of their own.
+ * Whatever goes wrong here means "not the browser's", and buffers of its own for that stream.
+ */
+function ownCompressor(
+  stream: DeflateStream,
+): (DeflateStream & { writer(): DeflateWriter }) | null {
+  if (ownSides === undefined) {
+    ownSides = null;
+    let frame: HTMLIFrameElement | null = null;
+    try {
+      frame = document.createElement('iframe');
+      frame.hidden = true;
+      document.documentElement.append(frame);
+      const realm = frame.contentWindow as (Window & typeof globalThis) | null;
+      const model = realm?.CompressionStream?.prototype;
+      const writable = model && Object.getOwnPropertyDescriptor(model, 'writable')?.get;
+      const readable = model && Object.getOwnPropertyDescriptor(model, 'readable')?.get;
+      const { getWriter } = realm?.WritableStream?.prototype ?? {};
+      const { write, close, abort } = realm?.WritableStreamDefaultWriter?.prototype ?? {};
+      const apply = realm?.Reflect?.apply;
+      if (writable && readable && getWriter && write && close && abort && apply) {
+        ownSides = { writable, readable, getWriter, write, close, abort, apply };
+      }
+    } catch {
+      // No frame, no window in it, no compressor there.
+    } finally {
+      frame?.remove();
+    }
+  }
+  const own = ownSides;
+  if (!own) return null;
+  try {
+    const writable = own.apply(own.writable, stream, []);
+    return {
+      writable,
+      readable: own.apply(own.readable, stream, []),
+      // The way to the stream is the browser's too: a page can put a writer of its own, or a
+      // `write()` of its own, on every stream, and such a thing may keep a chunk as well.
+      writer() {
+        const writer = own.apply(own.getWriter, writable, []);
+        return {
+          write: (bytes) => own.apply(own.write, writer, [bytes]),
+          close: () => own.apply(own.close, writer, []),
+          abort: () => own.apply(own.abort, writer, []),
+        };
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** One file of the archive, written in pieces. */
 class ZipFile {
   private crc = 0xffffffff;
   private size = 0;
-  private chunks: Uint8Array[] = [];
+  /** The data of the file as it will stand in the archive, handed over as it comes. */
+  private data = new FileParts();
   private packed = 0;
-  private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  private writer: DeflateWriter | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private pump: Promise<void> | null = null;
+  /** The stream of this file is the browser's own compressor (`ownCompressor()`). */
+  private own = false;
 
   constructor(
     private readonly zip: ZipWriter,
@@ -71,18 +199,26 @@ class ZipFile {
     compress: boolean,
   ) {
     if (!compress) return;
-    const stream = new CompressionStream('deflate-raw') as unknown as {
-      writable: WritableStream<Uint8Array>;
-      readable: ReadableStream<Uint8Array>;
-    };
-    this.writer = stream.writable.getWriter();
+    const made = new (zip.Deflate as DeflateConstructor)('deflate-raw');
+    // Each end is read once: what is checked is what is used.
+    const stream: DeflateStream = { writable: made.writable, readable: made.readable };
+    const own = ownCompressor(made);
+    this.own = own !== null && own.writable === stream.writable && own.readable === stream.readable;
+    if (own && this.own) {
+      try {
+        this.writer = own.writer();
+      } catch {
+        this.own = false;
+      }
+    }
+    this.writer ??= stream.writable.getWriter();
     const reader = stream.readable.getReader();
     this.reader = reader;
     this.pump = (async () => {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) return;
-        this.chunks.push(value);
+        this.data.add(value);
         this.packed += value.length;
       }
     })();
@@ -105,12 +241,23 @@ class ZipFile {
     return this.size;
   }
 
+  /**
+   * Whether the bytes given to `write()` have been read when it is done, so that the caller
+   * may use their buffer again: a stored file copies them, and the browser's own compressor
+   * deflates a chunk when it is written. Anything that stands in for the compressor (a
+   * polyfill, a wrapper) may keep the chunk for later, and is given buffers of its own. Which
+   * of the two this file's stream is, the browser says (`ownCompressor()`).
+   */
+  get takesBytes(): boolean {
+    return !this.writer || this.own;
+  }
+
   /** Append bytes. Await the result: a compressed file applies backpressure. */
   write(bytes: Uint8Array): Promise<void> | void {
     this.crc = crc32(this.crc, bytes);
     this.size += bytes.length;
     if (this.writer) return this.writer.write(bytes);
-    this.chunks.push(bytes);
+    this.data.add(bytes);
     this.packed += bytes.length;
   }
 
@@ -121,7 +268,7 @@ class ZipFile {
     }
     this.zip.place(
       this.name,
-      this.chunks,
+      this.data.finish(),
       (this.crc ^ 0xffffffff) >>> 0,
       this.size,
       this.packed,
@@ -136,12 +283,16 @@ class ZipFile {
  * descriptors.
  */
 export class ZipWriter {
-  private parts: Uint8Array[] = [];
+  private parts: BlobPart[] = [];
   private entries: ZipEntry[] = [];
   private offset = 0;
   private readonly time: number;
   private readonly date: number;
   readonly canDeflate = deflateAvailable();
+  /** The compressor every file of this archive is made with. */
+  readonly Deflate: DeflateConstructor | null = this.canDeflate
+    ? (CompressionStream as unknown as DeflateConstructor)
+    : null;
   /** The file begun last. */
   private open: ZipFile | null = null;
 
@@ -177,15 +328,17 @@ export class ZipWriter {
     return this.open;
   }
 
-  /** Drop the file that is being written: the archive will not be finished. */
+  /** Drop the file that is being written and what was written: the archive will not be finished. */
   cancel(): void {
     this.open?.cancel();
+    this.open = null;
+    this.parts = [];
   }
 
   /** Append a finished file: local header, then its data. */
   place(
     name: string,
-    chunks: Uint8Array[],
+    chunks: BlobPart[],
     crc: number,
     size: number,
     packed: number,
@@ -213,7 +366,7 @@ export class ZipWriter {
   }
 
   /** Write the central directory and return all parts of the archive in order. */
-  finish(): Uint8Array[] {
+  finish(): BlobPart[] {
     const start = this.offset;
     let size = 0;
     for (const entry of this.entries) {
@@ -244,7 +397,10 @@ export class ZipWriter {
     view.setUint32(16, start, true);
     this.parts.push(end);
     this.offset += size + end.length;
-    return this.parts;
+    // The parts are the caller's from here on.
+    const parts = this.parts;
+    this.parts = [];
+    return parts;
   }
 }
 
@@ -257,6 +413,8 @@ const MS_PER_DAY = 86400000;
 /** Days between 1899-12-30 (serial 0) and 1970-01-01. */
 const EPOCH_SERIAL = 25569;
 const PIECE = 131072;
+/** Characters of sheet XML that are gathered as text before they are encoded. */
+const TEXT_PIECE = 8192;
 
 /** Cell spanning slice: merged regions written at most; spreadsheets get slow far below this. */
 export const XLSX_MAX_MERGES = 100_000;
@@ -423,6 +581,17 @@ export class XlsxWriter implements RowSink {
   private readonly styles = new Map<Col, ColumnStyle>();
   private readonly names: string[] = [];
   private xml = '';
+  /** The piece of the sheet that is being filled, and the bytes of it that are. */
+  private piece: Uint8Array | null = null;
+  private used = 0;
+  /**
+   * Pieces that were written and are free to be filled again, and those that `drain()` will
+   * free. Without them every piece is a new buffer, a gigabyte and more for a million rows,
+   * and the browser frees a buffer that went through a stream only in a full collection:
+   * those came every few seconds, each a long task on a page that holds that many rows.
+   */
+  private spare: Uint8Array[] = [];
+  private lent: Uint8Array[] = [];
   private pending: Uint8Array[] = [];
   private queued = 0;
   private rowNumber = 0;
@@ -587,12 +756,43 @@ export class XlsxWriter implements RowSink {
     await walkChunked(snapshot, sink, slicer, maxRows);
   }
 
+  /**
+   * Encode what was written since the last call into the piece of the sheet that is being
+   * filled, once it is some rows of text (`TEXT_PIECE`) or with `force`, which also closes the
+   * piece so that `drain()` takes it. (No character spans two calls: the text ends with a
+   * closed element.)
+   */
   private flush(force: boolean): void {
-    if (!force && this.xml.length < PIECE) return;
-    const bytes = encoder.encode(this.xml);
+    if (!force && this.xml.length < TEXT_PIECE) return;
+    const xml = this.xml;
     this.xml = '';
-    this.pending.push(bytes);
-    this.queued += bytes.length;
+    if (xml) {
+      // A character is three bytes at most (a pair of surrogates is four for two).
+      const need = xml.length * 3;
+      if (need > PIECE) {
+        this.cut();
+        const bytes = encoder.encode(xml);
+        this.pending.push(bytes);
+        this.queued += bytes.length;
+      } else {
+        if (this.piece && this.used + need > this.piece.length) this.cut();
+        const piece = (this.piece ??= this.spare.pop() ?? new Uint8Array(PIECE));
+        const written = encoder.encodeInto(xml, piece.subarray(this.used)).written;
+        this.used += written;
+        this.queued += written;
+      }
+    }
+    if (force) this.cut();
+  }
+
+  /** Close the piece that is being filled: it is handed to the archive as it is. */
+  private cut(): void {
+    if (this.piece && this.used > 0) {
+      this.pending.push(this.piece.subarray(0, this.used));
+      if (this.sheet.takesBytes) this.lent.push(this.piece);
+    }
+    this.piece = null;
+    this.used = 0;
   }
 
   /** Write the header row of a block. Called by `row` for the first block; call it directly when there are no rows. */
@@ -674,7 +874,9 @@ export class XlsxWriter implements RowSink {
           if (!tooBigForNumberCell(value)) number = Number(value);
         }
         if (number !== null) {
-          if (Number.isFinite(number)) xml += `<c r="${ref}"${style.style}><v>${number}</v></c>`;
+          if (Number.isFinite(number)) {
+            xml += `<c r="${ref}"${style.style}><v>${numberText(number)}</v></c>`;
+          }
           continue;
         }
       } else if (style.kind === 'd') {
@@ -713,12 +915,17 @@ export class XlsxWriter implements RowSink {
   async drain(): Promise<void> {
     const pending = this.pending;
     this.pending = [];
-    this.queued = 0;
+    // What is in the piece that is being filled stays queued.
+    this.queued = this.used;
+    const lent = this.lent;
+    this.lent = [];
     for (const bytes of pending) await this.sheet.write(bytes);
+    // Written: the archive has read them (`takesBytes`), so they can be filled again.
+    for (const piece of lent) this.spare.push(piece);
   }
 
   /** Close the sheet and the archive. Returns the parts of the file in order. */
-  async finish(): Promise<Uint8Array[]> {
+  async finish(): Promise<BlobPart[]> {
     this.xml += '</sheetData>';
     // Cell spanning slice: the merged regions, cut to the rows that were written.
     const merges = this.merges;

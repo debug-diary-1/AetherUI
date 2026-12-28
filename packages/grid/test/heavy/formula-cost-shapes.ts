@@ -10,11 +10,13 @@ import {
   SIX_SHORT,
   SIXTEEN_NUMBERS,
   tooMuchText,
+  trimmed,
   TWO_PIECES,
   WHOLE_TEXT,
 } from '../formula-shapes';
 import type { CostColumn } from '../formula-shapes';
 import { mount } from '../helpers';
+import { heap } from '../input';
 
 /**
  * The heavy run (`pnpm --filter @aetherui-kit/grid test:heavy`; not part of `pnpm test`, see
@@ -46,23 +48,34 @@ async function filled(grid: AeGrid, row: number, column: string): Promise<void> 
 
 /**
  * How long the page was kept busy while something ran: the longest task the browser reports
- * (50 ms and more) and the longest wait of a 5 ms timer and of a frame.
+ * (50 ms and more) and the longest wait of a 5 ms timer and of a frame. A pause of the engine
+ * (a collection of memory) is no task and is not reported as one: it shows only as a timer that
+ * arrives late, and some arrive after the work is done, when what the work left behind is
+ * collected. So `stop()` goes on watching for `SETTLE_MS` after it is called, and `late` lists
+ * every wait of the timer of 50 ms and more with the time it ended at, counted from the start
+ * (`+` marks the ones after `stop()` was called).
  */
+const SETTLE_MS = 1500;
 function watch() {
   const tasks: number[] = [];
   const observer = new PerformanceObserver((entries) => {
     for (const entry of entries.getEntries()) tasks.push(entry.duration);
   });
   observer.observe({ entryTypes: ['longtask'] });
+  const began = performance.now();
+  let stopped = 0;
+  const late: string[] = [];
   let timer = 0;
-  let last = performance.now();
+  let last = began;
   const interval = setInterval(() => {
     const now = performance.now();
-    timer = Math.max(timer, now - last);
+    const gap = now - last;
+    timer = Math.max(timer, gap);
+    if (gap >= 50) late.push(`${Math.round(gap)}@${stopped ? '+' : ''}${Math.round(now - began)}`);
     last = now;
   }, 5);
   let frames = 0;
-  let lastFrame = performance.now();
+  let lastFrame = began;
   let on = true;
   const tick = () => {
     const now = performance.now();
@@ -73,8 +86,9 @@ function watch() {
   requestAnimationFrame(tick);
   return {
     async stop() {
-      // What the observer has not delivered yet.
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      stopped = performance.now();
+      // What is collected after the work, and what the observer has not delivered yet.
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
       on = false;
       clearInterval(interval);
       observer.disconnect();
@@ -82,6 +96,9 @@ function watch() {
         task: Math.round(Math.max(0, ...tasks)),
         timer: Math.round(timer),
         frame: Math.round(frames),
+        late: late.length
+          ? ` (late timers: ${late.join(', ')}; watched ${Math.round(stopped - began)} ms)`
+          : '',
       };
     },
   };
@@ -90,11 +107,21 @@ function watch() {
 /** The budget is 50 ms; a run on a busy machine is allowed twice that, as in responsiveness.test.ts. */
 const BLOCK_MS = 100;
 /**
- * Where the results are hundreds of megabytes of text in tens of millions of cells, the engine
- * collects memory while they arrive: one pause of 50 to 130 ms was measured in some runs, which
- * no slicing of the grid's own work removes. Such cases are held to this.
+ * The same bound where the results are hundreds of megabytes of text in tens of millions of
+ * cells. (It was 250 ms while that text was a string a cell on the page, which the engine
+ * collected with pauses of 50 to 230 ms; the text now stays in the buffers the Worker hands
+ * over.)
  */
-const COLLECT_MS = 250;
+const TEXT_MS = BLOCK_MS;
+/**
+ * The one case that stays at the bound it had: a million rows of data, which are a million
+ * strings of the test on the page, and a gigabyte of results beside them. The engine collects
+ * its memory as the buffers of the results arrive, and what a collection costs is the strings
+ * of the data it has to visit: 22 to 29 ms on a machine doing nothing else, and one pause of
+ * 50 to 140 ms in about half the runs beside two other jobs, before and after the results
+ * moved into buffers. Too close to 100 ms to be held to it.
+ */
+const DATA_MS = 250;
 /** A refusal is an estimate: it is there in a moment, whatever the work refused would take. */
 const REFUSED_MS = 2000;
 
@@ -118,6 +145,12 @@ export function formulaCostAt(rows: number): void {
       note = [];
       long = [];
       n = new Float64Array(0);
+    });
+    // What the test before left behind is collected before the next one is watched: collected
+    // during it, it is a pause that is not the grid's.
+    beforeEach(async function () {
+      this.timeout(60000);
+      await heap();
     });
 
     const base = [
@@ -155,7 +188,7 @@ export function formulaCostAt(rows: number): void {
       const blocked = await busy.stop();
       // eslint-disable-next-line no-console
       console.log(
-        `[formula cost] ${label} rows, ${calculated.length} columns (${calculated[0].formula} …): first calculated cell after ${Math.round(cell)} ms, complete after ${Math.round(idle)} ms, longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+        `[formula cost] ${label} rows, ${calculated.length} columns (${calculated[0].formula} …): first calculated cell after ${Math.round(cell)} ms, complete after ${Math.round(idle)} ms, longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
       );
       expect(grid.hasAttribute('aria-busy')).to.equal(false);
       expect(codes(grid.formulaIssues)).to.deep.equal([]);
@@ -282,6 +315,119 @@ export function formulaCostAt(rows: number): void {
  */
 export function formulaCostHeavy(): void {
   describe('calculated text of hundreds of megabytes', () => {
+    // What the test before left behind (a gigabyte of text, in one of them) is collected before
+    // the next one is watched: collected during it, it is a pause that is not the grid's.
+    beforeEach(async function () {
+      this.timeout(60000);
+      await heap();
+    });
+
+    it('computes 60 columns that each cut a piece from text that is not Latin, over 400,000 rows', async function () {
+      this.timeout(180000);
+      const rows = 400_000;
+      const words = ['альфа', 'браво', 'чарли', 'дельта', 'эхо', 'фокстрот', 'гольф', 'отель'];
+      const note = list(rows, (i) => {
+        let text = `Заказ ${i}: `;
+        for (let k = i; text.length < 80; k++)
+          text += `${words[k % 8]} ${words[(k * 7 + 3) % 8]}, `;
+        return text.slice(0, 80);
+      });
+      const cuts = list(60, (k) => ({
+        id: `c${k}`,
+        type: 'text' as const,
+        formula: `MID([note], ${k + 1}, 8)`,
+        width: 90,
+      }));
+      const grid = await mount({}, { width: 1200, height: 400 });
+      grid.columns = [{ id: 'note', width: 200 }, ...cuts] as never;
+      grid.data = { columns: { note }, rowCount: rows } as never;
+      await grid.updateComplete;
+      await frame();
+      expect(shown(grid, 0, 'note')).to.equal(note[0]);
+      const busy = watch();
+      await grid.whenIdle();
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[formula cost] ${rows} rows, 60 cuts of text that is not Latin: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
+      );
+      expect(codes(grid.formulaIssues)).to.deep.equal([]);
+      for (const k of [0, 1, 7]) {
+        for (const row of [0, 5]) {
+          expect(shown(grid, row, `c${k}`), `c${k}, row ${row}`).to.equal(
+            note[row].slice(k, k + 8),
+          );
+        }
+      }
+      expect(blocked.task, 'longest task').to.be.lessThan(TEXT_MS);
+      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(TEXT_MS);
+    });
+
+    it('computes 64 columns again when the data is replaced, while the text of the first rows is let go, over 300,000 rows', async function () {
+      this.timeout(180000);
+      const rows = 300_000;
+      const note = list(rows, (i) => noteOf(i, 80));
+      const other = list(rows, (i) => noteOf(i + 3, 80));
+      const grid = await mount({}, { width: 1200, height: 400 });
+      grid.columns = [{ id: 'note', width: 200 }, ...defs(CUTS, 90)] as never;
+      grid.data = { columns: { note }, rowCount: rows } as never;
+      await grid.whenIdle();
+      expect(shown(grid, 5, 'c7')).to.equal(CUTS[7].expect(note[5], 0));
+      const busy = watch();
+      grid.data = { columns: { note: other }, rowCount: rows } as never;
+      await grid.whenIdle();
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[formula cost] ${rows} rows, 64 cuts computed again for other data: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
+      );
+      expect(codes(grid.formulaIssues)).to.deep.equal([]);
+      expect(shown(grid, 5, 'c7')).to.equal(CUTS[7].expect(other[5], 0));
+      expect(blocked.task, 'longest task').to.be.lessThan(TEXT_MS);
+      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(TEXT_MS);
+    });
+
+    it('computes text columns and the columns that read them, and sorts and filters by them, over 300,000 rows', async function () {
+      this.timeout(180000);
+      const rows = 300_000;
+      const note = list(rows, (i) => noteOf(i, 80));
+      // Eight pieces, and for each a text and a number that read it: the text of a piece goes
+      // back to the Worker for them, and for the sort and the filter.
+      const calculated = list(8, (k) => [
+        { id: `piece${k}`, type: 'text', formula: `MID([note], ${k * 8 + 1}, 12)`, width: 110 },
+        { id: `small${k}`, type: 'text', formula: `LOWER([piece${k}])`, width: 110 },
+        { id: `size${k}`, type: 'number', formula: `LEN(TRIM([piece${k}]))`, width: 60 },
+      ]).flat();
+      const grid = await mount({}, { width: 1200, height: 400 });
+      grid.columns = [{ id: 'note', width: 200 }, ...calculated] as never;
+      grid.data = { columns: { note }, rowCount: rows } as never;
+      await grid.updateComplete;
+      await frame();
+      expect(shown(grid, 0, 'note')).to.equal(note[0]);
+      const busy = watch();
+      await grid.whenIdle();
+      expect(codes(grid.formulaIssues)).to.deep.equal([]);
+      expect(shown(grid, 5, 'piece0')).to.equal(note[5].slice(0, 12));
+      expect(shown(grid, 5, 'small0')).to.equal(note[5].slice(0, 12).toLowerCase());
+      expect(shown(grid, 5, 'size0')).to.equal(String(trimmed(note[5].slice(0, 12)).length));
+      grid.sort = [{ column: 'small7', direction: 'desc' }];
+      await grid.whenIdle();
+      const first = grid.getRow(0)?.rowId as number;
+      expect(grid.getRow(0)?.rowId).to.be.a('number');
+      grid.filters = { piece3: { kind: 'text', op: 'contains', value: 'HOTEL' } };
+      await grid.whenIdle();
+      const kept = note.filter((text) => text.slice(24, 36).toLowerCase().includes('hotel'));
+      expect(grid.rowCount).to.equal(kept.length);
+      expect(first).to.be.at.least(0);
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[formula cost] ${rows} rows, 8 pieces with 16 columns that read them, a sort and a filter: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
+      );
+      expect(blocked.task, 'longest task').to.be.lessThan(TEXT_MS);
+      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(TEXT_MS);
+    });
+
     for (const rows of [250_000, 300_000]) {
       it(`computes 64 columns that each cut a short piece from one text column, over ${rows.toLocaleString('en-US')} rows`, async function () {
         this.timeout(180000);
@@ -299,7 +445,7 @@ export function formulaCostHeavy(): void {
         const blocked = await busy.stop();
         // eslint-disable-next-line no-console
         console.log(
-          `[formula cost] ${rows} rows, 64 cuts: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+          `[formula cost] ${rows} rows, 64 cuts: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
         );
         expect(codes(grid.formulaIssues)).to.deep.equal([]);
         for (const k of [0, 1, 7]) {
@@ -309,8 +455,8 @@ export function formulaCostHeavy(): void {
             );
           }
         }
-        expect(blocked.task, 'longest task').to.be.lessThan(COLLECT_MS);
-        expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);
+        expect(blocked.task, 'longest task').to.be.lessThan(TEXT_MS);
+        expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(TEXT_MS);
       });
     }
 
@@ -331,7 +477,7 @@ export function formulaCostHeavy(): void {
       const blocked = await busy.stop();
       // eslint-disable-next-line no-console
       console.log(
-        `[formula cost] ${rows} rows, text at the bound: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+        `[formula cost] ${rows} rows, text at the bound: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
       );
       expect(codes(grid.formulaIssues)).to.deep.equal(['c4: too-expensive']);
       for (const column of WHOLE_TEXT.slice(0, 4)) {
@@ -342,8 +488,8 @@ export function formulaCostHeavy(): void {
         }
       }
       expect(shown(grid, 0, 'c4')).to.equal('#ERROR');
-      expect(blocked.task, 'longest task').to.be.lessThan(COLLECT_MS);
-      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);
+      expect(blocked.task, 'longest task').to.be.lessThan(DATA_MS);
+      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(DATA_MS);
     });
 
     // 18,500 rows are computed on the page and 60,000 in the Worker, which counts the text it
@@ -387,7 +533,7 @@ export function formulaCostHeavy(): void {
           const blocked = await busy.stop();
           // eslint-disable-next-line no-console
           console.log(
-            `[formula cost] ${rows} rows, text three times its estimate: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+            `[formula cost] ${rows} rows, text three times its estimate: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms${blocked.late}`,
           );
           expect(codes(grid.formulaIssues)).to.deep.equal([`${shout}: too-expensive`]);
           expect(shown(grid, 0, shout)).to.equal('#ERROR');
@@ -397,8 +543,8 @@ export function formulaCostHeavy(): void {
               `"${shout}" not computed: .* would take more than 1073741824 bytes of memory`,
             ),
           );
-          expect(blocked.task, 'longest task').to.be.lessThan(COLLECT_MS);
-          expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);
+          expect(blocked.task, 'longest task').to.be.lessThan(TEXT_MS);
+          expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(TEXT_MS);
         } finally {
           console.warn = warn;
         }
