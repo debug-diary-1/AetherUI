@@ -136,10 +136,17 @@ interface UnitPattern {
   /** The query has a unit beyond U+00FF in every form: no cell stored a byte a unit matches. */
   wideOnly: boolean;
   /**
-   * The classes say only what a match must have, not what is one: the query has half a pair or
-   * a character of two units (`unitPattern`). The text of a cell then decides.
+   * The classes say only what a match must have, not what is one: the query has a letter of
+   * two units that has another case (`unitPattern`). The text of a cell then decides.
    */
   loose: boolean;
+  /**
+   * The query begins with a second half of a pair, case ignored: it is not found after a first
+   * half, with which it makes a character. And `notAfter`: it ends with a first half, and is
+   * not found before a second half.
+   */
+  notBefore: boolean;
+  notAfter: boolean;
   /** Some unit of the query is, in some form, one from U+0080 to U+009F. */
   controls: boolean;
   /**
@@ -194,6 +201,8 @@ function patternOf(
     matchCase: spec.matchCase,
     wideOnly,
     loose,
+    notBefore: !spec.matchCase && n > 0 && (query.charCodeAt(0) & 0xfc00) === 0xdc00,
+    notAfter: !spec.matchCase && n > 0 && (query.charCodeAt(n - 1) & 0xfc00) === 0xd800,
     controls,
     cut: query.includes('\u2026'),
   };
@@ -226,11 +235,14 @@ const ESCAPE = /[.*+?^${}()|[\]\\/]/g;
  * different characters. The expression that ignores case compares character by character, each with the
  * ones that fold to the same; which those are is asked of the expression itself, once.
  *
- * Half a surrogate pair and a character of two units have no classes of their own when case is
- * ignored: the expression takes a pair for one character (which may fold to another pair) and
- * half a pair only where it is no part of one. Their units are of two classes, every first half
- * and every second half, which says what a cell must have to match and leaves the answer to
- * the text of the cell (`loose`). When case counts the query is compared unit by unit as it is.
+ * A character of two units (a surrogate pair) is its two units, each a class of one, and so is
+ * half a pair: the expression that ignores case takes a pair for one character and half a pair
+ * only where it is no part of one, which `notBefore` and `notAfter` say of the ends of a query
+ * (inside a query, the units beside half a pair are the query's). A letter of two units that has
+ * another case (U+10400 and U+10428) matches that one too; with such a letter in the query the
+ * surrogate units are of two classes, every first half and every second half, which says what a
+ * cell must have to match and leaves the answer to the text of the cell (`loose`). When case
+ * counts the query is compared unit by unit as it is.
  */
 function unitPattern(query: string, spec: Spec): UnitPattern | null {
   const classOf = new Uint16Array(65536);
@@ -251,6 +263,8 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
   }
   let classes = 0;
   let halves = false;
+  let loose = false;
+  let cased: RegExp | undefined;
   try {
     // The characters of the query, one of each class, with the expression for each.
     const own: RegExp[] = [];
@@ -261,6 +275,11 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
       const code = query.charCodeAt(j);
       if (code >= 0xd800 && code < 0xe000) {
         halves = true;
+        // A letter that has, or may have, another case.
+        if (code < 0xdc00 && (query.charCodeAt(j + 1) & 0xfc00) === 0xdc00) {
+          cased ??= /^[\p{Cased}\p{Changes_When_Casemapped}\p{Changes_When_Casefolded}]$/u;
+          if (cased.test(query.slice(j, j + 2))) loose = true;
+        }
         continue;
       }
       let klass = seen.get(char);
@@ -295,7 +314,7 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
   } catch {
     return null;
   }
-  if (halves) {
+  if (loose) {
     const first = ++classes;
     const second = ++classes;
     for (let code = 0xd800; code < 0xe000; code++) {
@@ -306,8 +325,19 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
       const code = query.charCodeAt(j);
       if (code >= 0xd800 && code < 0xe000) pattern[j] = code < 0xdc00 ? first : second;
     }
+  } else if (halves) {
+    for (let j = 0; j < query.length; j++) {
+      const code = query.charCodeAt(j);
+      if (code < 0xd800 || code >= 0xe000) continue;
+      if (classOf[code] === 0) {
+        if (classes === MAX_UNIT_CLASSES) return null;
+        classOf[code] = ++classes;
+        inQuery.push(code);
+      }
+      pattern[j] = classOf[code];
+    }
   }
-  return patternOf(classOf, inQuery, pattern, classes, query, spec, halves);
+  return patternOf(classOf, inQuery, pattern, classes, query, spec, loose);
 }
 
 /**
@@ -334,6 +364,7 @@ function unitsMatch(
   const count = end - from;
   if (query.whole ? count !== n : count < n) return false;
   let left = 2 * count + 8;
+  const edges = query.notBefore || query.notAfter;
   if (units === null) {
     for (let p = from + n - 1; p < end;) {
       const move = jump[bytes[p]];
@@ -358,7 +389,7 @@ function unitsMatch(
     }
     let j = 0;
     for (let q = p - n + 1; j < n - 1 && classOf[units[q]] === pattern[j]; q++) j++;
-    if (j === n - 1) return true;
+    if (j === n - 1 && (!edges || apart(query, units, p - n + 1, p, from, end))) return true;
     left -= j + 1;
     if (left < 0) return unitsMatchInOnePass(query, bytes, units, from, end);
     p += after;
@@ -384,9 +415,29 @@ function unitsMatchInOnePass(
   for (let p = from; p < end; p++) {
     const unit = classOf[units === null ? bytes[p] : units[p]];
     while (k > 0 && unit !== pattern[k]) k = back[k - 1];
-    if (unit === pattern[k] && ++k === n) return true;
+    if (unit === pattern[k] && ++k === n) {
+      if (units === null || apart(query, units, p - n + 1, p, from, end)) return true;
+      k = back[n - 1];
+    }
   }
   return false;
+}
+
+/**
+ * Whether the units of a cell from `first` to `last`, which are the query's, are not held by
+ * the units beside them: half a pair that the query begins or ends with makes a character with
+ * the other half where that is beside it, and is then not what the query asks for.
+ */
+function apart(
+  query: UnitPattern,
+  units: Uint16Array,
+  first: number,
+  last: number,
+  from: number,
+  end: number,
+): boolean {
+  if (query.notBefore && first > from && (units[first - 1] & 0xfc00) === 0xd800) return false;
+  return !(query.notAfter && last + 1 < end && (units[last + 1] & 0xfc00) === 0xdc00);
 }
 
 /**
@@ -477,17 +528,21 @@ class RowsThatCan {
         high = false;
       }
     }
-    // Half a pair is told by its high byte (0xD8 to 0xDB a first half, 0xDC to 0xDF a second):
-    // the low bytes of such units are all there are.
-    for (let j = 0; query.loose && j < query.pattern.length; j++) {
-      const klass = query.pattern[j];
-      if (klass !== query.classOf[0xd800] && klass !== query.classOf[0xdc00]) continue;
-      const same = klass === query.classOf[0xd800] ? 0xdb : 0xdf;
-      const sum = counts[same] + counts[same - 1] + counts[same - 2] + counts[same - 3];
+    // Half a pair is told by its high byte as well, which few other units of a text share
+    // (0xD8 to 0xDB for a first half and 0xDC to 0xDF for a second, where the classes are
+    // those, and the low bytes of the class are all there are).
+    for (let j = 0; j < query.pattern.length; j++) {
+      const code = query.text.charCodeAt(j);
+      if (code < 0xd800 || code >= 0xe000) continue;
+      // Any first half, or any second, for a query whose classes are those; else the unit's.
+      const differ = query.loose ? 3 : 0;
+      const same = (code >> 8) | differ;
+      let sum = 0;
+      for (let b = same - differ; b <= same; b++) sum += counts[b];
       if (sum <= fewest) {
         fewest = sum;
         value = same;
-        mask = 3;
+        mask = differ;
         place = j;
         high = true;
       }
@@ -700,6 +755,13 @@ class RowsThatCan {
       if (whole && (start !== from || start + 2 * n !== end)) return false;
       for (let p = start; k < n; k++, p += 2) {
         if (classOf[bytes[p] | (bytes[p + 1] << 8)] !== pattern[k]) break;
+      }
+      // Half a pair at an end of the query, beside its other half (`apart`).
+      if (k === n) {
+        const { notBefore, notAfter } = this.query;
+        const after = start + 2 * n;
+        if (notBefore && start > from && (bytes[start - 1] & 0xfc) === 0xd8) k = 0;
+        else if (notAfter && after < end && (bytes[after + 1] & 0xfc) === 0xdc) k = 0;
       }
     }
     this.left -= k + 1;
