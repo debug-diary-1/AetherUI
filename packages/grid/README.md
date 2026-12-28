@@ -34,6 +34,12 @@ Importing `@aetherui-kit/grid` alone does not register the element. No styleshee
 
 The grid needs a height. Give the host one (`style="height: 480px"`, a flex or grid track, …); without one it is `24rem` tall (`--ae-grid-height`).
 
+For a short list, `auto-height` makes the grid as tall as its rows instead: no empty space under the last row and no vertical scrolling. It grows to `auto-height-max-rows` rows (1 to 500, default 50) and scrolls beyond that; a `max-height` on the host caps it too. Without rows it is three rows tall. Every row of an auto-height grid is in the DOM, so keep it for lists of up to a few dozen rows. It has no effect while `pagination` uses `pageSize: 'auto'`, which fits the page to the height.
+
+```html
+<ae-grid aria-label="Open orders" auto-height></ae-grid>
+```
+
 ## Quick start
 
 ```html
@@ -126,6 +132,8 @@ await grid.whenIdle();
 | `data` | – | `object[]` or `{ columns, rowCount? }` | `[]` | Never copied. Written only when you ask for it (see [Who writes the data](#who-writes-the-data)). Assign a new value to show data you changed yourself. |
 | `autoColumns` | `auto-columns` | `boolean` | `true` | While `columns` is empty, generate the columns from the data. See [Columns from the data](#columns-from-the-data). In markup, `auto-columns="false"` turns it off. |
 | `rowId` | `row-id` | `string` | `''` | Field holding a unique string or number per row. Without it the row's index in `data` is its id. |
+| `autoHeight` | `auto-height` | `boolean` | `false` | As tall as the rows, up to `autoHeightMaxRows`; see [Install and register](#install-and-register). |
+| `autoHeightMaxRows` | `auto-height-max-rows` | `number` | `50` | With `autoHeight`: the most rows the grid grows to show, a whole number from 1 to 500. |
 | `rowHeight` | `row-height` | `number` | `32` | CSS pixels, clamped to 16–400. This is the density control. |
 | `headerHeight` | `header-height` | `number` | `36` | CSS pixels, clamped to 16–400. |
 | `locale` | `locale` | `string` | browser locale | BCP 47 tag used for `Intl` formatting and text sorting. |

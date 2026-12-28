@@ -3131,6 +3131,25 @@
           "description": "Generate columns from the data while `columns` is empty (default true; attribute `auto-columns=\"false\"` turns it off)"
         },
         {
+          "name": "autoHeight",
+          "attribute": "auto-height",
+          "type": "boolean",
+          "default": "false",
+          "description": "Make the grid as tall as its rows instead of a fixed height, for short lists: no empty space under the last row and no vertical scrolling, up to `autoHeightMaxRows` rows; beyond that the grid keeps that height and scrolls. Without rows it is three rows tall. A `max-height` on the element also caps it. Ignored while a page is fitted to the height (`pagination` with `pageSize: \"auto\"`)"
+        },
+        {
+          "name": "autoHeightMaxRows",
+          "attribute": "auto-height-max-rows",
+          "type": "number",
+          "default": null,
+          "description": "With `autoHeight`: the most rows the grid grows to show, 1–500 (default 50)",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        {
           "name": "cellSelection",
           "attribute": "cell-selection",
           "type": "'range'|'none'",
@@ -12739,6 +12758,7 @@
           "maxColumnWidth": 4000,
           "minRowHeight": 16,
           "maxRowHeight": 400,
+          "maxAutoHeightRows": 500,
           "maxNumberTextLength": 64,
           "maxRankCount": 1000000000,
           "maxGroupLevels": 8,
@@ -12826,6 +12846,7 @@
           "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
           "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
           "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
+          "`autoHeight: true` makes the grid as tall as its rows, for a short list: use it for up to a few dozen rows and leave it out for long data. It grows to `autoHeightMaxRows` rows (a whole number from 1 to 500, default 50) and scrolls beyond that.",
           "At most 16 sort keys for the columns of the data and 16 for the generated columns of a pivot (`sort` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set`, `compound` and `combined`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
           "A condition and a list of values on one column: `{ kind: \"combined\", condition, set }`, where `condition` is a `text`, `number`, `date` or `compound` filter and `set` a `set` filter; a row passes both. `filterMode: \"condition\" | \"values\" | \"both\"` on a column chooses what its filter menu offers. `combined` belongs to `filters` and `view.filters` only, not to `advancedFilter` or `conditional`.",
           "Two conditions on one column: `{ kind: \"compound\", join: \"and\" | \"or\", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.",

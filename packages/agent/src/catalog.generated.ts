@@ -2114,6 +2114,21 @@ export const componentCatalog = [
         "type": "boolean"
       },
       {
+        "name": "autoHeight",
+        "attribute": "auto-height",
+        "type": "boolean"
+      },
+      {
+        "name": "autoHeightMaxRows",
+        "attribute": "auto-height-max-rows",
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      {
         "name": "cellSelection",
         "attribute": "cell-selection",
         "type": "'range'|'none'",

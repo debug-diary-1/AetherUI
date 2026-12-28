@@ -3275,6 +3275,14 @@ export const agentUiSchema = {
         "autoColumns": {
           "type": "boolean"
         },
+        "autoHeight": {
+          "type": "boolean"
+        },
+        "autoHeightMaxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
         "cellSelection": {
           "enum": [
             "range",
@@ -14715,6 +14723,7 @@ export const componentGuide = [
       "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
       "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
       "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
+      "`autoHeight: true` makes the grid as tall as its rows, for a short list: use it for up to a few dozen rows and leave it out for long data. It grows to `autoHeightMaxRows` rows (a whole number from 1 to 500, default 50) and scrolls beyond that.",
       "At most 16 sort keys for the columns of the data and 16 for the generated columns of a pivot (`sort` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set`, `compound` and `combined`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
       "A condition and a list of values on one column: `{ kind: \"combined\", condition, set }`, where `condition` is a `text`, `number`, `date` or `compound` filter and `set` a `set` filter; a row passes both. `filterMode: \"condition\" | \"values\" | \"both\"` on a column chooses what its filter menu offers. `combined` belongs to `filters` and `view.filters` only, not to `advancedFilter` or `conditional`.",
       "Two conditions on one column: `{ kind: \"compound\", join: \"and\" | \"or\", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.",

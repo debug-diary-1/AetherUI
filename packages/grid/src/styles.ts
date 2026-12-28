@@ -35,6 +35,11 @@ export const gridStyles = css`
     font-size: var(--ae-grid-font-size, 0.875rem);
   }
 
+  /* As tall as its rows: the element sets --_auto-height to the height that fits them. */
+  :host([auto-height]) {
+    height: var(--_auto-height, var(--ae-grid-height, 24rem));
+  }
+
   :host([hidden]) {
     display: none;
   }

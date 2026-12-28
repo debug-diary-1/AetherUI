@@ -381,6 +381,7 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   assert.ok(limits.maxCellTextLength <= constant(format, 'MAX_CELL_TEXT'));
   assert.ok(limits.minRowHeight >= constant(element, 'MIN_ROW_HEIGHT'));
   assert.ok(limits.maxRowHeight <= constant(element, 'MAX_ROW_HEIGHT'));
+  assert.equal(limits.maxAutoHeightRows, constant(element, 'MAX_AUTO_HEIGHT_ROWS'));
   assert.equal(limits.maxColumns, 200);
   assert.equal(limits.maxInlineRows, 5000);
   assert.equal(limits.maxCells, 100_000);
@@ -2157,7 +2158,7 @@ test('every number a document may set has a range, in the contract and in the pu
       }
     }
   }
-  assert.equal(properties, 24);
+  assert.equal(properties, 25);
   assert.ok(nested > 60, `${nested} numeric schemas`);
 });
 

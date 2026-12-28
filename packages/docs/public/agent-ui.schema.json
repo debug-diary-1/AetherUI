@@ -3273,6 +3273,14 @@
         "autoColumns": {
           "type": "boolean"
         },
+        "autoHeight": {
+          "type": "boolean"
+        },
+        "autoHeightMaxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
         "cellSelection": {
           "enum": [
             "range",
