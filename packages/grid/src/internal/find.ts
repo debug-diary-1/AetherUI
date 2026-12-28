@@ -129,6 +129,13 @@ interface UnitPattern {
   after: number;
   /** By class: the low bytes of its code units (see `RowsThatCan`). */
   lows: Uint8Array[];
+  /**
+   * By class: its code units as comparisons of 16 bits, the value in the low half and the mask
+   * in the high (`bytesOf`, of units). One or two, each of units that differ in at most two
+   * bits (a letter and its capital; a third form of the letter is far from both), or else one
+   * for all the units of the class.
+   */
+  wides: number[][];
   whole: boolean;
   /** The query, and whether its case counts: for a search of text (`RowsThatCan.markText`). */
   text: string;
@@ -180,6 +187,38 @@ function patternOf(
     sets[klass].add(code & 255);
   }
   const lows = sets.map((set) => Uint8Array.from(set));
+  // By class: [first unit, bits in which the others of the group differ from it], and the
+  // same of all its units.
+  const groups: number[][] = [];
+  const all: number[][] = [];
+  for (let k = 0; k <= classes; k++) {
+    groups.push([]);
+    all.push([]);
+  }
+  for (const code of inQuery) {
+    const klass = classOf[code];
+    if (all[klass].length === 0) all[klass].push(code, 0);
+    else all[klass][1] |= code ^ all[klass][0];
+    const group = groups[klass];
+    let g = 0;
+    for (; g < group.length; g += 2) {
+      const differ = group[g + 1] | (code ^ group[g]);
+      const rest = differ & (differ - 1);
+      if ((rest & (rest - 1)) === 0) {
+        group[g + 1] = differ;
+        break;
+      }
+    }
+    if (g === group.length && g <= 4) group.push(code, 0);
+  }
+  const wides = groups.map((group, k) => {
+    const pairs = group.length <= 4 ? group : all[k];
+    const tests: number[] = [];
+    for (let g = 0; g < pairs.length; g += 2) {
+      tests.push(((pairs[g + 1] << 16) | pairs[g] | pairs[g + 1]) >>> 0);
+    }
+    return tests;
+  });
   // By class: whether a unit of it fits a byte, and whether one is a control of the upper half.
   const narrow = new Uint8Array(classes + 1);
   let controls = false;
@@ -196,6 +235,7 @@ function patternOf(
     jump,
     after: skip[tail],
     lows,
+    wides,
     whole,
     text: query,
     matchCase: spec.matchCase,
@@ -225,6 +265,22 @@ function everyUnit(): string {
   return units;
 }
 
+let lettersOfTwoUnits = '';
+
+/** A text of every character of the first plane after the basic one, each once. */
+function everyLetterOfTwoUnits(): string {
+  if (lettersOfTwoUnits === '') {
+    const parts: string[] = [];
+    for (let code = 0x10000; code < 0x20000; code += 256) {
+      let part = '';
+      for (let k = 0; k < 256; k++) part += String.fromCodePoint(code + k);
+      parts.push(part);
+    }
+    lettersOfTwoUnits = parts.join('');
+  }
+  return lettersOfTwoUnits;
+}
+
 /** The different characters of a query, case ignored, that are compared as code units. */
 const MAX_UNIT_CLASSES = 64;
 
@@ -239,10 +295,11 @@ const ESCAPE = /[.*+?^${}()|[\]\\/]/g;
  * half a pair: the expression that ignores case takes a pair for one character and half a pair
  * only where it is no part of one, which `notBefore` and `notAfter` say of the ends of a query
  * (inside a query, the units beside half a pair are the query's). A letter of two units that has
- * another case (U+10400 and U+10428) matches that one too; with such a letter in the query the
- * surrogate units are of two classes, every first half and every second half, which says what a
- * cell must have to match and leaves the answer to the text of the cell (`loose`). When case
- * counts the query is compared unit by unit as it is.
+ * another case (U+10400 and U+10428) matches that one too: its halves are classes of the first
+ * halves and of the second halves of those letters, which the expression is asked for. Where a
+ * unit would be of two classes, the surrogate units are of two classes in all, every first half
+ * and every second half, which says what a cell must have to match and leaves the answer to the
+ * text of the cell (`loose`). When case counts the query is compared unit by unit as it is.
  */
 function unitPattern(query: string, spec: Spec): UnitPattern | null {
   const classOf = new Uint16Array(65536);
@@ -265,6 +322,10 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
   let halves = false;
   let loose = false;
   let cased: RegExp | undefined;
+  /** The letters of two units in the query that have another case. */
+  const letters = new Set<string>();
+  /** By place in the query, for half a pair: the units a cell may have there. */
+  const halfUnits: number[][] = [];
   try {
     // The characters of the query, one of each class, with the expression for each.
     const own: RegExp[] = [];
@@ -278,7 +339,13 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
         // A letter that has, or may have, another case.
         if (code < 0xdc00 && (query.charCodeAt(j + 1) & 0xfc00) === 0xdc00) {
           cased ??= /^[\p{Cased}\p{Changes_When_Casemapped}\p{Changes_When_Casefolded}]$/u;
-          if (cased.test(query.slice(j, j + 2))) loose = true;
+          const letter = query.slice(j, j + 2);
+          if (cased.test(letter)) {
+            // (The letters of two units that have a case are of the first plane after the
+            // basic one; were one beyond it, the cell's text would decide.)
+            if ((letter.codePointAt(0) as number) >= 0x20000) loose = true;
+            letters.add(letter);
+          }
         }
         continue;
       }
@@ -311,6 +378,41 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
         }
       }
     }
+    // The letters of two units that match those of the query, their other cases: every such
+    // character is asked once, as the single units were. A cell matches with the first half
+    // of one of them and the second half of one of them, and its text says whether of the same.
+    const others = new Map<string, string[]>();
+    if (!loose && letters.size > 0) {
+      const list = [...letters];
+      const each = list.map((letter) => new RegExp(letter, 'iu'));
+      for (const letter of list) others.set(letter, []);
+      for (const match of everyLetterOfTwoUnits().matchAll(new RegExp(list.join('|'), 'giu'))) {
+        each.forEach((one, k) => {
+          if (one.test(match[0])) (others.get(list[k]) as string[]).push(match[0]);
+        });
+      }
+    }
+    /** By unit: the units it shares a place with. */
+    const sharing = new Map<number, string>();
+    for (let j = 0; halves && !loose && j < query.length; j++) {
+      const code = query.charCodeAt(j);
+      if (code < 0xd800 || code >= 0xe000) continue;
+      const pair = code < 0xdc00 && (query.charCodeAt(j + 1) & 0xfc00) === 0xdc00;
+      const same = pair ? (others.get(query.slice(j, j + 2)) ?? [query.slice(j, j + 2)]) : [];
+      for (let half = 0; half < (pair ? 2 : 1); half++) {
+        const units = pair
+          ? [...new Set(same.map((letter) => letter.charCodeAt(half)))].sort()
+          : [code];
+        const key = units.join();
+        // A unit in two classes (two letters with the same first half): the wide classes.
+        for (const unit of units) {
+          if ((sharing.get(unit) ?? key) !== key) loose = true;
+          sharing.set(unit, key);
+        }
+        halfUnits[j + half] = units;
+      }
+      if (pair) j++;
+    }
   } catch {
     return null;
   }
@@ -327,14 +429,17 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
     }
   } else if (halves) {
     for (let j = 0; j < query.length; j++) {
-      const code = query.charCodeAt(j);
-      if (code < 0xd800 || code >= 0xe000) continue;
-      if (classOf[code] === 0) {
+      const units = halfUnits[j];
+      if (!units) continue;
+      if (classOf[units[0]] === 0) {
         if (classes === MAX_UNIT_CLASSES) return null;
-        classOf[code] = ++classes;
-        inQuery.push(code);
+        classes++;
+        for (const unit of units) {
+          classOf[unit] = classes;
+          inQuery.push(unit);
+        }
       }
-      pattern[j] = classOf[code];
+      pattern[j] = classOf[units[0]];
     }
   }
   return patternOf(classOf, inQuery, pattern, classes, query, spec, loose);
@@ -437,7 +542,13 @@ function apart(
   end: number,
 ): boolean {
   if (query.notBefore && first > from && (units[first - 1] & 0xfc00) === 0xd800) return false;
-  return !(query.notAfter && last + 1 < end && (units[last + 1] & 0xfc00) === 0xdc00);
+  // (Where a long text is cut for display the cell shows the first half without the second.)
+  return !(
+    query.notAfter &&
+    last + 1 < end &&
+    last + 1 - from !== MAX_CELL_TEXT &&
+    (units[last + 1] & 0xfc00) === 0xdc00
+  );
 }
 
 /**
@@ -493,8 +604,17 @@ class RowsThatCan {
   private readonly value: number;
   private readonly mask: number;
   private readonly place: number;
-  /** The byte looked for is the high byte of its unit: of rows stored two bytes a unit only. */
-  private readonly high: boolean;
+  /**
+   * The same for rows stored two bytes a unit, of whole units: the low byte of a unit is that
+   * of many others there (of a letter of another script, a digit, a space).
+   */
+  private readonly wideTests: number[];
+  private readonly widePlace: number;
+  /** The tests, each in both halves of a word. */
+  private readonly wideMasks: number;
+  private readonly wideValues: number;
+  private readonly wideMasks2: number;
+  private readonly wideValues2: number;
   /** The rows gone through last. */
   private from = 0;
   private until = 0;
@@ -509,13 +629,48 @@ class RowsThatCan {
     this.marks = new Uint8Array((text.rowCount + 7) >> 3);
     const first = text.stretches[0];
     const sample = first ? first.bytes.subarray(0, PROBE_SAMPLE) : new Uint8Array(0);
+    // What the first rows hold: bytes of the rows stored a byte a unit, and units of the others
+    // by their class.
     const counts = new Uint32Array(256);
-    for (let p = 0; p < sample.length; p++) counts[sample[p]]++;
+    const ofClass = new Uint32Array(query.lows.length);
+    const { classOf, jump, after } = query;
+    // How far `unitsMatch` would move for the units of each kind of row.
+    let movedWide = 0;
+    let movedNarrow = 0;
+    let rows = 0;
+    let wideRows = 0;
+    let wideBytes = 0;
+    let covered = 0;
+    for (let from = 0; first && rows < first.ends.length; rows++) {
+      const end = first.ends[rows] & END;
+      if (end > sample.length) break;
+      covered = end;
+      if (first.ends[rows] >= WIDE) {
+        from += from & 1;
+        wideRows++;
+        wideBytes += end - from;
+        for (let p = from; p + 1 < end; p += 2) {
+          const unit = sample[p] | (sample[p + 1] << 8);
+          ofClass[classOf[unit]]++;
+          movedWide += jump[unit] || after;
+        }
+      } else {
+        for (let p = from; p < end; p++) {
+          counts[sample[p]]++;
+          movedNarrow += jump[sample[p]] || after;
+        }
+      }
+      from = end;
+    }
+    // What the rows mostly are; for a query that only rows of two bytes a unit can match,
+    // those rows, where there are any (the others are answered without a look at them).
+    const wide = query.wideOnly ? wideRows > 0 : wideBytes * 2 > covered;
     let fewest = Infinity;
     let value = 0;
     let mask = 0;
     let place = 0;
-    let high = false;
+    let fewestWide = Infinity;
+    let widePlace = 0;
     for (let j = 0; j < query.pattern.length; j++) {
       const [same, differ] = bytesOf(query.lows[query.pattern[j]]);
       let sum = 0;
@@ -525,50 +680,35 @@ class RowsThatCan {
         value = same;
         mask = differ;
         place = j;
-        high = false;
       }
-    }
-    // Half a pair is told by its high byte as well, which few other units of a text share
-    // (0xD8 to 0xDB for a first half and 0xDC to 0xDF for a second, where the classes are
-    // those, and the low bytes of the class are all there are).
-    for (let j = 0; j < query.pattern.length; j++) {
-      const code = query.text.charCodeAt(j);
-      if (code < 0xd800 || code >= 0xe000) continue;
-      // Any first half, or any second, for a query whose classes are those; else the unit's.
-      const differ = query.loose ? 3 : 0;
-      const same = (code >> 8) | differ;
-      let sum = 0;
-      for (let b = same - differ; b <= same; b++) sum += counts[b];
-      if (sum <= fewest) {
-        fewest = sum;
-        value = same;
-        mask = differ;
-        place = j;
-        high = true;
+      if (ofClass[query.pattern[j]] < fewestWide) {
+        fewestWide = ofClass[query.pattern[j]];
+        widePlace = j;
       }
     }
     this.value = value;
     this.mask = mask;
     this.place = place;
-    this.high = high;
+    const wideTests = query.wides[query.pattern[widePlace] ?? 0] ?? [];
+    this.wideTests = wideTests;
+    this.widePlace = widePlace;
+    this.wideMasks = (((wideTests[0] ?? 0) >>> 16) * 0x00010001) | 0;
+    this.wideValues = (((wideTests[0] ?? 0) & 0xffff) * 0x00010001) | 0;
+    this.wideMasks2 = (((wideTests[1] ?? 0) >>> 16) * 0x00010001) | 0;
+    this.wideValues2 = (((wideTests[1] ?? 0) & 0xffff) * 0x00010001) | 0;
     // What a row costs each way, in nanoseconds, from what was measured (INTERNALS, "Text
     // results stay in buffers"): going through its bytes as words, and, where it has such a
     // byte, looking at bytes and at the query around each; against reading the row and moving
     // through its units by what the units of the sample let `unitsMatch` move on average.
-    const rows = first ? first.ends.length * (sample.length / Math.max(1, first.bytes.length)) : 0;
     if (rows < 1) {
       this.way = BY_BYTES;
       return;
     }
-    const bytes = sample.length / rows;
-    const wide = (first as Stretch).ends[0] >= WIDE;
-    const such = fewest / rows;
-    const { jump, after } = query;
-    let moved = 0;
-    let looks = 0;
-    for (let p = 0; p + 1 < sample.length; p += wide ? 2 : 1, looks++) {
-      moved += jump[wide ? sample[p] | (sample[p + 1] << 8) : sample[p]] || after;
-    }
+    const like = wide ? wideRows : rows - wideRows;
+    const bytes = like > 0 ? (wide ? wideBytes : covered - wideBytes) / like : covered / rows;
+    const such = (wide ? fewestWide : fewest) / Math.max(1, like);
+    const looks = wide ? wideBytes / 2 : covered - wideBytes;
+    const moved = wide ? movedWide : movedNarrow;
     const byBytes = 0.57 * bytes + Math.min(1, such) * 35 + 7 * such;
     const byCells = (((wide ? bytes / 2 : bytes) * looks) / Math.max(1, moved)) * 3.9 + 14;
     // As text: 0.9 ns a byte, to make a text of the rows and for the engine to search it. Rows
@@ -578,11 +718,15 @@ class RowsThatCan {
     this.way =
       // Whole cells are told by their length, and a row of bytes never matches a query that
       // needs a unit beyond a byte: both are answered for a cell before its units are read.
-      query.whole || (query.wideOnly && !wide) || byCells <= Math.min(byBytes, byText)
+      query.whole
         ? BY_CELLS
-        : byText < byBytes
-          ? BY_TEXT
-          : BY_BYTES;
+        : query.wideOnly && !wide
+          ? BY_BYTES
+          : byCells <= Math.min(byBytes, byText)
+            ? BY_CELLS
+            : byText < byBytes
+              ? BY_TEXT
+              : BY_BYTES;
     if (this.way === BY_TEXT) {
       this.search = query.matchCase ? null : new RegExp(query.text.replace(ESCAPE, '\\$&'), 'giu');
     }
@@ -680,7 +824,7 @@ class RowsThatCan {
 
   private mark(stretch: Stretch, words: Uint32Array, first: number, last: number): void {
     const { ends, bytes } = stretch;
-    const { marks, mask, value, high } = this;
+    const { marks, mask, value } = this;
     const base = stretch.from;
     const count = words.length;
     const masks = (mask * 0x01010101) | 0;
@@ -689,6 +833,7 @@ class RowsThatCan {
     // The unit of the query beside the one at `place`: the next, or for the last the one before.
     const near = this.place + 1 < pattern.length ? 1 : pattern.length > 1 ? -1 : 0;
     const beside = near === 0 ? 0 : pattern[this.place + near];
+    const { wideOnly } = this.query;
     let from = first === 0 ? 0 : ends[first - 1] & END;
     for (let row = first; row < last; row++) {
       const end = ends[row] & END;
@@ -699,25 +844,28 @@ class RowsThatCan {
       const stop = Math.min(count, (end + 3) >> 2);
       this.left = 2 * (end - from) + 8;
       let can = false;
+      if (wide || wideOnly) {
+        if (wide && this.wideRow(bytes, words, from, end)) {
+          const index = base + row;
+          marks[index >> 3] |= 1 << (index & 7);
+        }
+        from = end;
+        continue;
+      }
       for (let w = from >> 2; w < stop; w++) {
         const x = (words[w] | masks) ^ values;
         if (((x - 0x01010101) & ~x & 0x80808080) === 0) continue;
         // Such a byte is in the word: here the units of the row are looked at.
         for (let p = Math.max(from, w << 2), to = Math.min(end, (w << 2) + 4); p < to; p++) {
           if ((bytes[p] | mask) !== value) continue;
-          let at = p;
-          if (high) {
-            if (!wide || ((p - from) & 1) === 0) continue;
-            at = p - 1;
-          }
           // The unit beside it first, here: most such bytes are no part of the query, and a
           // call for each would cost more than the rest of the row.
           if (near !== 0) {
-            const q = wide ? at + 2 * near : at + near;
-            if (q < from || q >= end - (wide ? 1 : 0)) continue;
-            if (classOf[wide ? bytes[q] | (bytes[q + 1] << 8) : bytes[q]] !== beside) continue;
+            const q = p + near;
+            if (q < from || q >= end) continue;
+            if (classOf[bytes[q]] !== beside) continue;
           }
-          if (this.left < 0 || this.fits(bytes, from, end, wide, at)) {
+          if (this.left < 0 || this.fits(bytes, from, end, false, p, this.place)) {
             can = true;
             break;
           }
@@ -726,8 +874,7 @@ class RowsThatCan {
       }
       for (let p = Math.max(from, count << 2); p < end && !can; p++) {
         if ((bytes[p] | mask) !== value) continue;
-        if (high && (!wide || ((p - from) & 1) === 0)) continue;
-        can = this.left < 0 || this.fits(bytes, from, end, wide, high ? p - 1 : p);
+        can = this.left < 0 || this.fits(bytes, from, end, false, p, this.place);
       }
       if (can) {
         const index = base + row;
@@ -737,20 +884,79 @@ class RowsThatCan {
     }
   }
 
-  /** Whether the query lies in the row with the unit at `place` on the byte at `at`. */
-  private fits(bytes: Uint8Array, from: number, end: number, wide: boolean, at: number): boolean {
+  /**
+   * `mark` for a row stored two bytes a unit: two units a word (the row begins at an even
+   * byte; its first word may hold a unit of its neighbour), and the unit looked for as a whole.
+   */
+  private wideRow(bytes: Uint8Array, words: Uint32Array, from: number, end: number): boolean {
+    const { wideMasks, wideValues, wideMasks2, wideValues2 } = this;
+    const count = words.length;
+    const stop = Math.min(count, (end + 3) >> 2);
+    if (this.wideTests.length === 1) {
+      for (let w = from >> 2; w < stop; w++) {
+        const x = (words[w] | wideMasks) ^ wideValues;
+        if (((x - 0x00010001) & ~x & 0x80008000) === 0) continue;
+        if (this.wideFits(bytes, from, end, w)) return true;
+      }
+    } else {
+      for (let w = from >> 2; w < stop; w++) {
+        const word = words[w];
+        const x = (word | wideMasks) ^ wideValues;
+        const y = (word | wideMasks2) ^ wideValues2;
+        if (((((x - 0x00010001) & ~x) | ((y - 0x00010001) & ~y)) & 0x80008000) === 0) continue;
+        if (this.wideFits(bytes, from, end, w)) return true;
+      }
+    }
+    const { classOf, pattern } = this.query;
+    const klass = pattern[this.widePlace];
+    for (let p = Math.max(from, count << 2); p < end - 1; p += 2) {
+      if (classOf[bytes[p] | (bytes[p + 1] << 8)] !== klass) continue;
+      if (this.left < 0 || this.fits(bytes, from, end, true, p, this.widePlace)) return true;
+    }
+    return false;
+  }
+
+  /** Whether the query lies in a row of two bytes a unit with a unit of word `w` at its place. */
+  private wideFits(bytes: Uint8Array, from: number, end: number, w: number): boolean {
+    const { widePlace } = this;
+    const { classOf, pattern } = this.query;
+    const klass = pattern[widePlace];
+    const near = widePlace + 1 < pattern.length ? 1 : pattern.length > 1 ? -1 : 0;
+    const to = Math.min(end - 1, (w << 2) + 4);
+    for (let p = Math.max(from, w << 2); p < to; p += 2) {
+      if (classOf[bytes[p] | (bytes[p + 1] << 8)] !== klass) continue;
+      // The unit beside it first, as in `mark`.
+      if (near !== 0) {
+        const q = p + 2 * near;
+        if (q < from || q >= end - 1) continue;
+        if (classOf[bytes[q] | (bytes[q + 1] << 8)] !== pattern[widePlace + near]) continue;
+      }
+      if (this.left < 0 || this.fits(bytes, from, end, true, p, widePlace)) return true;
+    }
+    return false;
+  }
+
+  /** Whether the query lies in the row with its unit at `place` on the byte at `at`. */
+  private fits(
+    bytes: Uint8Array,
+    from: number,
+    end: number,
+    wide: boolean,
+    at: number,
+    place: number,
+  ): boolean {
     const { classOf, pattern, whole } = this.query;
     const n = pattern.length;
     let k = 0;
     if (!wide) {
-      const start = at - this.place;
+      const start = at - place;
       if (start < from || start + n > end) return false;
       if (whole && (start !== from || start + n !== end)) return false;
       while (k < n && classOf[bytes[start + k]] === pattern[k]) k++;
     } else {
       // (The high byte of a unit is no unit.)
       if (((at - from) & 1) !== 0) return false;
-      const start = at - 2 * this.place;
+      const start = at - 2 * place;
       if (start < from || start + 2 * n > end) return false;
       if (whole && (start !== from || start + 2 * n !== end)) return false;
       for (let p = start; k < n; k++, p += 2) {
@@ -761,7 +967,14 @@ class RowsThatCan {
         const { notBefore, notAfter } = this.query;
         const after = start + 2 * n;
         if (notBefore && start > from && (bytes[start - 1] & 0xfc) === 0xd8) k = 0;
-        else if (notAfter && after < end && (bytes[after + 1] & 0xfc) === 0xdc) k = 0;
+        else if (
+          notAfter &&
+          after < end &&
+          (after - from) >> 1 !== MAX_CELL_TEXT &&
+          (bytes[after + 1] & 0xfc) === 0xdc
+        ) {
+          k = 0;
+        }
       }
     }
     this.left -= k + 1;
@@ -1347,7 +1560,10 @@ function cellTests(
       // short query: a long one can cost the engine its length at every place of a cell.)
       let byText = spec.query.length <= BY_TEXT_QUERY ? BY_TEXT_CELLS : 0;
       let matched = 0;
-      return (source) => {
+      // What is done for a cell now and then is kept out of what is done for every cell, which
+      // is short: with the rest in it, a search of many short cells took a sixth longer.
+      /** Before the buffers are at hand: 1 or 2 for a cell that is answered (yes, no), else 0. */
+      const first = (source: number): number => {
         if (byText > 0) {
           const is = general(source);
           if (is) matched++;
@@ -1355,33 +1571,28 @@ function cellTests(
             byText = BY_TEXT_CELLS;
             matched = 0;
           }
-          return is;
+          return is ? 1 : 2;
         }
-        if (!packed || packed.data.retired || version !== h.contentVersion) {
-          version = h.contentVersion;
-          packed = h.shownSource.packed?.(col);
-          if (!packed) return general(source);
-          if (query === undefined) query = units();
-          if (packed.data !== of) {
-            of = packed.data;
-            rows = query ? RowsThatCan.of(query, of) : null;
-          }
+        version = h.contentVersion;
+        packed = h.shownSource.packed?.(col);
+        if (!packed) return general(source) ? 1 : 2;
+        if (query === undefined) query = units();
+        if (packed.data !== of) {
+          of = packed.data;
+          rows = query ? RowsThatCan.of(query, of) : null;
         }
-        if (!query) return general(source);
-        const codes = packed.codes;
-        if (codes !== null && codes[source] !== 0) return general(source);
-        const data = packed.data;
-        const written = data.written;
-        if (written !== null && written.has(source)) return general(source);
-        if (query.cut && data.raw(source) === RAW_UNITS) {
-          const length = (data.rawEnd - data.rawFrom) >> (data.rawWide ? 1 : 0);
-          if (length > MAX_CELL_TEXT) return general(source);
-        }
-        if (rows !== null && !rows.has(source)) return false;
+        return 0;
+      };
+      /** A cell that no row was ruled out for, by its units. */
+      const compared = (query: UnitPattern, data: PackedText, source: number): boolean => {
         const kind = data.raw(source);
         // (A blank cell shows nothing.)
         if (kind === RAW_BLANK) return false;
         if (kind !== RAW_UNITS) return general(source);
+        if (query.cut) {
+          const length = (data.rawEnd - data.rawFrom) >> (data.rawWide ? 1 : 0);
+          if (length > MAX_CELL_TEXT) return general(source);
+        }
         if (!data.rawWide) {
           if (query.wideOnly) return false;
           return (
@@ -1394,6 +1605,21 @@ function cellTests(
           unitsMatch(query, data.rawBytes, wide, data.rawFrom >> 1, data.rawEnd >> 1) &&
           general(source)
         );
+      };
+      return (source) => {
+        if (!packed || packed.data.retired || version !== h.contentVersion) {
+          const answer = first(source);
+          if (answer !== 0) return answer === 1;
+        }
+        if (!query || !packed) return general(source);
+        const codes = packed.codes;
+        if (codes !== null && codes[source] !== 0) return general(source);
+        const data = packed.data;
+        const written = data.written;
+        if (written !== null && written.has(source)) return general(source);
+        // (A row is ruled out by what it holds; a cell cut for display shows a mark besides.)
+        if (rows !== null && !rows.has(source)) return query.cut && compared(query, data, source);
+        return compared(query, data, source);
       };
     }
     // A renderer may show another field or a name of its own; text needs no formatting.
