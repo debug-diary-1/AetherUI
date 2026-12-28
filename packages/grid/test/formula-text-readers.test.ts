@@ -556,6 +556,8 @@ describe('find over buffered text, queries of the commonest characters', () => {
   wide[400] = `\ude00 ${wide[400]}`;
   wide[401] = `я\ude00 ${wide[401]}`;
   wide[500] += '\u{10428}';
+  wide[501] += '\u{10429}';
+  wide[502] += '\u{10400} \u{10429}';
   // A pair with a space on either side, and half a pair before a pair.
   wide[600] = `😀 ${wide[600]}`;
   wide[601] += ' 😀';
@@ -565,6 +567,12 @@ describe('find over buffered text, queries of the commonest characters', () => {
   const halves = `${`${'\ud83d'.repeat(99)}я`.repeat(5)}${'\ud83d'.repeat(100)}`;
   wide[700] = `${halves}\ude00`;
   wide[701] = halves;
+  // Forms of letters that are far from the letter and its capital: a long s, the signs for
+  // kelvin and ohm.
+  wide[900] = 'жяжя \u017f \u212a \u2126 ж';
+  // A text cut for display in the middle of a pair: the cell shows the first half alone.
+  wide[800] = `${'я'.repeat(1999)}😀`;
+  wide[801] = `${'я'.repeat(1998)}😀`;
 
   let grid: AeGrid;
   before(async function () {
@@ -645,6 +653,23 @@ describe('find over buffered text, queries of the commonest characters', () => {
     expect((await found(grid, 'e\u0085t', ['cm'])).matchCount).to.be.greaterThan(100);
   });
 
+  it('finds a letter by a form of it that is far from it, among letters of two bytes', async function () {
+    this.timeout(60000);
+    await same(
+      [
+        ['s', 1],
+        ['S', 1],
+        [' s ', 1],
+        ['k', 1],
+        ['ω', 1],
+        ['\u017f \u212a', 1],
+        ['ss', 0],
+      ],
+      'w',
+      'cw',
+    );
+  });
+
   it('steps through cells with a character of two units, and with half of one, as over data', async function () {
     this.timeout(60000);
     const steps = async (query: string, column: string) => {
@@ -673,11 +698,11 @@ describe('find over buffered text, queries of the commonest characters', () => {
       return rows;
     };
     expect(await steps('😀', 'cw')).to.deep.equal([
-      100, 200, 600, 601, 602, 700, 100, 700, 602, 601,
+      100, 200, 600, 601, 602, 700, 801, 700, 602, 601,
     ]);
     expect(await steps('😀', 'w')).to.deep.equal(await steps('😀', 'cw'));
     expect(await steps('\ud83d', 'cw')).to.deep.equal([
-      300, 301, 602, 700, 701, 300, 301, 300, 701, 700,
+      300, 301, 602, 700, 701, 800, 300, 800, 701, 700,
     ]);
     expect(await steps('\ud83d', 'w')).to.deep.equal(await steps('\ud83d', 'cw'));
   });
@@ -685,9 +710,11 @@ describe('find over buffered text, queries of the commonest characters', () => {
   it('finds characters of two units and halves of them among letters of two bytes', async function () {
     this.timeout(120000);
     const queries: Array<[string, number | null]> = [
-      ['😀', 6],
+      ['😀', 7],
       ['а😀', 1],
-      ['\ud83d', 5],
+      ['\ud83d', 6],
+      ['я\ud83d', 3],
+      ['яя\ud83d\u2026', 1],
       [' \ud83d', 3],
       ['\ude00', 2],
       ['\ude00 ', 2],
@@ -701,10 +728,23 @@ describe('find over buffered text, queries of the commonest characters', () => {
     ];
     // The capital of the letter a cell ends with, both of two units.
     await same(queries, 'w', 'cw');
-    await same([['\u{10400}', 1]], 'w', 'cw');
+    await same(
+      [
+        ['\u{10400}', 2],
+        // The next letter, of the same first half; both; one with half of the other.
+        ['\u{10401}', 2],
+        ['\u{10429}', 2],
+        ['\u{10400}\u{10401}', 0],
+        ['\u{10428} \u{10401}', 1],
+        ['\u{10400}\udc29', 0],
+        ['\u{1e900}', 0],
+      ],
+      'w',
+      'cw',
+    );
     // Case counting, half a pair is found in a pair as well.
     await same(
-      queries.slice(0, 12).map(([query]) => [query, null]),
+      queries.slice(0, 14).map(([query]) => [query, null]),
       'w',
       'cw',
       { matchCase: true },
