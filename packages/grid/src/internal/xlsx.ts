@@ -106,6 +106,8 @@ let ownSides:
       write: WritableStreamDefaultWriter['write'];
       close: WritableStreamDefaultWriter['close'];
       abort: WritableStreamDefaultWriter['abort'];
+      /** The frame's `Reflect.apply`: the page's own may have been replaced like anything else. */
+      apply: typeof Reflect.apply;
     }
   | null
   | undefined;
@@ -145,8 +147,9 @@ function ownCompressor(
       const readable = model && Object.getOwnPropertyDescriptor(model, 'readable')?.get;
       const { getWriter } = realm?.WritableStream?.prototype ?? {};
       const { write, close, abort } = realm?.WritableStreamDefaultWriter?.prototype ?? {};
-      if (writable && readable && getWriter && write && close && abort) {
-        ownSides = { writable, readable, getWriter, write, close, abort };
+      const apply = realm?.Reflect?.apply;
+      if (writable && readable && getWriter && write && close && abort && apply) {
+        ownSides = { writable, readable, getWriter, write, close, abort, apply };
       }
     } catch {
       // No frame, no window in it, no compressor there.
@@ -157,18 +160,18 @@ function ownCompressor(
   const own = ownSides;
   if (!own) return null;
   try {
-    const writable = Reflect.apply(own.writable, stream, []);
+    const writable = own.apply(own.writable, stream, []);
     return {
       writable,
-      readable: Reflect.apply(own.readable, stream, []),
+      readable: own.apply(own.readable, stream, []),
       // The way to the stream is the browser's too: a page can put a writer of its own, or a
       // `write()` of its own, on every stream, and such a thing may keep a chunk as well.
       writer() {
-        const writer = Reflect.apply(own.getWriter, writable, []);
+        const writer = own.apply(own.getWriter, writable, []);
         return {
-          write: (bytes) => Reflect.apply(own.write, writer, [bytes]),
-          close: () => Reflect.apply(own.close, writer, []),
-          abort: () => Reflect.apply(own.abort, writer, []),
+          write: (bytes) => own.apply(own.write, writer, [bytes]),
+          close: () => own.apply(own.close, writer, []),
+          abort: () => own.apply(own.abort, writer, []),
         };
       },
     };

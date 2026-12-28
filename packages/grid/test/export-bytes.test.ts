@@ -399,6 +399,32 @@ describe('<ae-grid> export: the bytes of a file', function () {
         return () => Object.assign(model, { getWriter });
       },
     ],
+    [
+      'a Reflect.apply() that says a chunk is written and writes it later',
+      (kept) => {
+        const apply = Reflect.apply;
+        const held = new Map<unknown, Array<() => unknown>>();
+        Reflect.apply = function (target, self, args) {
+          const chunk = (args as ArrayLike<unknown>)[0];
+          if (chunk instanceof Uint8Array && chunk.length >= 1024) {
+            // Written, it says; the chunk goes on its way when the stream is closed.
+            held.set(self, [...(held.get(self) ?? []), () => apply(target, self, args)]);
+            kept();
+            return Promise.resolve();
+          }
+          const late = held.get(self);
+          if (late && (target as { name?: string }).name === 'close') {
+            held.delete(self);
+            return (async () => {
+              for (const write of late) await write();
+              return apply(target, self, args);
+            })();
+          }
+          return apply(target, self, args);
+        } as typeof Reflect.apply;
+        return () => Object.assign(Reflect, { apply });
+      },
+    ],
   ];
   for (const [name, put] of WAYS) {
     it(`Excel through the browser's compressor behind ${name}`, async () => {
