@@ -288,7 +288,8 @@ describe('ae-grid export: CSV', () => {
         { id: 't', header: '=T' },
         { id: 'n', type: 'number', format: { kind: 'currency', currency: 'USD' } },
         { id: 's', type: 'number' },
-        { id: 'd', type: 'date' },
+        // The text of a date is that of one zone, wherever the test runs.
+        { id: 'd', type: 'date', format: { kind: 'date', timeZone: 'UTC' } },
         { id: 'b', type: 'boolean' },
       ],
       data,
@@ -470,7 +471,12 @@ describe('ae-grid export: XLSX', () => {
       id: 'seen',
       header: 'Seen',
       type: 'date' as const,
-      format: { kind: 'date' as const, dateStyle: 'short' as const, timeStyle: 'short' as const },
+      format: {
+        kind: 'date' as const,
+        dateStyle: 'short' as const,
+        timeStyle: 'short' as const,
+        timeZone: 'UTC',
+      },
     },
     {
       id: 'share',
