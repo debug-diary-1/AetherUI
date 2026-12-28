@@ -552,4 +552,65 @@
   --ae-popover-padding: 0.75rem 1rem;
   --ae-popover-max-width: 300px;
   --ae-popover-arrow-size: 8px;
+
+  /* ===== Component state tokens ===== */
+  /* Names the components read. Where an older name exists it stays the source of the value. */
+
+  /* Input */
+  --ae-input-label-color: #e5e7eb;
+  --ae-input-border-hover: #6b7280;
+  --ae-input-border-focus: var(--ae-input-focus-border);
+  --ae-input-focus-ring: var(--ae-input-focus-border);
+  --ae-input-border-error: var(--ae-input-error-border);
+  --ae-input-focus-ring-error: var(--ae-input-error-border);
+  --ae-input-bg-disabled: var(--ae-input-disabled-bg);
+  --ae-input-border-disabled: var(--ae-input-disabled-border);
+  --ae-input-color-disabled: var(--ae-input-disabled-color);
+  --ae-input-clear-button-color: #9ca3af;
+  --ae-input-clear-button-hover: #f9fafb;
+  --ae-input-clear-button-bg-hover: #374151;
+  --ae-input-affix-color: #9ca3af;
+  --ae-input-help-text-color: #9ca3af;
+  --ae-input-error-text-color: var(--ae-input-error-color);
+
+  /* Select */
+  --ae-select-border-hover: #6b7280;
+  --ae-select-border-focus: var(--ae-select-focus-border);
+  --ae-select-focus-ring: var(--ae-select-focus-border);
+  --ae-select-border-error: var(--ae-select-error-border);
+  --ae-select-focus-ring-error: var(--ae-select-error-border);
+  --ae-select-icon-color-disabled: var(--ae-select-color-disabled);
+  --ae-select-error-text-color: var(--ae-select-error-color);
+
+  /* Menu item */
+  --ae-menu-item-bg-hover: var(--ae-menu-item-hover-bg);
+  --ae-menu-item-color-hover: #f9fafb;
+  --ae-menu-item-bg-focus: var(--ae-menu-item-hover-bg);
+  --ae-menu-item-focus-ring: var(--ae-border-focus);
+  --ae-menu-item-color-disabled: var(--ae-menu-item-disabled-color);
+
+  /* Tree view */
+  --ae-treeview-row-hover-bg: var(--ae-treeview-hover-bg);
+  --ae-treeview-row-selected-bg: var(--ae-treeview-selected-bg);
+  --ae-treeview-row-selected-fg: var(--ae-treeview-selected-color);
+  --ae-treeview-caret-open: #f9fafb;
+  --ae-treeview-checkbox-checked-icon-color: #ffffff;
+
+  /* Combo */
+  --ae-combo-disabled-bg: #374151;
+  --ae-combo-empty-color: #9ca3af;
+
+  /* Breadcrumb */
+  --ae-breadcrumb-link-hover: var(--ae-breadcrumb-link-hover-color);
+  --ae-breadcrumb-focus-ring: var(--ae-border-focus);
+
+  /* Progress */
+  --ae-progress-track-bg: var(--ae-progress-bg);
+  --ae-progress-label-color: var(--ae-text-secondary);
+
+  /* Autocomplete */
+  --ae-autocomplete-selected-background: var(--ae-autocomplete-highlight-background);
+
+  /* Spinner */
+  --ae-spinner-track-color: #374151;
 }

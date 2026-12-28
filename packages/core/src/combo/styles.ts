@@ -29,14 +29,14 @@ export const comboStyles = css`
 
   input:focus {
     outline: none;
-    border-color: var(--ae-focus-border);
+    border-color: var(--ae-combo-input-focus-border);
     box-shadow: var(--ae-focus-shadow, 0 0 0 3px rgba(94, 124, 226, 0.2));
   }
 
   input[disabled] {
     opacity: 0.65;
     cursor: not-allowed;
-    background-color: var(--ae-color-base-50);
+    background-color: var(--ae-combo-disabled-bg);
   }
 
   .caret {
@@ -57,7 +57,7 @@ export const comboStyles = css`
 
   input:focus + .caret,
   .caret[data-expanded] {
-    color: var(--ae-focus-border);
+    color: var(--ae-combo-input-focus-border);
     opacity: 1;
   }
 
@@ -104,7 +104,7 @@ export const comboStyles = css`
 
   .empty-message {
     padding: 0.75rem 1rem;
-    color: var(--ae-color-text-muted);
+    color: var(--ae-combo-empty-color);
     font-style: italic;
     text-align: center;
     font-size: 0.9em;
