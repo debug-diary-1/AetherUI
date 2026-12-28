@@ -1003,7 +1003,7 @@ export interface GridHost {
   /**
    * Register a decorator of data cells (tones and drag handles, find marks, note markers). Every
    * registered decorator runs on every fill of a cell, in the order the layers registered them
-   * (the order of `layerFactories`), and must set and remove what it owns. Repaint afterwards.
+   * (the order of `LAYER_ORDER`), and must set and remove what it owns. Repaint afterwards.
    */
   addCellDecor(decor: CellDecor): void;
   /**
@@ -1241,7 +1241,7 @@ export interface GridLayer {
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
   /**
-   * Asked, in `layerFactories` order, only after every layer's `keydown` declined the key and
+   * Asked, in `LAYER_ORDER` order, only after every layer's `keydown` declined the key and
    * before the grid's own handling: for a claim that must yield to every other one. The find bar
    * closes on Escape this way, after a note, a tooltip and a cell range had their turn.
    */

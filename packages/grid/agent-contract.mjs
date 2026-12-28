@@ -1668,6 +1668,7 @@ export default {
   /** Guidance for models, copied into the catalog and `llms-full.txt`. */
   notes: [
     'Register the element in the host page with `import "@aetherui-kit/grid/define"`; `@aetherui-kit/agent` does not load it.',
+    'A host page that imports `@aetherui-kit/grid/core` has only the features it also imported from `@aetherui-kit/grid/features/<name>`. A document may still set any property: one of a feature that is not loaded is ignored, the grid shows its rows without it and warns once in the console.',
     'Always set `ariaLabel`: a grid needs an accessible name.',
     "Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). Ids that start with `ae-grid:` or `pivot:` belong to the grid and are rejected (`reserved-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges`, `aggregates`, `pivot`, `columnGroups` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`, `aggregates`, `pivot`) must be one of them (`unknown-reference`). The one exception: `sort`, `ranges` and the view's `columnOrder`, `columnWidths`, `pinned` and `hidden` may also name a column a pivot generates (an id that starts with `pivot:`).",
     `Inline at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} rows and ${count(limits.maxCells)} cell values. For more rows, the host application assigns \`data\` itself.`,

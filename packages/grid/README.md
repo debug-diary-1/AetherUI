@@ -32,6 +32,50 @@ defineAeGrid();
 
 Importing `@aetherui-kit/grid` alone does not register the element. No stylesheet is required. The grid works without a theme and follows `@aetherui-kit/tokens` light and dark themes when they are loaded.
 
+### Smaller bundles: the core and one entry per feature
+
+`@aetherui-kit/grid` and `@aetherui-kit/grid/define` load every feature. A page that uses a few of them can import the element from `@aetherui-kit/grid/core` and add features one by one. Each feature is an import with no exports; import it before the first `<ae-grid>` is created.
+
+```js
+import { defineAeGrid } from '@aetherui-kit/grid/core';
+import '@aetherui-kit/grid/features/column-menu';
+import '@aetherui-kit/grid/features/grouping';
+defineAeGrid();
+```
+
+The core has rows, columns and virtual scrolling, pinned and resizable columns, sorting, `filters` and `quickFilter`, row selection, `view`, and the keyboard model. Bundled and minified it is about 390 KB (113 KB gzip), against 950 KB (314 KB gzip) for everything; the right-hand column says what each feature adds to it.
+
+| Import | Adds | Minified |
+| --- | --- | --- |
+| `@aetherui-kit/grid/features/column-menu` | Header menus, filter panels, column reordering, hiding and pinning from the header, the column chooser | 46 KB |
+| `@aetherui-kit/grid/features/advanced-filter` | `advancedFilter`, `advancedFilterBar`, the builder, `rowFilter` | 27 KB |
+| `@aetherui-kit/grid/features/side-bar` | `sideBar` with the Columns and Filters tool panels | 42 KB |
+| `@aetherui-kit/grid/features/column-groups` | `columnGroups` and the header rows above the column headers | 12 KB |
+| `@aetherui-kit/grid/features/grouping` | `group`, aggregates in group rows, `grandTotal`, `tree` | 23 KB |
+| `@aetherui-kit/grid/features/pivot` | `pivot`; loads `grouping` and `column-groups` | 15 KB |
+| `@aetherui-kit/grid/features/pagination` | `pagination` and the pager | 14 KB |
+| `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 57 KB |
+| `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 99 KB |
+| `@aetherui-kit/grid/features/touch` | Long-press cell ranges and range handles on touch screens (with `ranges`) | 5 KB |
+| `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 52 KB |
+| `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 37 KB |
+| `@aetherui-kit/grid/features/formulas` | Calculated columns (`formula`) | 10 KB |
+| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 77 KB |
+| `@aetherui-kit/grid/features/detail` | `detail`: master/detail rows | 18 KB |
+| `@aetherui-kit/grid/features/pinned-rows` | `pinnedRows` | 9 KB |
+| `@aetherui-kit/grid/features/spans` | Merged and wide cells (`rowSpan`, `colSpan`) | 15 KB |
+| `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 11 KB |
+| `@aetherui-kit/grid/features/row-transfer` | `rowDrop`: rows dragged or sent to another grid | 19 KB |
+| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 10 KB |
+| `@aetherui-kit/grid/features/status-bar` | `statusBar` | 10 KB |
+| `@aetherui-kit/grid/features/components` | Page-registered header content, status items and overlays | 9 KB |
+| `@aetherui-kit/grid/features/busy` | The visible "working" bar during a long sort or filter | 1 KB |
+| `@aetherui-kit/grid/features/all` | All of the above | |
+
+Sizes are of this build and added one at a time to the core; features share code, so several together add less than their sum.
+
+Without a feature its properties read as switched off (`group` is `[]`, `pagination` is `false`, `contextMenu` is `false`) and its methods do nothing. The first time a page sets such a property or calls such a method, the grid warns once in the console and names the import that is missing; `exportCsv()` and the other methods that return a promise reject. Features are registered per page, not per grid, and a feature imported after a grid was created applies to grids created later.
+
 The grid needs a height. Give the host one (`style="height: 480px"`, a flex or grid track, …); without one it is `24rem` tall (`--ae-grid-height`).
 
 ## Quick start

@@ -67,6 +67,86 @@ for (const directory of packageDirectories) {
   }
 }
 
+// The grid's entry points: `./core` is the element without optional features, and every file
+// under `features/` adds one. A feature that the core entry imports is shipped to every page
+// again, so the core's static imports may not reach a feature's own modules.
+{
+  const gridRoot = resolve(root, 'packages', 'grid');
+  const dist = resolve(gridRoot, 'dist');
+  const reach = (entry) => {
+    const seen = new Set();
+    const stack = [resolve(dist, entry)];
+    while (stack.length) {
+      const file = stack.pop();
+      if (seen.has(file) || !existsSync(file)) continue;
+      seen.add(file);
+      const code = readFileSync(file, 'utf8');
+      const imports =
+        /(?:^|[\n;])\s*(?:import|export)\s*(?:[^'"()]*?\sfrom\s*)?["'](\.[^"']+)["']/g;
+      for (const match of code.matchAll(imports)) stack.push(resolve(dirname(file), match[1]));
+    }
+    return seen;
+  };
+  const core = reach('core.js');
+  if (core.size === 0) failures.push('@aetherui-kit/grid: missing dist/core.js');
+  // Modules that belong to one feature. The list grows as more of the core is split off.
+  const featureModules = [
+    'advanced-filter',
+    'busy',
+    'charts',
+    'column-groups',
+    'components-layer',
+    'context-find-notes',
+    'context-menu',
+    'detail',
+    'editing',
+    'export-csv',
+    'find',
+    'formulas',
+    'grouping',
+    'notes',
+    'pdf',
+    'pdf-font',
+    'pinned-rows',
+    'pivot',
+    'ranges',
+    'row-features',
+    'row-transfer',
+    'sheet',
+    'side-bar',
+    'spans',
+    'status-bar',
+    'touch',
+    'xlsx',
+  ];
+  for (const name of featureModules) {
+    const file = resolve(dist, 'internal', `${name}.js`);
+    if (!existsSync(file))
+      failures.push(`@aetherui-kit/grid: no dist/internal/${name}.js; update featureModules`);
+    else if (core.has(file))
+      failures.push(`@aetherui-kit/grid: the core entry imports internal/${name}.js`);
+  }
+  for (const file of core) {
+    if (file.startsWith(resolve(dist, 'features')))
+      failures.push(`@aetherui-kit/grid: the core entry imports ${file.slice(dist.length + 1)}`);
+  }
+  // Every feature entry is a public export, so the README names each one.
+  const readme = readFileSync(resolve(gridRoot, 'README.md'), 'utf8');
+  const featuresDirectory = resolve(dist, 'features');
+  const features = existsSync(featuresDirectory)
+    ? readdirSync(featuresDirectory).filter((file) => file.endsWith('.js'))
+    : [];
+  if (features.length === 0)
+    failures.push('@aetherui-kit/grid: no feature entries in dist/features');
+  for (const file of features) {
+    const entry = `@aetherui-kit/grid/features/${file.slice(0, -3)}`;
+    if (!readme.includes(entry))
+      failures.push(`@aetherui-kit/grid: README does not document ${entry}`);
+    if (!existsSync(resolve(featuresDirectory, `${file.slice(0, -3)}.d.ts`)))
+      failures.push(`@aetherui-kit/grid: ${entry} has no declaration file`);
+  }
+}
+
 if (failures.length) {
   failures.forEach((failure) => console.error(`FAIL ${failure}`));
   process.exit(1);
