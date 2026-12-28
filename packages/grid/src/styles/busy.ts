@@ -6,7 +6,33 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at540 = css`
+const at600 = css`
+  /* ---------------------------------------------------------------- responsiveness slice */
+
+  /*
+   * Busy indicator: a bar under the header and a small label, both outside the flow and
+   * transparent to the pointer, so showing them moves nothing and blocks nothing.
+   */
+  .busy {
+    position: absolute;
+    inset-block-start: var(--_hh);
+    inset-inline: 0;
+    z-index: 4;
+    height: 3px;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--ae-grid-busy-color, var(--_accent)) 25%, transparent);
+  }
+
+  .busy::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 30%;
+    background: var(--ae-grid-busy-color, var(--_accent));
+    animation: ae-grid-busy 1.2s ease-in-out infinite alternate;
+  }
+
   .busy-label {
     position: absolute;
     inset-block-start: 0.5rem;
@@ -22,4 +48,30 @@ const at540 = css`
   }
 `;
 
-export const busyStyles: readonly StyleSegment[] = [[540, at540]];
+const at620 = css`
+  @media (forced-colors: active) {
+    .busy,
+    .busy::before {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .busy {
+      background: Canvas;
+      border-block-end: 1px solid CanvasText;
+    }
+  }
+
+  /* Without motion the bar is whole: still a sign of work, nothing moves. */
+  @media (prefers-reduced-motion: reduce) {
+    .busy::before {
+      width: 100%;
+      animation: none;
+    }
+  }
+`;
+
+export const busyStyles: readonly StyleSegment[] = [
+  [600, at600],
+  [620, at620],
+];

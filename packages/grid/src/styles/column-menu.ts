@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at270 = css`
+const at300 = css`
   /* ---------------------------------------------------------------- column menus slice */
 
   .header-menu-button {
@@ -58,13 +58,13 @@ const at270 = css`
   }
 `;
 
-const at300 = css`
+const at330 = css`
   .filter-input {
     height: 100%;
   }
 `;
 
-const at320 = css`
+const at350 = css`
   .filter-input[aria-invalid='true'] {
     border-color: var(--_error-fg);
     border-style: dashed;
@@ -79,7 +79,7 @@ const at320 = css`
   }
 `;
 
-const at380 = css`
+const at420 = css`
   .drop-indicator {
     position: absolute;
     top: 0;
@@ -115,8 +115,8 @@ const at380 = css`
 `;
 
 export const columnMenuStyles: readonly StyleSegment[] = [
-  [270, at270],
   [300, at300],
-  [320, at320],
-  [380, at380],
+  [330, at330],
+  [350, at350],
+  [420, at420],
 ];

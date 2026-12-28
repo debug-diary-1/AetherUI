@@ -3,8 +3,12 @@ import { registerLayer } from '../internal/layers.js';
 import { statusBarLayer } from '../internal/status-bar.js';
 import { registerStyles } from '../internal/style-registry.js';
 import { chromeStyles } from '../styles/chrome.js';
+import { popupStyles } from '../styles/popup.js';
 import { statusBarStyles } from '../styles/status-bar.js';
+import { statusFrameStyles } from '../styles/status-frame.js';
 
 registerLayer('status-bar', statusBarLayer);
 registerStyles(chromeStyles);
+registerStyles(popupStyles);
 registerStyles(statusBarStyles);
+registerStyles(statusFrameStyles);

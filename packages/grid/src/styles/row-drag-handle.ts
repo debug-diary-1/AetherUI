@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at230 = css`
+const at260 = css`
   /* The handle fills its cell: a target of at least 36 x row height, also for a finger. */
   .row-drag-handle {
     display: inline-flex;
@@ -46,4 +46,4 @@ const at230 = css`
   }
 `;
 
-export const rowDragHandleStyles: readonly StyleSegment[] = [[230, at230]];
+export const rowDragHandleStyles: readonly StyleSegment[] = [[260, at260]];

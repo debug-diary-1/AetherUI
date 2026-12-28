@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at50 = css`
+const at40 = css`
   /* ---- grouping slice: group rows, the grand-total row, aggregates ---- */
 
   .row.group-row,
@@ -61,7 +61,7 @@ const at50 = css`
   }
 `;
 
-const at70 = css`
+const at60 = css`
   .group-pin-start .group-pin-fill {
     inset-inline-start: 0;
     border-inline-end: 1px solid var(--ae-grid-pinned-border-color, var(--_border));
@@ -167,7 +167,7 @@ const at70 = css`
   }
 `;
 
-const at90 = css`
+const at80 = css`
   /* Tree data: the first column's cell is indented (up to 24 levels) and carries the toggle. */
   .cell.tree-cell {
     padding-inline-start: calc(
@@ -218,7 +218,7 @@ const at90 = css`
 `;
 
 export const groupRowsStyles: readonly StyleSegment[] = [
-  [50, at50],
-  [70, at70],
-  [90, at90],
+  [40, at40],
+  [60, at60],
+  [80, at80],
 ];

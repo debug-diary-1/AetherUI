@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at400 = css`
+const at440 = css`
   .cell.remote-error-cell {
     display: flex;
     overflow: visible;
@@ -49,4 +49,4 @@ const at400 = css`
   }
 `;
 
-export const remoteStyles: readonly StyleSegment[] = [[400, at400]];
+export const remoteStyles: readonly StyleSegment[] = [[440, at440]];

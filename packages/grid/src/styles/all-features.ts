@@ -18,16 +18,20 @@ import { groupPinsStyles } from './group-pins.js';
 import { groupRowsStyles } from './group-rows.js';
 import { headerGroupsStyles } from './header-groups.js';
 import { menuStyles } from './menu.js';
+import { noteMarksStyles } from './note-marks.js';
 import { pagerStyles } from './pager.js';
 import { pinnedRowsStyles } from './pinned-rows.js';
+import { popupStyles } from './popup.js';
 import { popupControlsStyles } from './popup-controls.js';
 import { popupInputStyles } from './popup-input.js';
+import { rangeMarksStyles } from './range-marks.js';
 import { rangesStyles } from './ranges.js';
 import { remoteStyles } from './remote.js';
 import { rowDragStyles } from './row-drag.js';
 import { rowDragHandleStyles } from './row-drag-handle.js';
 import { sideBarStyles } from './side-bar.js';
 import { statusBarStyles } from './status-bar.js';
+import { statusFrameStyles } from './status-frame.js';
 import { touchStyles } from './touch.js';
 
 export const featureStyles: readonly StyleSegment[] = [
@@ -45,15 +49,19 @@ export const featureStyles: readonly StyleSegment[] = [
   ...groupRowsStyles,
   ...headerGroupsStyles,
   ...menuStyles,
+  ...noteMarksStyles,
   ...pagerStyles,
   ...pinnedRowsStyles,
+  ...popupStyles,
   ...popupControlsStyles,
   ...popupInputStyles,
+  ...rangeMarksStyles,
   ...rangesStyles,
   ...remoteStyles,
   ...rowDragStyles,
   ...rowDragHandleStyles,
   ...sideBarStyles,
   ...statusBarStyles,
+  ...statusFrameStyles,
   ...touchStyles,
 ];

@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at170 = css`
+const at180 = css`
   .editor-input {
     box-sizing: border-box;
     flex: 1 1 auto;
@@ -23,19 +23,9 @@ const at170 = css`
     outline: none;
     color-scheme: inherit;
   }
+`;
 
-  /* Multi-line editor: taller than its cell, below it or (.up) standing on its bottom edge. */
-  .editor.multiline {
-    bottom: auto;
-    min-height: 100%;
-    align-items: stretch;
-  }
-
-  .editor.multiline.up {
-    top: auto;
-    bottom: 0;
-  }
-
+const at200 = css`
   textarea.editor-input {
     display: block;
     height: auto;
@@ -99,7 +89,7 @@ const at170 = css`
   }
 `;
 
-const at520 = css`
+const at560 = css`
   /* --- richer editors slice: combobox list, chips, calendar, spinner (editor-widgets.ts) */
 
   .editor-popup {
@@ -305,12 +295,9 @@ const at520 = css`
     border-top-width: 4px;
     border-radius: 2px;
   }
+`;
 
-  /* The grid's own calendar replaces the browser's. */
-  .editor:has(.editor-picker-button) .editor-input::-webkit-calendar-picker-indicator {
-    display: none;
-  }
-
+const at580 = css`
   .editor-spin {
     display: flex;
     flex: none;
@@ -447,18 +434,9 @@ const at520 = css`
   }
 `;
 
-const at1060 = css`
-  .editor.custom > .editor-input {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    opacity: 0;
-    pointer-events: none;
-  }
-`;
-
 export const editorsStyles: readonly StyleSegment[] = [
-  [170, at170],
-  [520, at520],
-  [1060, at1060],
+  [180, at180],
+  [200, at200],
+  [560, at560],
+  [580, at580],
 ];

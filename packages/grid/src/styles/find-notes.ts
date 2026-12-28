@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at570 = css`
+const at650 = css`
   /* Find: matching text inside cells, and the bar. */
   .find-match {
     padding: 0;
@@ -16,7 +16,7 @@ const at570 = css`
   }
 `;
 
-const at590 = css`
+const at670 = css`
   /* The current match differs by more than its color: it is outlined. */
   .find-current {
     color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
@@ -128,7 +128,7 @@ const at590 = css`
   }
 `;
 
-const at610 = css`
+const at690 = css`
   /* Notes: a corner marker on the cell (a shape, so not only a colour), the popover, the editor. */
   .note-marker {
     position: absolute;
@@ -151,7 +151,7 @@ const at610 = css`
   }
 `;
 
-const at630 = css`
+const at710 = css`
   .note-meta {
     margin-bottom: 0.125rem;
     font-size: 0.75rem;
@@ -180,8 +180,8 @@ const at630 = css`
 `;
 
 export const findNotesStyles: readonly StyleSegment[] = [
-  [570, at570],
-  [590, at590],
-  [610, at610],
-  [630, at630],
+  [650, at650],
+  [670, at670],
+  [690, at690],
+  [710, at710],
 ];

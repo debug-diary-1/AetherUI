@@ -5,10 +5,11 @@
  */
 import { expect, fixture, html } from '@open-wc/testing';
 import { css } from 'lit';
-import { defineAeGrid } from '../src/core';
+import { AeGrid as AeGridClass, defineAeGrid } from '../src/core';
 import type { AeGrid } from '../src/core';
 import { gridStyles, registerStyles, registeredStyleOrders } from '../src/internal/style-registry';
 import { coreStyles } from '../src/styles/core';
+import { allStylePieces } from './all-style-pieces';
 
 defineAeGrid();
 
@@ -64,10 +65,38 @@ describe('the grid stylesheet in pieces', () => {
     expect(orders).to.deep.equal([...orders].sort((a, b) => a - b));
     expect(new Set(orders).size).to.equal(orders.length);
     const text = gridStyles().cssText;
-    // A later piece of the core follows an earlier piece of a feature that sits between them.
-    const places = coreStyles.map(([, piece]) => text.indexOf(piece.cssText));
+    // Core and feature pieces alike sit in the sheet in the order of their numbers.
+    const registered = new Set(orders);
+    const places = allStylePieces
+      .filter(([order]) => registered.has(order))
+      .sort((a, b) => a[0] - b[0])
+      .map(([, piece]) => text.indexOf(piece.cssText));
+    expect(places.length).to.be.greaterThan(coreStyles.length);
     expect(places.every((place) => place >= 0)).to.equal(true);
     expect(places).to.deep.equal([...places].sort((a, b) => a - b));
+  });
+
+  it("keeps the styles of a subclass, after the grid's own", async () => {
+    const extra = css`
+      :host {
+        outline: 3px solid rgb(1, 2, 3);
+      }
+    `;
+    class Styled extends AeGridClass {
+      static styles = [super.styles, extra];
+    }
+    customElements.define('styled-grid', Styled);
+    const grid = document.createElement('styled-grid') as AeGrid;
+    grid.setAttribute('aria-label', 'Styled');
+    Object.assign(grid, { columns: [{ id: 'id' }], data: [{ id: 'a' }], rowId: 'id' });
+    document.body.append(grid);
+    await grid.whenIdle();
+    const sheets = grid.shadowRoot!.adoptedStyleSheets;
+    expect(sheets[0]).to.equal(gridStyles().styleSheet);
+    expect(sheets.at(-1)).to.equal(extra.styleSheet);
+    expect(getComputedStyle(grid).outlineColor).to.equal('rgb(1, 2, 3)');
+    expect(grid.shadowRoot!.querySelector('[role="gridcell"]')).to.not.equal(null);
+    grid.remove();
   });
 
   it('registers a piece once and refuses another piece in its place', () => {

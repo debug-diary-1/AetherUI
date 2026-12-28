@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at420 = css`
+const at460 = css`
   .band-row {
     position: relative;
     display: flex;
@@ -50,4 +50,4 @@ const at420 = css`
   }
 `;
 
-export const pinnedRowsStyles: readonly StyleSegment[] = [[420, at420]];
+export const pinnedRowsStyles: readonly StyleSegment[] = [[460, at460]];

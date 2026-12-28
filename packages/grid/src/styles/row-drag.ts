@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at250 = css`
+const at280 = css`
   .row-drop-indicator {
     position: absolute;
     top: 0;
@@ -22,7 +22,7 @@ const at250 = css`
   }
 `;
 
-const at970 = css`
+const at1050 = css`
   /* ---------------------------------------------------------------- end pagination */
 
   /* ---------------------------------------------------------------- quick slice: rows between grids */
@@ -33,7 +33,7 @@ const at970 = css`
   }
 `;
 
-const at990 = css`
+const at1070 = css`
   .base[data-row-drop-target] > .viewport .row-drop-indicator {
     display: block;
   }
@@ -62,7 +62,7 @@ const at990 = css`
 `;
 
 export const rowDragStyles: readonly StyleSegment[] = [
-  [250, at250],
-  [970, at970],
-  [990, at990],
+  [280, at280],
+  [1050, at1050],
+  [1070, at1070],
 ];

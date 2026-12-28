@@ -43,33 +43,33 @@ import '@aetherui-kit/grid/features/grouping';
 defineAeGrid();
 ```
 
-The core has rows, columns and virtual scrolling, pinned and resizable columns, sorting, `filters` and `quickFilter`, row selection, `view`, and the keyboard model. Bundled and minified it is about 335 KB (105 KB gzip), against 955 KB (318 KB gzip) for everything; the right-hand column says what each feature adds to it. A feature brings its styles with it, so the core's stylesheet has no rules for elements only a feature renders.
+The core has rows, columns and virtual scrolling, pinned and resizable columns, sorting, `filters` and `quickFilter`, row selection, `view`, and the keyboard model. Bundled and minified it is about 325 KB (103 KB gzip), against 955 KB (318 KB gzip) for everything; the right-hand column says what each feature adds to it. A feature brings its styles with it: the core's stylesheet keeps the rules of the elements it renders itself.
 
 | Import | Adds | Minified |
 | --- | --- | --- |
-| `@aetherui-kit/grid/features/column-menu` | Header menus, filter panels, column reordering, hiding and pinning from the header, the column chooser | 57 KB |
-| `@aetherui-kit/grid/features/advanced-filter` | `advancedFilter`, `advancedFilterBar`, the builder, `rowFilter` | 40 KB |
-| `@aetherui-kit/grid/features/side-bar` | `sideBar` with the Columns and Filters tool panels | 60 KB |
+| `@aetherui-kit/grid/features/column-menu` | Header menus, filter panels, column reordering, hiding and pinning from the header, the column chooser | 61 KB |
+| `@aetherui-kit/grid/features/advanced-filter` | `advancedFilter`, `advancedFilterBar`, the builder, `rowFilter` | 41 KB |
+| `@aetherui-kit/grid/features/side-bar` | `sideBar` with the Columns and Filters tool panels | 62 KB |
 | `@aetherui-kit/grid/features/column-groups` | `columnGroups` and the header rows above the column headers | 15 KB |
 | `@aetherui-kit/grid/features/grouping` | `group`, aggregates in group rows, `grandTotal`, `tree` | 28 KB |
 | `@aetherui-kit/grid/features/pivot` | `pivot`; loads `grouping` and `column-groups` | 58 KB |
-| `@aetherui-kit/grid/features/pagination` | `pagination` and the pager | 22 KB |
-| `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 71 KB |
-| `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 100 KB |
-| `@aetherui-kit/grid/features/touch` | Long-press cell ranges and range handles on touch screens (with `ranges`) | 6 KB |
-| `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 69 KB |
-| `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 38 KB |
-| `@aetherui-kit/grid/features/formulas` | Calculated columns (`formula`) | 10 KB |
-| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 87 KB |
-| `@aetherui-kit/grid/features/detail` | `detail`: master/detail rows | 21 KB |
+| `@aetherui-kit/grid/features/pagination` | `pagination` and the pager | 23 KB |
+| `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 72 KB |
+| `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 101 KB |
+| `@aetherui-kit/grid/features/touch` | Long-press cell ranges and range handles on touch screens (with `ranges`) | 7 KB |
+| `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 70 KB |
+| `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 41 KB |
+| `@aetherui-kit/grid/features/formulas` | Calculated columns (`formula`) | 11 KB |
+| `@aetherui-kit/grid/features/context-find-notes` | `contextMenu`, `find`, `notes` | 91 KB |
+| `@aetherui-kit/grid/features/detail` | `detail`: master/detail rows | 22 KB |
 | `@aetherui-kit/grid/features/pinned-rows` | `pinnedRows` | 10 KB |
-| `@aetherui-kit/grid/features/spans` | Merged and wide cells (`rowSpan`, `colSpan`) | 15 KB |
-| `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 15 KB |
-| `@aetherui-kit/grid/features/row-transfer` | `rowDrop`: rows dragged or sent to another grid | 22 KB |
-| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 8 KB |
-| `@aetherui-kit/grid/features/status-bar` | `statusBar` | 15 KB |
-| `@aetherui-kit/grid/features/components` | Page-registered header content, status items and overlays | 10 KB |
-| `@aetherui-kit/grid/features/busy` | The visible "working" bar during a long sort or filter | 1 KB |
+| `@aetherui-kit/grid/features/spans` | Merged and wide cells (`rowSpan`, `colSpan`) | 16 KB |
+| `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 17 KB |
+| `@aetherui-kit/grid/features/row-transfer` | `rowDrop`: rows dragged or sent to another grid | 23 KB |
+| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 9 KB |
+| `@aetherui-kit/grid/features/status-bar` | `statusBar` | 17 KB |
+| `@aetherui-kit/grid/features/components` | Page-registered header content, status items and overlays | 13 KB |
+| `@aetherui-kit/grid/features/busy` | The visible "working" bar during a long sort or filter | 2 KB |
 | `@aetherui-kit/grid/features/all` | All of the above | |
 
 Sizes are of this build and added one at a time to the core; features share code, so several together add less than their sum.

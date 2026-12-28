@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at190 = css`
+const at220 = css`
   /* ---------------------------------------------------------------- column groups slice */
 
   .header-group-row {
@@ -102,7 +102,7 @@ const at190 = css`
   }
 `;
 
-const at210 = css`
+const at240 = css`
   .header-group-toggle {
     display: none;
     position: relative;
@@ -144,6 +144,6 @@ const at210 = css`
 `;
 
 export const headerGroupsStyles: readonly StyleSegment[] = [
-  [190, at190],
-  [210, at210],
+  [220, at220],
+  [240, at240],
 ];

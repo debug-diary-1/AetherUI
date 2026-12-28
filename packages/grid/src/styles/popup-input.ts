@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at290 = css`
+const at320 = css`
   .filter-input,
   .popup-input {
     box-sizing: border-box;
@@ -23,7 +23,7 @@ const at290 = css`
   }
 `;
 
-const at310 = css`
+const at340 = css`
   .popup-input {
     height: 1.875rem;
   }
@@ -36,27 +36,27 @@ const at310 = css`
   }
 `;
 
-const at720 = css`
+const at800 = css`
   .popup-input[aria-invalid='true'] {
     border-color: var(--ae-grid-editor-invalid-color, var(--_error-fg));
     border-style: dashed;
   }
 `;
 
-const at740 = css`
+const at820 = css`
   .adv-group-head .popup-input {
     width: auto;
     min-width: 10rem;
   }
 `;
 
-const at760 = css`
+const at840 = css`
   .adv-condition .popup-input {
     flex: 1 1 6rem;
   }
 `;
 
-const at850 = css`
+const at930 = css`
   .tool-panel > .popup-input,
   .side-actions,
   .tool-panel > .popup-note {
@@ -65,10 +65,10 @@ const at850 = css`
 `;
 
 export const popupInputStyles: readonly StyleSegment[] = [
-  [290, at290],
-  [310, at310],
-  [720, at720],
-  [740, at740],
-  [760, at760],
-  [850, at850],
+  [320, at320],
+  [340, at340],
+  [800, at800],
+  [820, at820],
+  [840, at840],
+  [930, at930],
 ];

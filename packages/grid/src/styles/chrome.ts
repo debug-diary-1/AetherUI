@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at650 = css`
+const at730 = css`
   /* ---------------------------------------------------------------- end context menu, find and notes slice */
 
   /* ---------------------------------------------------------------- advanced filter and side bar slice */
@@ -45,7 +45,7 @@ const at650 = css`
   }
 `;
 
-const at670 = css`
+const at750 = css`
   .chrome-side {
     inset-inline-end: 0;
     width: var(--_side-end, 0px);
@@ -82,7 +82,7 @@ const at670 = css`
   }
 `;
 
-const at690 = css`
+const at770 = css`
   /*
    * Narrow (the parts do not fit on one line): the field has the first line, and the summary
    * wraps beside the buttons so that it is read whole; only past three lines it is cut, and
@@ -93,27 +93,27 @@ const at690 = css`
   }
 `;
 
-const at790 = css`
+const at870 = css`
   .side-bar.at-start {
     flex-direction: row;
   }
 `;
 
-const at810 = css`
+const at890 = css`
   .side-bar.at-start .side-tab {
     border-inline-start: 0;
     border-inline-end: 3px solid transparent;
   }
 `;
 
-const at830 = css`
+const at910 = css`
   .side-bar.at-start .side-panel {
     border-inline-end: 0;
     border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
   }
 `;
 
-const at940 = css`
+const at1020 = css`
   @media (forced-colors: active) {
     .chrome-bar,
     .chrome-side {
@@ -156,7 +156,7 @@ const at940 = css`
   }
 `;
 
-const at960 = css`
+const at1040 = css`
   @media (forced-colors: active) {
     .chrome-foot {
       border-color: CanvasText;
@@ -181,12 +181,12 @@ const at960 = css`
 `;
 
 export const chromeStyles: readonly StyleSegment[] = [
-  [650, at650],
-  [670, at670],
-  [690, at690],
-  [790, at790],
-  [810, at810],
-  [830, at830],
-  [940, at940],
-  [960, at960],
+  [730, at730],
+  [750, at750],
+  [770, at770],
+  [870, at870],
+  [890, at890],
+  [910, at910],
+  [1020, at1020],
+  [1040, at1040],
 ];

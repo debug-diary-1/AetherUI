@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at480 = css`
+const at500 = css`
   /* ---------------------------------------------------------------- touch and pointer slice */
 
   /* Handles at two corners of the last cell range, shown after touch input. */
@@ -40,4 +40,4 @@ const at480 = css`
   }
 `;
 
-export const touchStyles: readonly StyleSegment[] = [[480, at480]];
+export const touchStyles: readonly StyleSegment[] = [[500, at500]];

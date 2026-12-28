@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at440 = css`
+const at480 = css`
   /* A row with an open detail is taller than its cells. */
   .row.detail-open > .cell {
     height: var(--_rh);
@@ -58,9 +58,35 @@ const at440 = css`
   .detail-toggle[aria-expanded='true']:dir(rtl)::before {
     transform: translate(-50%, -70%) rotate(-45deg);
   }
-`;
 
-const at460 = css`
+  /* As wide as the viewport and stuck to its start: the toggle cell is pinned, the detail rides on it. */
+  .detail {
+    position: absolute;
+    top: var(--_rh);
+    inset-inline-start: calc(-1 * var(--_dx, 0px));
+    box-sizing: border-box;
+    width: var(--_dw, 100%);
+    padding: var(--ae-grid-detail-padding, 0.5rem);
+    overflow: auto;
+    font-weight: 400;
+    line-height: normal;
+    text-align: start;
+    white-space: normal;
+    color: var(--_fg);
+    cursor: auto;
+    background: var(
+      --ae-grid-detail-bg,
+      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 3%, Canvas))
+    );
+    border-top: 1px solid var(--ae-grid-row-border-color, var(--_border));
+    outline: none;
+  }
+
+  .detail:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
   .detail-grid {
     display: block;
     height: 100%;
@@ -89,7 +115,7 @@ const at460 = css`
   }
 `;
 
-const at1010 = css`
+const at1090 = css`
   /* ---------------------------------------------------------------- end quick slice: rows between grids */
 
   /* ---------------------------------------------------------------- server slice */
@@ -148,7 +174,6 @@ const at1010 = css`
 `;
 
 export const detailStyles: readonly StyleSegment[] = [
-  [440, at440],
-  [460, at460],
-  [1010, at1010],
+  [480, at480],
+  [1090, at1090],
 ];

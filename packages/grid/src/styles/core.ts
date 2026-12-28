@@ -313,19 +313,7 @@ const at10 = css`
   }
 `;
 
-const at30 = css`
-  .range {
-    position: absolute;
-    z-index: 2;
-    box-sizing: border-box;
-    pointer-events: none;
-    background: var(--ae-grid-range-bg, color-mix(in srgb, var(--_accent) 14%, transparent));
-    border: var(--ae-grid-range-border-width, 1px) solid
-      var(--ae-grid-range-border-color, var(--_accent));
-  }
-`;
-
-const at80 = css`
+const at70 = css`
   .visually-hidden {
     position: absolute;
     width: 1px;
@@ -337,7 +325,7 @@ const at80 = css`
   }
 `;
 
-const at100 = css`
+const at90 = css`
   /* ---- end grouping slice ---- */
 
   /* ---- aggregates slice: a tree row with children shows the aggregate of its subtree ---- */
@@ -357,50 +345,7 @@ const at100 = css`
   }
 `;
 
-const at120 = css`
-  /* One line when there is room. In a narrow grid the items wrap onto more lines, whole, and
-     the bar grows (up to half of the grid); the viewport gives up that height too. */
-  .status-bar {
-    flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    align-content: center;
-    justify-content: space-between;
-    gap: 0 1.5rem;
-    box-sizing: border-box;
-    min-height: var(--ae-grid-status-bar-height, 2rem);
-    max-height: 50%;
-    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
-    overflow: hidden;
-    line-height: 1.375rem;
-    border-top: 1px solid var(--ae-grid-status-bar-border-color, var(--_border));
-    background: var(--ae-grid-status-bar-bg, var(--_bg));
-    color: var(--ae-grid-status-bar-fg, var(--_fg));
-    font-size: var(--ae-grid-status-bar-font-size, 0.8125rem);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    /* The bar runs under the side bar too, across the whole width of the grid: the rows give
-       room to the side bar, the bar does not (see .chrome-side). The width is the measured
-       one: a percentage would be of the wrapper here, not of the grid. What stands beside the
-       rows at their end is the side bar and the charts docked beside. */
-    margin-inline: calc(-1 * var(--_side-start-w, 0px)) calc(-1 * var(--_side-end-w, 0px));
-  }
-`;
-
-const at140 = css`
-  /* An item is never drawn over another one. One that is wider than the bar breaks between its
-     label and its value; a part that is still wider is cut (the item then has a tooltip). */
-  .status-item {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    column-gap: 0.25em;
-    max-width: 100%;
-  }
-`;
-
-const at160 = css`
+const at150 = css`
   /* ---- end status bar slice ---- */
 
   /* --- cell editing: one editor element, placed inside the cell being edited */
@@ -420,26 +365,9 @@ const at160 = css`
     /* Room for the message under the last row of a short grid. */
     overflow-clip-margin: 4rem;
   }
-
-  .editor {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    line-height: normal;
-    text-indent: 0;
-    color: var(--ae-grid-editor-fg, var(--_fg));
-    background: var(--ae-grid-editor-bg, var(--_bg));
-    outline: 2px solid var(--ae-grid-editor-border-color, var(--_accent));
-    outline-offset: -2px;
-  }
-
-  .editor.invalid {
-    outline-color: var(--ae-grid-editor-invalid-color, var(--ae-color-error, #d92d20));
-  }
 `;
 
-const at180 = css`
+const at210 = css`
   @media (forced-colors: active) {
     .row.selected {
       outline: 1px solid Highlight;
@@ -453,7 +381,7 @@ const at180 = css`
   }
 `;
 
-const at200 = css`
+const at230 = css`
   .header-group-label {
     display: block;
     box-sizing: border-box;
@@ -470,7 +398,7 @@ const at200 = css`
   }
 `;
 
-const at220 = css`
+const at250 = css`
   /* ---------------------------------------------------------------- row features slice */
 
   .rownum-cell {
@@ -492,14 +420,14 @@ const at220 = css`
   }
 `;
 
-const at240 = css`
+const at270 = css`
   .base[data-row-dragging] {
     cursor: grabbing;
     user-select: none;
   }
 `;
 
-const at260 = css`
+const at290 = css`
   /*
    * Conditional formatting. The text keeps the cell's own color, so its contrast is the grid's;
    * the tone is a tint laid over the background (an inset shadow, so pinned cells stay opaque)
@@ -590,7 +518,7 @@ const at260 = css`
   }
 `;
 
-const at280 = css`
+const at310 = css`
   /* Floating filters: a band at the bottom of every header cell. */
   .base[data-filter-row] .header-cell {
     padding-bottom: var(--_fh);
@@ -610,41 +538,14 @@ const at280 = css`
   }
 `;
 
-const at330 = css`
-  .popup {
-    position: fixed;
-    inset: auto;
-    z-index: 10;
-    box-sizing: border-box;
-    min-width: 11rem;
-    margin: 0;
-    padding: 0.25rem;
-    overflow: auto;
-    font-weight: normal;
-    line-height: 1.4;
-    text-align: start;
-    white-space: normal;
-    color: var(--ae-grid-popup-fg, var(--_fg));
-    background: var(--ae-grid-popup-bg, var(--_bg));
-    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
-    border-radius: var(--ae-grid-popup-radius, 0.375rem);
-    box-shadow: var(--ae-grid-popup-shadow, 0 6px 24px rgb(0 0 0 / 0.22));
-    cursor: default;
-  }
-
+const at370 = css`
   /* Without the top layer a popup stacks inside its header cell. */
   .cell.pinned[data-popup-host] {
     z-index: 5;
   }
 `;
 
-const at360 = css`
-  .popup [hidden] {
-    display: none;
-  }
-`;
-
-const at390 = css`
+const at430 = css`
   .base[data-reordering],
   .base[data-reordering] .header-cell {
     cursor: grabbing;
@@ -678,7 +579,7 @@ const at390 = css`
   }
 `;
 
-const at410 = css`
+const at450 = css`
   /* ---- pinned rows slice: bands that stay in view above and below the scrolling rows ---- */
 
   .bands {
@@ -709,7 +610,7 @@ const at410 = css`
   }
 `;
 
-const at430 = css`
+const at470 = css`
   /* "No rows" and "Loading" cover the scrolling rows, not the bands. */
   .overlay {
     inset: calc(var(--_hh) + var(--_bt, 0px)) 0 var(--_bb, 0px) 0;
@@ -725,37 +626,7 @@ const at430 = css`
   }
 `;
 
-const at450 = css`
-  /* As wide as the viewport and stuck to its start: the toggle cell is pinned, the detail rides on it. */
-  .detail {
-    position: absolute;
-    top: var(--_rh);
-    inset-inline-start: calc(-1 * var(--_dx, 0px));
-    box-sizing: border-box;
-    width: var(--_dw, 100%);
-    padding: var(--ae-grid-detail-padding, 0.5rem);
-    overflow: auto;
-    font-weight: 400;
-    line-height: normal;
-    text-align: start;
-    white-space: normal;
-    color: var(--_fg);
-    cursor: auto;
-    background: var(
-      --ae-grid-detail-bg,
-      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 3%, Canvas))
-    );
-    border-top: 1px solid var(--ae-grid-row-border-color, var(--_border));
-    outline: none;
-  }
-
-  .detail:focus-visible {
-    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
-    outline-offset: -2px;
-  }
-`;
-
-const at470 = css`
+const at490 = css`
   @media (forced-colors: active) {
     .filter-indicator,
     .header-menu-button::before,
@@ -794,7 +665,7 @@ const at470 = css`
   }
 `;
 
-const at490 = css`
+const at510 = css`
   /* --------------------------------------------------------------- batch editing slice */
 
   /* A staged cell: a corner mark and slanted text, so the cue is shape as well as colour.
@@ -835,65 +706,17 @@ const at490 = css`
       border-inline-end-color: Highlight;
     }
   }
-
-  /* ------------------------------------------------------------------------ fill slice */
-
-  /* The fill handle: a small square on the end corner of the selected cells. */
-  .fill-handle {
-    position: absolute;
-    z-index: 4;
-    box-sizing: border-box;
-    width: 9px;
-    height: 9px;
-    background: var(--ae-grid-fill-handle-color, var(--ae-grid-range-border-color, var(--_accent)));
-    border: 1px solid var(--_bg);
-    cursor: crosshair;
-    touch-action: none;
-  }
-
-  /* An open editor has the cell: the handle would sit on its corner. */
-  .body:has(.editor) > .fill-handle {
-    display: none !important;
-  }
-
-  /* Fingers get a 44px target with the square in its middle. */
-  .fill-handle[data-coarse] {
-    width: 44px;
-    height: 44px;
-    background: none;
-    border: 0;
-  }
-
-  .fill-handle[data-coarse]::before {
-    content: '';
-    position: absolute;
-    inset: 15px;
-    box-sizing: border-box;
-    background: var(--ae-grid-fill-handle-color, var(--ae-grid-range-border-color, var(--_accent)));
-    border: 2px solid var(--_bg);
-  }
 `;
 
-const at510 = css`
+const at530 = css`
   [data-filling],
   [data-filling] .cell {
     cursor: crosshair;
     user-select: none;
   }
+`;
 
-  @media (forced-colors: active) {
-    .fill-handle,
-    .fill-handle[data-coarse]::before {
-      forced-color-adjust: none;
-      background: Highlight;
-      border-color: Canvas;
-    }
-
-    .fill-preview {
-      border-color: Highlight;
-    }
-  }
-
+const at550 = css`
   /* --- cell renderers slice: widgets inside body cells (cell-render.ts) */
 
   .cell-widget {
@@ -1119,7 +942,7 @@ const at510 = css`
   }
 `;
 
-const at530 = css`
+const at590 = css`
   /* While a finger drags a range, a column or a row, nothing under it is selected or called out. */
   .base[data-touch-select],
   .base[data-reordering],
@@ -1159,35 +982,9 @@ const at530 = css`
       inset: -0.375rem;
     }
   }
-
-  /* ---------------------------------------------------------------- responsiveness slice */
-
-  /*
-   * Busy indicator: a bar under the header and a small label, both outside the flow and
-   * transparent to the pointer, so showing them moves nothing and blocks nothing.
-   */
-  .busy {
-    position: absolute;
-    inset-block-start: var(--_hh);
-    inset-inline: 0;
-    z-index: 4;
-    height: 3px;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--ae-grid-busy-color, var(--_accent)) 25%, transparent);
-  }
-
-  .busy::before {
-    content: '';
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    width: 30%;
-    background: var(--ae-grid-busy-color, var(--_accent));
-    animation: ae-grid-busy 1.2s ease-in-out infinite alternate;
-  }
 `;
 
-const at550 = css`
+const at610 = css`
   @keyframes ae-grid-busy {
     from {
       inset-inline-start: 0;
@@ -1196,28 +993,9 @@ const at550 = css`
       inset-inline-start: 70%;
     }
   }
+`;
 
-  @media (forced-colors: active) {
-    .busy,
-    .busy::before {
-      forced-color-adjust: none;
-      background: Highlight;
-    }
-
-    .busy {
-      background: Canvas;
-      border-block-end: 1px solid CanvasText;
-    }
-  }
-
-  /* Without motion the bar is whole: still a sign of work, nothing moves. */
-  @media (prefers-reduced-motion: reduce) {
-    .busy::before {
-      width: 100%;
-      animation: none;
-    }
-  }
-
+const at630 = css`
   /* The grid has no animation that carries meaning; what there is stops for those who ask. */
   @media (prefers-reduced-motion: reduce) {
     *,
@@ -1299,7 +1077,7 @@ const at550 = css`
   }
 `;
 
-const at580 = css`
+const at660 = css`
   /*
    * A matching cell whose value a widget shows (a link, a badge, a button): the cell carries
    * data-find and the widget as a whole takes the colors of a mark.
@@ -1318,7 +1096,7 @@ const at580 = css`
   }
 `;
 
-const at600 = css`
+const at680 = css`
   @media (forced-colors: active) {
     .find-match {
       forced-color-adjust: none;
@@ -1346,51 +1124,7 @@ const at600 = css`
   }
 `;
 
-const at620 = css`
-  .note {
-    position: fixed;
-    inset: auto;
-    z-index: 6;
-    box-sizing: border-box;
-    max-width: min(20rem, calc(100vw - 8px));
-    max-height: min(16rem, calc(100vh - 8px));
-    margin: 0;
-    padding: 0.375rem 0.5rem;
-    overflow: auto;
-    font: inherit;
-    font-weight: normal;
-    line-height: 1.35;
-    text-align: start;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    cursor: default;
-    color: var(--ae-grid-note-fg, var(--ae-grid-popup-fg, var(--_fg)));
-    background: var(--ae-grid-note-bg, var(--ae-grid-popup-bg, var(--_bg)));
-    border: 1px solid var(--ae-grid-note-border-color, var(--ae-border-secondary, GrayText));
-    border-inline-start: 3px solid
-      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent)));
-    border-radius: 4px;
-    box-shadow: var(--ae-grid-popup-shadow, 0 6px 24px rgb(0 0 0 / 0.22));
-  }
-`;
-
-const at640 = css`
-  @media (forced-colors: active) {
-    .note-marker {
-      border-color: transparent CanvasText transparent transparent;
-    }
-
-    .note-marker:dir(rtl) {
-      border-color: transparent transparent transparent CanvasText;
-    }
-
-    .note {
-      border-color: CanvasText;
-    }
-  }
-`;
-
-const at660 = css`
+const at740 = css`
   .chrome-side,
   .chrome-charts-side {
     /* They end where the status bar starts; under it are the pager and the charts below. */
@@ -1399,19 +1133,7 @@ const at660 = css`
   }
 `;
 
-const at780 = css`
-  /* ---- side bar */
-
-  .side-bar {
-    display: flex;
-    flex-direction: row-reverse;
-    box-sizing: border-box;
-    height: 100%;
-    font-size: var(--ae-grid-font-size, 0.875rem);
-  }
-`;
-
-const at920 = css`
+const at1000 = css`
   /* ---- calculated columns */
 
   .cell[data-formula-error] {
@@ -1419,14 +1141,14 @@ const at920 = css`
   }
 `;
 
-const at980 = css`
+const at1060 = css`
   .base[data-row-drop-target] {
     outline: 2px solid var(--ae-grid-drop-indicator-color, var(--_accent));
     outline-offset: -2px;
   }
 `;
 
-const at1000 = css`
+const at1080 = css`
   @media (forced-colors: active) {
     .base[data-row-drop-target] {
       outline-color: Highlight;
@@ -1438,7 +1160,7 @@ const at1000 = css`
   }
 `;
 
-const at1020 = css`
+const at1100 = css`
   /* ---------------------------------------------------------------- end server slice */
   /* ---- cell spanning slice: merged cells (rows) and wide cells (columns) ---- */
 
@@ -1464,14 +1186,9 @@ const at1020 = css`
     background: var(--ae-grid-merged-cell-bg, var(--_row-bg));
     border-bottom: 0;
   }
+`;
 
-  /* The editor of a merged cell is one row tall, where the cell's text is. */
-  .cell[data-span='rows'] > .editor {
-    top: var(--_span-pad, 0px);
-    bottom: auto;
-    height: calc(var(--_rh) - 1px);
-  }
-
+const at1120 = css`
   /* An unpinned merged cell is cut where the pinned columns are (it would paint over the pinned
      cells of the rows it reaches across). */
   .cell[data-span-clip] {
@@ -1491,13 +1208,13 @@ const at1020 = css`
   }
 `;
 
-const at1040 = css`
+const at1140 = css`
   .header-cell[data-header-custom] > .header-label {
     display: none;
   }
 `;
 
-const at1090 = css`
+const at1170 = css`
   .status-custom.at-start {
     order: -1;
   }
@@ -1508,11 +1225,7 @@ const at1090 = css`
   }
 `;
 
-const at1120 = css`
-  .base.has-status-bar > .overlay-custom {
-    bottom: var(--_sbh, var(--ae-grid-status-bar-height, 2rem));
-  }
-
+const at1210 = css`
   .base[data-custom-overlay='loading'] > .overlay.loading,
   .base[data-custom-overlay='empty'] > .overlay.empty {
     display: none;
@@ -1521,22 +1234,16 @@ const at1120 = css`
 
 export const coreStyles: readonly StyleSegment[] = [
   [10, at10],
-  [30, at30],
-  [80, at80],
-  [100, at100],
-  [120, at120],
-  [140, at140],
-  [160, at160],
-  [180, at180],
-  [200, at200],
-  [220, at220],
-  [240, at240],
-  [260, at260],
-  [280, at280],
-  [330, at330],
-  [360, at360],
-  [390, at390],
-  [410, at410],
+  [70, at70],
+  [90, at90],
+  [150, at150],
+  [210, at210],
+  [230, at230],
+  [250, at250],
+  [270, at270],
+  [290, at290],
+  [310, at310],
+  [370, at370],
   [430, at430],
   [450, at450],
   [470, at470],
@@ -1544,17 +1251,18 @@ export const coreStyles: readonly StyleSegment[] = [
   [510, at510],
   [530, at530],
   [550, at550],
-  [580, at580],
-  [600, at600],
-  [620, at620],
-  [640, at640],
+  [590, at590],
+  [610, at610],
+  [630, at630],
   [660, at660],
-  [780, at780],
-  [920, at920],
-  [980, at980],
+  [680, at680],
+  [740, at740],
   [1000, at1000],
-  [1020, at1020],
-  [1040, at1040],
-  [1090, at1090],
+  [1060, at1060],
+  [1080, at1080],
+  [1100, at1100],
   [1120, at1120],
+  [1140, at1140],
+  [1170, at1170],
+  [1210, at1210],
 ];

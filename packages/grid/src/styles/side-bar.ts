@@ -6,7 +6,19 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at800 = css`
+const at860 = css`
+  /* ---- side bar */
+
+  .side-bar {
+    display: flex;
+    flex-direction: row-reverse;
+    box-sizing: border-box;
+    height: 100%;
+    font-size: var(--ae-grid-font-size, 0.875rem);
+  }
+`;
+
+const at880 = css`
   .side-tabs {
     display: flex;
     flex: none;
@@ -30,7 +42,7 @@ const at800 = css`
   }
 `;
 
-const at820 = css`
+const at900 = css`
   .side-tab:hover {
     background: color-mix(in srgb, currentColor 10%, transparent);
   }
@@ -58,7 +70,7 @@ const at820 = css`
   }
 `;
 
-const at840 = css`
+const at920 = css`
   .tool-panel {
     display: flex;
     flex-direction: column;
@@ -70,7 +82,7 @@ const at840 = css`
   }
 `;
 
-const at860 = css`
+const at940 = css`
   /* Quick slice: the top area of the Columns tool panel. */
   .side-tools {
     display: flex;
@@ -192,7 +204,7 @@ const at860 = css`
   }
 `;
 
-const at880 = css`
+const at960 = css`
   .side-twisty {
     display: inline-block;
     flex: none;
@@ -357,17 +369,18 @@ const at880 = css`
   }
 `;
 
-const at900 = css`
+const at980 = css`
   .side-section-body {
     padding: 0.375rem;
   }
 `;
 
 export const sideBarStyles: readonly StyleSegment[] = [
-  [800, at800],
-  [820, at820],
-  [840, at840],
   [860, at860],
   [880, at880],
   [900, at900],
+  [920, at920],
+  [940, at940],
+  [960, at960],
+  [980, at980],
 ];

@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at680 = css`
+const at760 = css`
   /*
    * One line where there is room for the field (14rem), the summary (10rem) and the buttons.
    * In a narrower grid the parts wrap: the field takes the first line, the summary and the
@@ -43,7 +43,7 @@ const at680 = css`
   }
 `;
 
-const at700 = css`
+const at780 = css`
   @container (max-width: 34rem) {
     .adv-expression {
       flex-basis: 100%;
@@ -67,7 +67,7 @@ const at700 = css`
   }
 `;
 
-const at730 = css`
+const at810 = css`
   .adv-builder {
     display: flex;
     flex-direction: column;
@@ -97,7 +97,7 @@ const at730 = css`
   }
 `;
 
-const at750 = css`
+const at830 = css`
   .adv-list {
     display: flex;
     flex-direction: column;
@@ -108,7 +108,7 @@ const at750 = css`
   }
 `;
 
-const at770 = css`
+const at850 = css`
   .adv-custom {
     flex: 1 1 auto;
     min-width: 0;
@@ -134,9 +134,9 @@ const at770 = css`
 `;
 
 export const advancedFilterStyles: readonly StyleSegment[] = [
-  [680, at680],
-  [700, at700],
-  [730, at730],
-  [750, at750],
-  [770, at770],
+  [760, at760],
+  [780, at780],
+  [810, at810],
+  [830, at830],
+  [850, at850],
 ];

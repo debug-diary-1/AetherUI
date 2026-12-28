@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at1030 = css`
+const at1130 = css`
   /* ---- end cell spanning slice ---- */
 
   /* ---- Components slice: the places a page-registered component fills. Structural only: what
@@ -22,7 +22,7 @@ const at1030 = css`
   }
 `;
 
-const at1080 = css`
+const at1160 = css`
   /* Custom status items: a row of one cell on each side of the bar's own numbers. */
   .status-custom,
   .status-custom-cell,
@@ -35,7 +35,7 @@ const at1080 = css`
   }
 `;
 
-const at1110 = css`
+const at1190 = css`
   /* A custom overlay takes the place of the loading or the empty state. */
   .overlay-custom {
     position: absolute;
@@ -62,7 +62,7 @@ const at1110 = css`
 `;
 
 export const componentsStyles: readonly StyleSegment[] = [
-  [1030, at1030],
-  [1080, at1080],
-  [1110, at1110],
+  [1130, at1130],
+  [1160, at1160],
+  [1190, at1190],
 ];

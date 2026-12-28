@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at340 = css`
+const at380 = css`
   .menu-item {
     display: flex;
     align-items: center;
@@ -47,7 +47,7 @@ const at340 = css`
   }
 `;
 
-const at560 = css`
+const at640 = css`
   /* ---------------------------------------------------------------- context menu, find and notes slice */
 
   /* Submenus: an arrow at the inline end of the item that opens one. */
@@ -110,6 +110,6 @@ const at560 = css`
 `;
 
 export const menuStyles: readonly StyleSegment[] = [
-  [340, at340],
-  [560, at560],
+  [380, at380],
+  [640, at640],
 ];

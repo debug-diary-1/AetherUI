@@ -6,7 +6,13 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at350 = css`
+const at170 = css`
+  .editor.invalid {
+    outline-color: var(--ae-grid-editor-invalid-color, var(--ae-color-error, #d92d20));
+  }
+`;
+
+const at390 = css`
   .filter-panel,
   .column-chooser {
     display: flex;
@@ -33,7 +39,7 @@ const at350 = css`
   }
 `;
 
-const at370 = css`
+const at410 = css`
   /* Quick slice: the heading of a part of the filter panel when it shows both parts. */
   .filter-part-head {
     display: flex;
@@ -186,7 +192,7 @@ const at370 = css`
   }
 `;
 
-const at710 = css`
+const at790 = css`
   .adv-bar .popup-button {
     flex: none;
     white-space: nowrap;
@@ -198,7 +204,7 @@ const at710 = css`
   }
 `;
 
-const at870 = css`
+const at950 = css`
   .side-item[aria-checked='true'] .option-check,
   .side-item[aria-checked='mixed'] .option-check {
     background: var(--_accent);
@@ -214,13 +220,13 @@ const at870 = css`
   }
 `;
 
-const at890 = css`
+const at970 = css`
   .side-section.filtered .option-label {
     font-weight: 600;
   }
 `;
 
-const at910 = css`
+const at990 = css`
   /* The section heading already names the column. */
   .side-section-body .popup-title {
     display: none;
@@ -232,7 +238,7 @@ const at910 = css`
   }
 `;
 
-const at930 = css`
+const at1010 = css`
   @media (forced-colors: active) {
     .side-tab[aria-selected='true'] {
       border-color: Highlight;
@@ -265,11 +271,12 @@ const at930 = css`
 `;
 
 export const popupControlsStyles: readonly StyleSegment[] = [
-  [350, at350],
-  [370, at370],
-  [710, at710],
-  [870, at870],
-  [890, at890],
-  [910, at910],
-  [930, at930],
+  [170, at170],
+  [390, at390],
+  [410, at410],
+  [790, at790],
+  [950, at950],
+  [970, at970],
+  [990, at990],
+  [1010, at1010],
 ];

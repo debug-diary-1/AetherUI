@@ -6,9 +6,11 @@ import { customSlotsStyles } from '../styles/custom-slots.js';
 import { editorsStyles } from '../styles/editors.js';
 import { popupControlsStyles } from '../styles/popup-controls.js';
 import { popupInputStyles } from '../styles/popup-input.js';
+import { popupStyles } from '../styles/popup.js';
 
 registerLayer('editing', editingLayer);
 registerStyles(customSlotsStyles);
 registerStyles(editorsStyles);
+registerStyles(popupStyles);
 registerStyles(popupControlsStyles);
 registerStyles(popupInputStyles);

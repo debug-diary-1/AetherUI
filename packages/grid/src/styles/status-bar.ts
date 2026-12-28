@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at110 = css`
+const at100 = css`
   /* ---- status bar slice: a bar under the viewport; the viewport gives up the height ---- */
 
   .base.has-status-bar {
@@ -26,7 +26,7 @@ const at110 = css`
   }
 `;
 
-const at130 = css`
+const at120 = css`
   .status-counts,
   .status-range {
     display: flex;
@@ -37,7 +37,7 @@ const at130 = css`
   }
 `;
 
-const at150 = css`
+const at140 = css`
   .status-label,
   .status-value {
     min-width: 0;
@@ -52,7 +52,7 @@ const at150 = css`
 `;
 
 export const statusBarStyles: readonly StyleSegment[] = [
-  [110, at110],
-  [130, at130],
-  [150, at150],
+  [100, at100],
+  [120, at120],
+  [140, at140],
 ];

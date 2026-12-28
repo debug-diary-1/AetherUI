@@ -1,5 +1,5 @@
 /**
- * Styles of cell ranges: the marks of cut cells and the cursor while selecting.
+ * Styles of cell ranges: the cursor while selecting.
  * Registered by: ranges.
  * Each piece keeps its place in the grid's stylesheet: see internal/style-registry.ts.
  */
@@ -15,27 +15,4 @@ const at20 = css`
   }
 `;
 
-const at40 = css`
-  /* The range goes on under a pinned column: that side is not an edge. */
-  .range.cut-start {
-    border-inline-start-color: transparent;
-  }
-
-  .range.cut-end {
-    border-inline-end-color: transparent;
-  }
-
-  /* The range goes on over the total row, which is shown in its band below the rows. */
-  .range.cut-bottom {
-    border-bottom-color: transparent;
-  }
-
-  .range.cut-top {
-    border-top-color: transparent;
-  }
-`;
-
-export const rangesStyles: readonly StyleSegment[] = [
-  [20, at20],
-  [40, at40],
-];
+export const rangesStyles: readonly StyleSegment[] = [[20, at20]];

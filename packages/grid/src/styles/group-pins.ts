@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at60 = css`
+const at50 = css`
   /* The pane of the pinned columns: what scrolls between the panes passes under it. */
   .group-pin-fill {
     position: absolute;
@@ -17,4 +17,4 @@ const at60 = css`
   }
 `;
 
-export const groupPinsStyles: readonly StyleSegment[] = [[60, at60]];
+export const groupPinsStyles: readonly StyleSegment[] = [[50, at50]];

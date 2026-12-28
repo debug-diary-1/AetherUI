@@ -6,7 +6,7 @@
 import { css } from 'lit';
 import type { StyleSegment } from '../internal/style-registry.js';
 
-const at950 = css`
+const at1030 = css`
   /*
    * The parts stand side by side in a grid that has the room, and wrap onto more lines in one
    * that has not: nothing is pushed out past an edge, and the cell follows the height of the
@@ -132,4 +132,4 @@ const at950 = css`
   }
 `;
 
-export const pagerStyles: readonly StyleSegment[] = [[950, at950]];
+export const pagerStyles: readonly StyleSegment[] = [[1030, at1030]];
