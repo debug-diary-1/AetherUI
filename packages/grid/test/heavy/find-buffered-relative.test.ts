@@ -64,7 +64,10 @@ const FACES = ['😀', '🎉', '🚀', '\u{10428}'];
 const faces = (i: number, k: number) =>
   `Order ${i} ${FACES[(i + k) % 4]} shipped to warehouse ${i % 97}, lane ${(i + k) % 13} ${FACES[i % 3]}`;
 
-function found(grid: AeGrid, find: { query: string; columns: string[]; wholeCell?: boolean }) {
+function found(
+  grid: AeGrid,
+  find: { query: string; columns: string[]; wholeCell?: boolean; matchCase?: boolean },
+) {
   return new Promise<AeGridFindEventDetail>((resolve) => {
     const on = (event: Event) => {
       const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
@@ -83,7 +86,7 @@ const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.le
 function shape(
   name: string,
   text: (i: number, k: number) => string,
-  queries: Array<string | [string, { wholeCell: boolean }]>,
+  queries: Array<string | [string, { wholeCell?: boolean; matchCase?: boolean }]>,
 ): void {
   describe(`find over buffered text against the same text as data: ${name}`, () => {
     let grid: AeGrid;
@@ -115,7 +118,7 @@ function shape(
     for (const entry of queries) {
       const query = typeof entry === 'string' ? entry : entry[0];
       const options = typeof entry === 'string' ? {} : entry[1];
-      it(`${JSON.stringify(query)}${typeof entry === 'string' ? '' : ' as a whole cell'}: the same count, in no more time, and no long task`, async function () {
+      it(`${JSON.stringify(query)}${typeof entry === 'string' ? '' : entry[1].wholeCell ? ' as a whole cell' : ' with its case'}: the same count, in no more time, and no long task`, async function () {
         this.timeout(300000);
         expect(grid.formulaIssues).to.deep.equal([]);
         const tasks: number[] = [];
@@ -178,6 +181,16 @@ shape('one byte a character', latin, [
 ]);
 shape('two bytes a character', cyrillic, [
   'ю',
+  // One character of another script or block, alone; its low byte is a letter's here.
+  '€',
+  'ω',
+  '中',
+  'x',
+  // Two rare letters of the cells' own script; their commonest letter twice.
+  'ъэ',
+  'оо',
+  ['€', { matchCase: true }],
+  ['\ud83d', { matchCase: true }],
   'нет-такого-слова',
   'складя',
   'склад 96, ряд 12, перевозчик 4',
@@ -225,5 +238,13 @@ shape('a character of two units in every cell', faces, [
   '\ude00',
   '\ude00 shipped',
   '\u{10400}x',
+  '\u{10401}',
+  'd \u{10401}',
   '😀 shipped to warehouse 96, lane 12',
 ]);
+// Rows of one byte a character and of two in one column, the first of one byte.
+shape(
+  'cells of one and of two bytes a character',
+  (i, k) => (i % 3 === 1 ? cyrillic(i, k) : latin(i, k)),
+  ['€', '中', 'ю', 'ъэ', '😀', '\ud83d', 'x', 'склад 96, ряд 12, перевозчик 4', 'оо', 'e s'],
+);
