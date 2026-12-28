@@ -556,6 +556,15 @@ describe('find over buffered text, queries of the commonest characters', () => {
   wide[400] = `\ude00 ${wide[400]}`;
   wide[401] = `я\ude00 ${wide[401]}`;
   wide[500] += '\u{10428}';
+  // A pair with a space on either side, and half a pair before a pair.
+  wide[600] = `😀 ${wide[600]}`;
+  wide[601] += ' 😀';
+  wide[602] += ' \ud83d\ud83d\ude00';
+  // Many first halves, which a query of a hundred is compared with at length: after the last
+  // of them a second half in one cell, and nothing in the other.
+  const halves = `${`${'\ud83d'.repeat(99)}я`.repeat(5)}${'\ud83d'.repeat(100)}`;
+  wide[700] = `${halves}\ude00`;
+  wide[701] = halves;
 
   let grid: AeGrid;
   before(async function () {
@@ -636,24 +645,66 @@ describe('find over buffered text, queries of the commonest characters', () => {
     expect((await found(grid, 'e\u0085t', ['cm'])).matchCount).to.be.greaterThan(100);
   });
 
+  it('steps through cells with a character of two units, and with half of one, as over data', async function () {
+    this.timeout(60000);
+    const steps = async (query: string, column: string) => {
+      const done = new Promise<void>((resolve) => {
+        const on = (event: Event) => {
+          const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
+          if (detail.query !== query || detail.searching) return;
+          grid.removeEventListener('ae-grid-find', on);
+          resolve();
+        };
+        grid.addEventListener('ae-grid-find', on);
+      });
+      grid.focusCell(0, column);
+      grid.find = { query, columns: [column] };
+      await done;
+      const rows: Array<number | undefined> = [];
+      for (let k = 0; k < 7; k++) {
+        grid.findNext();
+        rows.push(grid.activeCell?.rowIndex);
+      }
+      for (let k = 0; k < 3; k++) {
+        grid.findPrevious();
+        rows.push(grid.activeCell?.rowIndex);
+      }
+      grid.find = null;
+      return rows;
+    };
+    expect(await steps('😀', 'cw')).to.deep.equal([
+      100, 200, 600, 601, 602, 700, 100, 700, 602, 601,
+    ]);
+    expect(await steps('😀', 'w')).to.deep.equal(await steps('😀', 'cw'));
+    expect(await steps('\ud83d', 'cw')).to.deep.equal([
+      300, 301, 602, 700, 701, 300, 301, 300, 701, 700,
+    ]);
+    expect(await steps('\ud83d', 'w')).to.deep.equal(await steps('\ud83d', 'cw'));
+  });
+
   it('finds characters of two units and halves of them among letters of two bytes', async function () {
     this.timeout(120000);
     const queries: Array<[string, number | null]> = [
-      ['😀', 2],
+      ['😀', 6],
       ['а😀', 1],
-      ['\ud83d', 2],
-      [' \ud83d', 2],
+      ['\ud83d', 5],
+      [' \ud83d', 3],
       ['\ude00', 2],
       ['\ude00 ', 2],
       ['я\ude00', 1],
       ['\ud83d\ude01', 0],
-      // The capital of the letter a cell ends with, both of two units.
-      ['\u{10400}', 1],
+      // Another pair with the same first half, and one with the same second.
+      ['🙈', 0],
+      ['\ud83c\ude00', 0],
+      ['\ud83d'.repeat(100), 1],
+      ['\ud83d\ud83d\ud83d', 2],
     ];
+    // The capital of the letter a cell ends with, both of two units.
     await same(queries, 'w', 'cw');
+    await same([['\u{10400}', 1]], 'w', 'cw');
     // Case counting, half a pair is found in a pair as well.
     await same(
-      queries.slice(0, 8).map(([query]) => [query, null]),
+      queries.slice(0, 12).map(([query]) => [query, null]),
       'w',
       'cw',
       { matchCase: true },

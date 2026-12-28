@@ -47,6 +47,22 @@ for (let i = 0; i < 4096; i++) {
   SENTENCES.push(words.join(' '));
 }
 const sentence = (i: number, k: number) => `${SENTENCES[(i * 7 + k * 13) % 4096]} ${i}`;
+// The same of letters stored two bytes each.
+const OTHER_WORDS =
+  'на не что он как это по но из у за от то все так его к да ты бы только вот мне было еще нет о меня когда даже ну'.split(
+    ' ',
+  );
+const OTHER_SENTENCES: string[] = [];
+for (let i = 0; i < 4096; i++) {
+  const words: string[] = [];
+  for (let k = 8 + next(8); k > 0; k--) words.push(OTHER_WORDS[next(OTHER_WORDS.length)]);
+  OTHER_SENTENCES.push(words.join(' '));
+}
+const otherSentence = (i: number, k: number) => `${OTHER_SENTENCES[(i * 7 + k * 13) % 4096]} ${i}`;
+// Characters of two units in every cell, so that half of one rules no cell out.
+const FACES = ['😀', '🎉', '🚀', '\u{10428}'];
+const faces = (i: number, k: number) =>
+  `Order ${i} ${FACES[(i + k) % 4]} shipped to warehouse ${i % 97}, lane ${(i + k) % 13} ${FACES[i % 3]}`;
 
 function found(grid: AeGrid, find: { query: string; columns: string[]; wholeCell?: boolean }) {
   return new Promise<AeGridFindEventDetail>((resolve) => {
@@ -189,4 +205,25 @@ shape('sentences of common words', sentence, [
   'ththe',
   'tion',
   '😀',
+]);
+shape('sentences of two bytes a character', otherSentence, [
+  'а  т',
+  'то  ',
+  'на на на на',
+  'о н к',
+  'еее',
+  'тот',
+  'не что он бы бы бы',
+  '😀',
+]);
+shape('a character of two units in every cell', faces, [
+  // Another one, with the first half of those the cells have; halves; a letter with a capital.
+  '🙈',
+  'order 🙈',
+  '🙈 shipped',
+  '\ud83d',
+  '\ude00',
+  '\ude00 shipped',
+  '\u{10400}x',
+  '😀 shipped to warehouse 96, lane 12',
 ]);
