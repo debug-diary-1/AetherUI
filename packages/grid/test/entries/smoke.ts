@@ -9,6 +9,8 @@ import { defineAeGrid } from '../../src/core';
 import type { AeGrid } from '../../src/core';
 import { hasLayer, LAYER_ORDER } from '../../src/internal/layers';
 import type { LayerName } from '../../src/internal/layers';
+import { registeredStyleOrders } from '../../src/internal/style-registry';
+import { allStylePieces } from '../all-style-pieces';
 
 export const columns = [
   { id: 'id', header: 'ID', width: 90 },
@@ -38,6 +40,26 @@ export async function mount(props: Record<string, unknown> = {}) {
   Object.assign(grid, { columns, data, rowId: 'id', ...props });
   await grid.whenIdle();
   return grid;
+}
+
+const classesIn = (css: string) =>
+  new Set([...css.matchAll(/\.(-?[_a-zA-Z][\w-]*)(?=[^;{}]*\{)/g)].map((match) => match[1]));
+
+/**
+ * No element carries a class whose rules were all left behind: a class the grid renders is
+ * styled by a registered piece, or by no piece at all.
+ */
+export function expectRulesForRenderedClasses(grid: AeGrid) {
+  const registered = new Set(registeredStyleOrders());
+  const here = new Set<string>();
+  const elsewhere = new Set<string>();
+  for (const [order, css] of allStylePieces)
+    for (const name of classesIn(css.cssText)) (registered.has(order) ? here : elsewhere).add(name);
+  const missing = new Set<string>();
+  for (const element of grid.shadowRoot!.querySelectorAll('[class]'))
+    for (const name of element.classList)
+      if (elsewhere.has(name) && !here.has(name)) missing.add(name);
+  expect([...missing], 'classes rendered without their rules').to.deep.equal([]);
 }
 
 export function smoke(
@@ -102,6 +124,7 @@ export function smoke(
       }
       grid.stopEditing(true);
       await grid.whenIdle();
+      expectRulesForRenderedClasses(grid);
       await expect(grid).to.be.accessible();
     });
 
@@ -109,6 +132,7 @@ export function smoke(
       const grid = await mount(props);
       await exercise(grid);
       await grid.whenIdle();
+      expectRulesForRenderedClasses(grid);
     });
 
     it('survives being removed and put back', async () => {

@@ -1,4 +1,5 @@
-import { LitElement, html, nothing } from 'lit';
+import { LitElement, adoptStyles, html, nothing } from 'lit';
+import type { CSSResultGroup } from 'lit';
 import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
 import type { FormulasLayer } from './internal/formulas.js';
@@ -104,7 +105,8 @@ import {
 import { FixedRowMetrics, ScrollScale } from './internal/viewport.js';
 import type { RowMetrics } from './internal/viewport.js';
 import { warn } from './internal/warn.js';
-import { gridStyles } from './styles.js';
+import { gridStyles, registerStyles } from './internal/style-registry.js';
+import { coreStyles } from './styles/core.js';
 import type {
   AeGridAdvancedFilter,
   AeGridChart,
@@ -665,7 +667,28 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * ```
  */
 export class AeGrid extends LitElement {
-  static styles = gridStyles;
+  /**
+   * Empty: the grid's own rules are not known when the class is defined. A subclass may still
+   * declare `static styles = [super.styles, more]`; its sheets follow the grid's.
+   */
+  static styles: CSSResultGroup = [];
+
+  /**
+   * The stylesheet is the pieces registered so far (the core's, and those of the features the
+   * page imported), read when the grid is created: see internal/style-registry.ts. The styles
+   * of a subclass come after it, so that they win over the grid's as they did.
+   */
+  protected createRenderRoot(): HTMLElement | DocumentFragment {
+    // The rules every grid needs; a feature's entry point registers its own. Registered here
+    // and not at the top of the module, which bundlers may treat as free of side effects.
+    registerStyles(coreStyles);
+    const ctor = this.constructor as typeof AeGrid;
+    const root = this.shadowRoot ?? this.attachShadow(ctor.shadowRootOptions);
+    adoptStyles(root, [gridStyles(), ...ctor.elementStyles]);
+    // As LitElement does: content renders before whatever is in the root already.
+    this.renderOptions.renderBefore ??= root.firstChild;
+    return root;
+  }
 
   /** Version of `@aetherui-kit/grid` this class comes from. */
   static readonly version: string = '0.1.0';
