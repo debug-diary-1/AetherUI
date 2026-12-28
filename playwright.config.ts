@@ -4,11 +4,16 @@ import { defineConfig, devices } from '@playwright/test';
  * Playwright configuration for E2E and visual regression tests
  * @see https://playwright.dev/docs/test-configuration
  */
+/* Where the docs site is served, base path included. The specs named docs-*.spec.ts run against it. */
+const docsURL = process.env.DOCS_URL || 'http://127.0.0.1:4321/docs/';
+const DOCS_SPECS = '**/docs-*.spec.ts';
+/* Skip visual regression tests in CI until baseline infrastructure is stable */
+const VISUAL_SPECS = process.env.CI ? ['**/*.visual.spec.ts'] : [];
+
 export default defineConfig({
   testDir: './tests/e2e',
 
-  /* Skip visual regression tests in CI until baseline infrastructure is stable */
-  testIgnore: process.env.CI ? ['**/*.visual.spec.ts'] : [],
+  testIgnore: VISUAL_SPECS,
 
   /* Store snapshots per platform (linux/darwin/win32) to handle rendering differences */
   snapshotPathTemplate:
@@ -45,19 +50,33 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: [...VISUAL_SPECS, DOCS_SPECS],
       use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'docs',
+      testMatch: [DOCS_SPECS],
+      use: { ...devices['Desktop Chrome'], baseURL: docsURL },
     },
   ],
 
   /* Run your local dev server before starting the tests */
   webServer: process.env.CI
     ? undefined
-    : {
-        command: 'pnpm storybook',
-        url: 'http://localhost:6006',
-        reuseExistingServer: !process.env.CI,
-        timeout: 120 * 1000,
-      },
+    : [
+        {
+          command: 'pnpm storybook',
+          url: 'http://localhost:6006',
+          reuseExistingServer: !process.env.CI,
+          timeout: 120 * 1000,
+        },
+        {
+          command: 'pnpm --filter @aetherui-kit/docs dev --host 127.0.0.1 --port 4321',
+          url: docsURL,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120 * 1000,
+        },
+      ],
 
   /* Folder for test artifacts such as screenshots, videos, traces, etc. */
   outputDir: 'test-results/',

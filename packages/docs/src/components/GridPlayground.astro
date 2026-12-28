@@ -1,0 +1,677 @@
+---
+/**
+ * The Grid playground: one large <ae-grid> over generated sample trips, with the controls
+ * that switch its features on, and a second grid that loads its rows on demand.
+ *
+ * The markup holds the controls; the client script registers the element from
+ * @aetherui-kit/grid and sets everything on the grids as properties.
+ */
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+/** A link to a section of the Grid page. */
+const doc = (section: string) => `${base}components/grid/#${section}`;
+---
+
+<div class="pg not-content" data-grid-playground>
+  <div class="pg-tools pg-data">
+    <span class="pg-pair">
+      <label for="pg-size">Rows</label>
+      <select id="pg-size">
+        <option value="100000">100,000 sample trips</option>
+        <option value="1000000">1,000,000 sample trips</option>
+      </select>
+    </span>
+    <button type="button" id="pg-sample" hidden>
+      Back to the sample trips
+    </button>
+    <button type="button" id="pg-open">
+      Open a CSV file of your own…
+    </button>
+    <input type="file" id="pg-file" accept=".csv,text/csv" hidden aria-label="CSV file" />
+    <span class="pg-aside">
+      The trips are generated sample data, made in your browser. A CSV file you open, or drop on the
+      grid, stays in this page. See <a href={doc('large-data')}>Large data</a>.
+    </span>
+  </div>
+
+  <div class="pg-tools" id="pg-tools" hidden>
+    <input
+      type="search"
+      id="pg-quick"
+      placeholder="Quick filter, for example JFK"
+      aria-label="Quick filter"
+    />
+    <button type="button" id="pg-find">
+      Find in the grid
+    </button>
+    <button type="button" id="pg-clear">
+      Clear
+    </button>
+  </div>
+
+  <details class="pg-group" id="pg-g-filter">
+    <summary>Sort and filter</summary>
+    <p>
+      Sorts and filters are data set on the grid: several sort columns, a filter per column, the
+      largest values of a column, and conditions joined with "and" and "or". See
+      <a href={doc('sorting-and-filtering')}>Sorting and filtering</a> and
+      <a href={doc('advanced-filter')}>Advanced filter</a>.
+    </p>
+    <div class="pg-tools">
+      <button type="button" id="pg-p-fare" data-trips>
+        Sort by fare
+      </button>
+      <button type="button" id="pg-p-pay" data-trips>
+        Sort by payment, then tip
+      </button>
+      <button type="button" id="pg-p-tip" data-trips>
+        Tips over $20
+      </button>
+      <button type="button" id="pg-p-jfk" data-trips>
+        JFK, paid in cash
+      </button>
+      <button type="button" id="pg-p-low" data-trips>
+        Card, over $50, tipped under 10 %
+      </button>
+      <button type="button" id="pg-p-top" data-trips>
+        10 largest tips
+      </button>
+      <button type="button" id="pg-p-pass" data-trips>
+        2 or more passengers, but not 5 or 6
+      </button>
+      <button type="button" id="pg-build">
+        Build a filter…
+      </button>
+    </div>
+  </details>
+
+  <details class="pg-group" id="pg-g-sum" data-trips>
+    <summary>Summarise</summary>
+    <p>
+      The grid groups rows with counts and averages, turns them into a pivot table, and draws charts
+      that follow the rows; a click on a bar filters the grid. See
+      <a href={doc('grouping-and-aggregates')}>Grouping and aggregates</a>,
+      <a href={doc('pivot')}>Pivot</a> and <a href={doc('charts')}>Charts</a>.
+    </p>
+    <div class="pg-tools">
+      <span class="pg-pair">
+        <label for="pg-show">Show</label>
+        <select id="pg-show">
+          <option value="">All trips, one per row</option>
+          <option value="rate">Pivot: payment by rate</option>
+          <option value="passengers">Pivot: payment by passengers</option>
+          <option value="custom" hidden>
+            Pivot set in the grid
+          </option>
+        </select>
+      </span>
+      <span class="pg-pair">
+        <label for="pg-group">Group by</label>
+        <select id="pg-group">
+          <option value="">Nothing</option>
+          <option value="payment">Payment</option>
+          <option value="rate">Rate</option>
+          <option value="passengers">Passengers</option>
+          <option value="zone">Pickup zone</option>
+          <option value="top5">Top 5 pickup zones</option>
+          <option value="both">Payment, then rate</option>
+          <option value="custom" hidden>
+            Groups set in the grid
+          </option>
+        </select>
+      </span>
+      <label>
+        <input type="checkbox" id="pg-total" /> Grand total
+      </label>
+      <span class="pg-pair">
+        <label for="pg-chart">Chart</label>
+        <select id="pg-chart">
+          <option value="">None</option>
+          <option value="pay-trips">Trips by payment type (click a bar to filter)</option>
+          <option value="pay-avg">Average fare and tip</option>
+          <option value="days">Trips per day, on a time axis</option>
+          <option value="pay-days">Payment types and days together</option>
+          <option value="custom" hidden>
+            Chart made in the grid
+          </option>
+        </select>
+      </span>
+      <button type="button" id="pg-chart-range">
+        Chart the selected cells
+      </button>
+    </div>
+  </details>
+
+  <details class="pg-group pg-tips">
+    <summary>Things to try in the grid</summary>
+    <ul>
+      <li>
+        Right-click or long-press a cell for its menu: copy, fill, notes, "Filter by this value",
+        "Chart" for the selected cells and the details of the row. See
+        <a href={doc('cell-menu-find-notes-fill-handle-and-batch-editing')}>Cell menu and find</a>.
+      </li>
+      <li>
+        Drag across cells, or hold Shift and use the arrow keys, to select a range: the status bar
+        under the rows adds up its numbers, and for dates shows the earliest and the latest. Ctrl+C
+        copies, Ctrl+X cuts, Ctrl+V pastes. See
+        <a href={doc('cell-ranges-clipboard-and-export')}>Cell ranges and clipboard</a>.
+      </li>
+      <li>
+        Double-click or press Enter to edit Pickup (a calendar), Passengers, Rate, Payment (type to
+        search), Fare and Tip; Ctrl+Z undoes. Edits change only the copy in this page. See
+        <a href={doc('editing')}>Editing</a>.
+      </li>
+      <li>
+        Drag the small square at the corner of a selection to fill more cells with it, or
+        double-click it to fill down as far as the rows go; Ctrl+D copies the top row of a selection
+        down.
+      </li>
+      <li>
+        In the chart "Trips by payment type", click a bar (or go to it with the arrow keys and press
+        Enter) to see only those trips; "Clear filter" under the chart brings the others back. See{' '}
+        <a href={doc('filtering-the-grid-from-a-chart')}>Filtering from a chart</a> and
+        <a href={doc('a-time-axis')}>A time axis</a>.
+      </li>
+      <li>
+        Ctrl+F finds text in the cells. A corner triangle marks a cell with a note: rest the pointer
+        on it, or press Shift+F2 to write one.
+      </li>
+      <li>
+        Each column header has a menu for sorting, filtering, pinning and hiding. Drag a header
+        sideways to move its column and its right edge to change the width. The headings Ride, Money
+        and Places fold their columns away. See
+        <a href={doc('column-groups-row-numbers-pinned-rows-and-the-status-bar')}>Column groups</a>.
+      </li>
+      <li>
+        ▲ marks a tip of at least a fifth of the fare, ▼ a fare below zero, ! a trip of zero miles;
+        a slanted $0.00 is a trip with no tip on record. Tip % and $ per mile are calculated from
+        the other columns. See
+        <a href={doc('conditional-tones-and-cell-tooltips')}>Conditional tones</a> and
+        <a href={doc('calculated-columns')}>Calculated columns</a>.
+      </li>
+      <li>
+        The Details button of a row opens a panel with its fields under it. See
+        <a href={doc('masterdetail')}>Master/detail</a>.
+      </li>
+    </ul>
+  </details>
+
+  <p class="pg-read">
+    <span id="pg-count"></span>
+    <span id="pg-said" class="pg-said" role="status"></span>
+  </p>
+
+  <div class="pg-stage" id="pg-stage">
+    <div class="pg-loading" id="pg-loading">
+      <div id="pg-load-text" role="status">
+        Generating sample trips…
+      </div>
+      <progress id="pg-load-bar" max="1" value="0" aria-label="Rows generated"></progress>
+    </div>
+    <ae-grid id="pg-grid" locale="en-US" aria-label="Sample taxi trips (generated data)"></ae-grid>
+  </div>
+
+  <section class="pg-short" id="pg-shortlist" hidden aria-label="Shortlist">
+    <p class="pg-read">
+      <b>Shortlist</b>
+      <span id="pg-short-count">0 trips</span>
+      <button type="button" id="pg-short-clear">
+        Clear shortlist
+      </button>
+    </p>
+    <div class="pg-stage">
+      <ae-grid id="pg-short" locale="en-US" aria-label="Shortlist"></ae-grid>
+    </div>
+    <p class="pg-hint" id="pg-drag-hint"></p>
+  </section>
+
+  <p class="pg-read">
+    <span id="pg-note" class="pg-said" role="status"></span>
+  </p>
+
+  <details class="pg-group" id="pg-g-edit" data-trips>
+    <summary>Edit</summary>
+    <p>
+      Cells are edited in place, with undo and redo. Edits can also wait, marked in their cells,
+      until they are saved or discarded together. See <a href={doc('editing')}>Editing</a> and
+      <a href={doc('batch-editing')}>Batch editing</a>.
+    </p>
+    <div class="pg-tools">
+      <label>
+        <input type="checkbox" id="pg-batch" /> Hold my edits until I save
+      </label>
+      <button type="button" id="pg-commit" disabled>
+        Save edits
+      </button>
+      <button type="button" id="pg-discard" disabled>
+        Discard edits
+      </button>
+    </div>
+  </details>
+
+  <details class="pg-group" id="pg-g-layout">
+    <summary>Layout</summary>
+    <p>
+      A side bar, a filter row, pages, merged cells, rows pinned to the top and rows that can be
+      dragged, also to a second grid. See <a href={doc('side-bar')}>Side bar</a>,
+      <a href={doc('pagination')}>Pagination</a>, <a href={doc('merged-cells')}>Merged cells</a>,
+      <a href={doc('moving-rows')}>Moving rows</a> and
+      <a href={doc('column-sizing-and-columns-from-the-data')}>Column sizing</a>. The grid's own
+      texts can be translated, and it can run right to left: see
+      <a href={doc('translations-and-right-to-left')}>Translations and right to left</a>.
+    </p>
+    <div class="pg-tools">
+      <label>
+        <input type="checkbox" id="pg-side" /> Columns and filters panel
+      </label>
+      <label>
+        <input type="checkbox" id="pg-filter-row" /> Filter row
+      </label>
+      <label class="pg-wide-only">
+        <input type="checkbox" id="pg-fit" /> Fit main columns to width
+      </label>
+      <label>
+        <input type="checkbox" id="pg-pages" /> Pages of 100 rows
+      </label>
+      <label data-trips>
+        <input type="checkbox" id="pg-merge" /> Merge repeated cells
+      </label>
+      <label data-trips>
+        <input type="checkbox" id="pg-drag" /> Drag rows
+      </label>
+      <button type="button" id="pg-pin">
+        Pin selected rows
+      </button>
+      <button type="button" id="pg-unpin" hidden>
+        Unpin rows
+      </button>
+      <label>
+        <input type="checkbox" id="pg-rtl" /> Right to left
+      </label>
+      <span class="pg-pair">
+        <label for="pg-lang">Grid language</label>
+        <select id="pg-lang">
+          <option value="">English</option>
+          <option value="de">German (menus and status bar)</option>
+        </select>
+      </span>
+    </div>
+  </details>
+
+  <details class="pg-group" id="pg-g-save">
+    <summary>Export and view</summary>
+    <p>
+      The grid writes CSV, XLSX and PDF files itself, reports its progress and can be cancelled. The
+      whole view is plain JSON that can be saved and applied again. See
+      <a href={doc('cell-ranges-clipboard-and-export')}>Export</a>,
+      <a href={doc('export-limits-and-cancelling')}>Export limits and cancelling</a>,
+      <a href={doc('pdf')}>PDF</a> and <a href={doc('view-state')}>View state</a>.
+    </p>
+    <div class="pg-tools">
+      <button type="button" id="pg-x-csv">
+        Export CSV
+      </button>
+      <button type="button" id="pg-x-xlsx">
+        Export XLSX
+      </button>
+      <button type="button" id="pg-x-pdf">
+        Export PDF
+      </button>
+      <span class="pg-aside" id="pg-x-pdf-note">
+        a PDF stops at 2,000 sheets of paper
+      </span>
+      <button type="button" id="pg-x-all" hidden></button>
+      <button type="button" id="pg-save-view">
+        Show view as JSON
+      </button>
+      <label class="pg-fontfile" id="pg-x-font-box" hidden>
+        Use a font file of yours for the PDF (.ttf)
+        <input type="file" id="pg-x-font" accept=".ttf,.ttc,font/ttf" />
+      </label>
+    </div>
+    <div class="pg-tools" id="pg-x-run" hidden role="group" aria-label="Export in progress">
+      <span id="pg-x-text" role="status"></span>
+      <progress id="pg-x-bar" aria-label="Rows exported"></progress>
+      <button type="button" id="pg-x-cancel">
+        Cancel
+      </button>
+    </div>
+    <div class="pg-view" id="pg-view-box" hidden>
+      <label for="pg-view-json">
+        <b>The view as JSON.</b> Edit it and apply it. A view is data, so a program or a model can
+        write one too.
+      </label>
+      <textarea id="pg-view-json" spellcheck="false"></textarea>
+      <div>
+        <button type="button" id="pg-apply-view">
+          Apply this view
+        </button>
+        <span id="pg-view-msg" role="status"></span>
+      </div>
+    </div>
+  </details>
+
+  <section class="pg-remote" id="pg-remote" hidden aria-labelledby="pg-remote-title">
+    <h2 id="pg-remote-title">Rows loaded on demand</h2>
+    <p class="pg-hint">
+      This second grid never holds all the rows. It asks the page for 100 rows at a time, and the
+      page answers from the same sample trips after a short pause, the way a server would. The
+      sorting, the groups with their counts, averages and totals, and the pages are worked out by
+      the page, not by the grid: click a header to sort, choose a grouping, open a group, or switch
+      to pages. See <a href={doc('server-side-rows')}>Server-side rows</a>.
+    </p>
+    <div class="pg-tools">
+      <span class="pg-pair">
+        <label for="pg-r-group">Group by</label>
+        <select id="pg-r-group">
+          <option value="">Nothing</option>
+          <option value="payment">Payment</option>
+          <option value="both">Payment, then rate</option>
+        </select>
+      </span>
+      <label>
+        <input type="checkbox" id="pg-r-pages" /> Pages of 100 rows
+      </label>
+      <button type="button" id="pg-r-jump">
+        Jump to the middle row
+      </button>
+    </div>
+    <p class="pg-read">
+      <span id="pg-r-last" role="status"></span>
+      <span id="pg-r-count"></span>
+    </p>
+    <div class="pg-stage">
+      <ae-grid
+        id="pg-rgrid"
+        locale="en-US"
+        aria-label="Sample trips, loaded 100 rows at a time"
+      ></ae-grid>
+    </div>
+  </section>
+</div>
+
+<script>
+  import '../scripts/grid-playground';
+</script>
+
+<style>
+  .pg {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 1.5rem 0;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--sl-color-text);
+  }
+
+  .pg [hidden] {
+    display: none !important;
+  }
+
+  .pg a {
+    color: var(--sl-color-text-accent);
+  }
+
+  .pg-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .pg-tools label,
+  .pg-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pg button,
+  .pg select,
+  .pg input[type='search'],
+  .pg textarea {
+    font: inherit;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    padding: 0.25rem 0.75rem;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.375rem;
+  }
+
+  .pg select {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 0.5rem;
+  }
+
+  .pg button {
+    cursor: pointer;
+  }
+
+  .pg button:hover:not(:disabled) {
+    border-color: var(--sl-color-accent);
+  }
+
+  .pg :disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .pg input[type='checkbox'] {
+    accent-color: var(--sl-color-accent);
+  }
+
+  .pg button:focus-visible,
+  .pg select:focus-visible,
+  .pg input:focus-visible,
+  .pg textarea:focus-visible,
+  .pg summary:focus-visible,
+  .pg a:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 1px;
+  }
+
+  .pg input[type='search'] {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: 20rem;
+  }
+
+  .pg-aside,
+  .pg-hint,
+  .pg-group > p,
+  .pg-tips ul {
+    color: color-mix(in srgb, var(--sl-color-text) 80%, transparent);
+    font-size: 0.8125rem;
+  }
+
+  .pg-data .pg-aside {
+    flex: 1 1 16rem;
+  }
+
+  .pg-hint,
+  .pg-group > p {
+    margin: 0 0 0.5rem;
+    max-width: 60rem;
+  }
+
+  .pg-group {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    padding: 0 0.75rem;
+    background: var(--sl-color-bg-offset, transparent);
+  }
+
+  .pg-group > summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 0.5rem 0;
+    color: var(--sl-color-text);
+  }
+
+  .pg-group[open] {
+    padding-bottom: 0.75rem;
+  }
+
+  .pg-tips ul {
+    margin: 0;
+    padding-inline-start: 1.125rem;
+    display: grid;
+    gap: 0.375rem 1.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  }
+
+  .pg-read {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin: 0;
+    min-height: 1.25rem;
+    font-size: 0.8125rem;
+    color: color-mix(in srgb, var(--sl-color-text) 80%, transparent);
+  }
+
+  .pg-said {
+    color: var(--sl-color-text-accent);
+    font-weight: 600;
+  }
+
+  .pg-stage {
+    position: relative;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: var(--sl-color-bg);
+    min-width: 0;
+  }
+
+  .pg-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.75rem;
+    padding: 1.5rem;
+    text-align: center;
+    background: var(--sl-color-bg);
+  }
+
+  .pg progress {
+    width: 12rem;
+    max-width: 60vw;
+    accent-color: var(--sl-color-accent);
+  }
+
+  .pg-fontfile {
+    flex-wrap: wrap;
+  }
+
+  .pg-fontfile input {
+    max-width: 100%;
+    font-size: 0.8125rem;
+  }
+
+  .pg-view {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+
+  .pg-view textarea {
+    width: 100%;
+    min-height: 10rem;
+    font-family: var(--sl-font-mono);
+    padding: 0.75rem;
+  }
+
+  .pg-remote {
+    margin-top: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .pg-remote h2 {
+    margin: 0;
+    font-size: var(--sl-text-h3, 1.5rem);
+    line-height: 1.2;
+    color: var(--sl-color-text);
+  }
+
+  .pg-short .pg-hint {
+    margin: 0.5rem 0 0;
+  }
+
+  @media (max-width: 43.75rem) {
+    .pg-wide-only {
+      display: none !important;
+    }
+  }
+
+  /* The grids follow the docs theme through their own custom properties. */
+  .pg :global(ae-grid) {
+    display: block;
+    width: 100%;
+    --ae-grid-bg: var(--sl-color-bg);
+    --ae-grid-fg: var(--sl-color-text);
+    --ae-grid-border-color: var(--sl-color-gray-3);
+    --ae-grid-accent-color: var(--sl-color-accent);
+    --ae-grid-header-bg: var(--sl-color-gray-2);
+    --ae-grid-row-hover-bg: var(--sl-color-bg-offset);
+    --ae-grid-group-row-bg: var(--sl-color-bg-offset);
+    --ae-grid-total-row-bg: var(--sl-color-gray-2);
+    --ae-grid-popup-bg: var(--sl-color-bg);
+    --ae-grid-popup-fg: var(--sl-color-text);
+    --ae-grid-input-bg: var(--sl-color-bg);
+    --ae-grid-input-border-color: var(--sl-color-gray-5);
+    --ae-grid-checkbox-border-color: var(--sl-color-gray-5);
+    --ae-grid-pinned-row-bg: var(--sl-color-gray-2);
+    --ae-grid-detail-bg: var(--sl-color-bg-offset);
+    --ae-grid-tooltip-bg: var(--sl-color-text);
+    --ae-grid-tooltip-fg: var(--sl-color-bg);
+    --ae-grid-skeleton-color: color-mix(in srgb, var(--sl-color-text) 14%, var(--sl-color-bg));
+    --ae-grid-side-bar-width: 15rem;
+  }
+
+  .pg :global(ae-grid:not(:defined)) {
+    visibility: hidden;
+  }
+
+  .pg :global(#pg-grid) {
+    height: min(62vh, 40rem);
+    min-height: 21rem;
+  }
+
+  /* A chart under the rows gets room of its own. */
+  .pg :global(#pg-grid.pg-charted) {
+    height: calc(min(62vh, 40rem) + 18rem);
+  }
+
+  .pg :global(#pg-short) {
+    height: 13rem;
+  }
+
+  .pg :global(#pg-rgrid) {
+    height: 25rem;
+  }
+
+  /* On a narrow screen a chart's tools and legend take several lines: the chart is taller there. */
+  @media (max-width: 43.75rem) {
+    .pg :global(#pg-grid) {
+      --ae-grid-chart-height: 22rem;
+    }
+
+    .pg :global(#pg-grid.pg-charted) {
+      height: calc(min(62vh, 40rem) + 16rem);
+    }
+  }
+</style>

@@ -1,0 +1,24 @@
+---
+title: Grid playground
+description: One large ae-grid over generated sample data, with controls for grouping, pivot, charts, editing, export, row dragging, translations and rows loaded on demand.
+tableOfContents: false
+---
+
+import GridPlayground from '../../../components/GridPlayground.astro';
+
+One full-size `<ae-grid>` with most of its features behind a control each. Every control sets a property of the grid to plain data, as the [Grid page](../grid/) describes; the sentence in each group of controls links to the section that explains it.
+
+:::note
+The rows are generated sample data: taxi trips made up in your browser from a fixed seed, so everyone sees the same rows. They are not records of actual trips. The page starts with 100,000 rows and offers 1,000,000; nothing is downloaded and nothing you change leaves the page.
+:::
+
+<GridPlayground />
+
+## What the page does itself
+
+The grid needs no code for what the controls above switch on. The page adds only what belongs to an application:
+
+- **The rows.** A generator fills one typed array per column and hands them to the grid as [columnar data](../grid/#large-data).
+- **The pretend server.** The second grid has `remote` set, so the page answers its requests for blocks, groups and pages from the same rows. See [Server-side rows](../grid/#server-side-rows).
+- **Progress of its own exports.** The grid shows a notice with a Cancel button for exports started from its cell menu. For an export that code starts, the page listens to `ae-grid-export-progress` and cancels through an `AbortSignal`. See [Export limits and cancelling](../grid/#export-limits-and-cancelling).
+- **Copies of pinned and shortlisted rows.** Pinned rows and the rows of the Shortlist are row objects the page builds from the columns. See [Column groups, row numbers, pinned rows and the status bar](../grid/#column-groups-row-numbers-pinned-rows-and-the-status-bar) and [Rows to another grid](../grid/#rows-to-another-grid).

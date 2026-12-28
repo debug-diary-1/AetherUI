@@ -24,7 +24,7 @@
     "test:cross-browser": "pnpm --filter @aetherui-kit/core test:cross-browser",
     "test:memory": "turbo test:memory --concurrency=1",
     "test:e2e": "playwright test",
-    "test:e2e:static": "CI=true concurrently -k -s first -n \"SB,E2E\" -c \"magenta,blue\" \"npx http-server storybook-static --port 6006 --silent\" \"node scripts/wait-tcp.js 6006 && playwright test\"",
+    "test:e2e:static": "CI=true concurrently -k -s first -n \"SB,DOCS,E2E\" -c \"magenta,cyan,blue\" \"npx http-server storybook-static --port 6006 --silent\" \"pnpm --filter @aetherui-kit/docs preview --host 127.0.0.1 --port 4321\" \"node scripts/wait-tcp.js 6006 && node scripts/wait-tcp.js 4321 && playwright test\"",
     "test:e2e:install": "playwright install chromium",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
