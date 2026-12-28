@@ -340,6 +340,11 @@ export const componentCatalog = [
         "type": "'sm' | 'md' | 'lg'"
       },
       {
+        "name": "type",
+        "attribute": "type",
+        "type": "'button' | 'submit' | 'reset'"
+      },
+      {
         "name": "unstyled",
         "attribute": "unstyled",
         "type": "boolean"

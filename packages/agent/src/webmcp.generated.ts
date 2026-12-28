@@ -1459,6 +1459,13 @@ export const agentUiSchema = {
             "lg"
           ]
         },
+        "type": {
+          "enum": [
+            "button",
+            "submit",
+            "reset"
+          ]
+        },
         "unstyled": {
           "type": "boolean"
         },
@@ -14516,7 +14523,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-button",
-    "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).",
+    "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).\n\nWith `type=\"submit\"` a click validates and submits the owning form, as `form.requestSubmit()` does; with\n`type=\"reset\"` it resets the form. The owning form is the nearest `<form>` ancestor, or the one named by the\n`form` attribute. A disabled button does neither, and nor does one whose `ae-button-click` event was cancelled.",
     "slots": [
       {
         "name": "",
@@ -14651,7 +14658,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-input",
-    "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.",
+    "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.\nEnter submits the owning form as it does in a native text input: through the form's first submit button\nwhen it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener\nin the capture phase, or the form's `submit` event, can cancel it.",
     "slots": [
       {
         "name": "prefix",

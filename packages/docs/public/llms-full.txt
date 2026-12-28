@@ -233,6 +233,10 @@ CSS parts:
 
 Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).
 
+With `type="submit"` a click validates and submits the owning form, as `form.requestSubmit()` does; with
+`type="reset"` it resets the form. The owning form is the nearest `<form>` ancestor, or the one named by the
+`form` attribute. A disabled button does neither, and nor does one whose `ae-button-click` event was cancelled.
+
 Package: `@aetherui-kit/core`
 
 Properties:
@@ -244,11 +248,12 @@ Properties:
 - `iconOnly` (boolean, default false): Whether the button contains only an icon (auto-detected, but can be set manually)
 - `iconPosition` ('start' | 'end', default 'start'): Position of the icon relative to the label (defaults to 'start')
 - `size` ('sm' | 'md' | 'lg', default 'md'): Size of the button affecting padding and font-size (defaults to 'md')
+- `type` ('button' | 'submit' | 'reset', default 'button'): What a click does to the form the button belongs to (defaults to 'button', which does nothing)
 - `unstyled` (boolean, default false): Whether to use unstyled/headless mode (no default styles)
 - `variant` ('primary' | 'secondary' | 'ghost', default 'primary'): Visual style of the button (defaults to 'primary')
 
 Events:
-- `ae-button-click` (CustomEvent<{sourceEvent: Event}>): Fired when the button is clicked and not disabled
+- `ae-button-click` (CustomEvent<{sourceEvent: Event}>): Fired when the button is clicked and not disabled. Cancelable: `preventDefault()` stops a submit or reset.
 
 Slots:
 - `default`: Button label text (default slot)
@@ -922,6 +927,9 @@ Example agent document:
 A text input component with support for various input types, validation, and form participation.
 Participates in native form submission via ElementInternals API.
 Enabled, named inputs submit empty strings. Validity follows changes to native constraints.
+Enter submits the owning form as it does in a native text input: through the form's first submit button
+when it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener
+in the capture phase, or the form's `submit` event, can cancel it.
 
 Package: `@aetherui-kit/core`
 

@@ -1457,6 +1457,13 @@
             "lg"
           ]
         },
+        "type": {
+          "enum": [
+            "button",
+            "submit",
+            "reset"
+          ]
+        },
         "unstyled": {
           "type": "boolean"
         },

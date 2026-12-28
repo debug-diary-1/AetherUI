@@ -8,6 +8,9 @@ import { inputStyles } from './styles';
  * A text input component with support for various input types, validation, and form participation.
  * Participates in native form submission via ElementInternals API.
  * Enabled, named inputs submit empty strings. Validity follows changes to native constraints.
+ * Enter submits the owning form as it does in a native text input: through the form's first submit button
+ * when it has one (nothing happens if that button is disabled), and with validation. A `keydown` listener
+ * in the capture phase, or the form's `submit` event, can cancel it.
  *
  * @element ae-input
  *
@@ -244,6 +247,20 @@ export class AeInput extends LitElement {
     );
   }
 
+  private handleKeyDown(event: KeyboardEvent) {
+    const form = this._internals.form;
+    if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented || !form) return;
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+
+    const submitter = Array.from(form.elements).find(
+      (element) => (element as HTMLButtonElement).type === 'submit',
+    );
+    if (submitter?.matches(':disabled')) return;
+    // Only a native button can be named as the submitter.
+    const native = submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement;
+    form.requestSubmit(native ? submitter : null);
+  }
+
   private handleFocus() {
     this.focused = true;
     this.dispatchEvent(
@@ -369,6 +386,7 @@ export class AeInput extends LitElement {
             )}"
             @input="${this.handleInput}"
             @change="${this.handleChange}"
+            @keydown="${this.handleKeyDown}"
             @focus="${this.handleFocus}"
             @blur="${this.handleBlur}"
           />

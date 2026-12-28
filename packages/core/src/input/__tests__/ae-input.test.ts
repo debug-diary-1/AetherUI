@@ -167,6 +167,80 @@ describe('ae-input', () => {
     expect(formData.get('username')).to.equal('john');
   });
 
+  describe('Enter in a form', () => {
+    const formWith = async (content: unknown) => {
+      const form = await fixture<HTMLFormElement>(html`<form>${content}</form>`);
+      const submitters: (HTMLElement | null)[] = [];
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submitters.push(event.submitter);
+      });
+      const el = form.querySelector('ae-input') as AeInput;
+      await el.updateComplete;
+      const press = (init: KeyboardEventInit = {}) =>
+        el.shadowRoot!.querySelector('input')!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            ...init,
+          }),
+        );
+      return { form, el, press, submitters };
+    };
+
+    it('submits the form', async () => {
+      const { press, submitters } = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input>`,
+      );
+      press();
+      expect(submitters).to.deep.equal([null]);
+    });
+
+    it('submits through the first native submit button', async () => {
+      const { form, press, submitters } = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><button name="go">Go</button>`,
+      );
+      press();
+      expect(submitters).to.deep.equal([form.querySelector('button')]);
+    });
+
+    it('does not submit an invalid form, a disabled submit button, or another key', async () => {
+      const invalid = await formWith(html`<ae-input name="q" required></ae-input>`);
+      invalid.press();
+      expect(invalid.submitters).to.deep.equal([]);
+
+      const disabled = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input><button disabled>Go</button>`,
+      );
+      disabled.press();
+      expect(disabled.submitters).to.deep.equal([]);
+
+      const other = await formWith(html`<ae-input name="q" value="tea"></ae-input>`);
+      other.press({ key: 'a' });
+      other.press({ key: 'Enter', isComposing: true });
+      expect(other.submitters).to.deep.equal([]);
+    });
+
+    it('does not submit when a capturing listener cancels the key', async () => {
+      const { el, press, submitters } = await formWith(
+        html`<ae-input name="q" value="tea"></ae-input>`,
+      );
+      el.addEventListener('keydown', (event) => event.preventDefault(), { capture: true });
+      press();
+      expect(submitters).to.deep.equal([]);
+    });
+
+    it('does nothing outside a form', async () => {
+      const el = await fixture<AeInput>(html`<ae-input value="tea"></ae-input>`);
+      el.shadowRoot!.querySelector('input')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      expect(el.value).to.equal('tea');
+    });
+  });
+
   it('updates form validity when type and step change', async () => {
     const form = await fixture<HTMLFormElement>(html`
       <form><ae-input name="value" value="not-an-email"></ae-input></form>

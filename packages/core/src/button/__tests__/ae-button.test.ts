@@ -122,4 +122,87 @@ describe('ae-button', () => {
       expect(inner.getAttribute('aria-label')).to.equal('Archive');
     });
   });
+
+  describe('in a form', () => {
+    const formWith = async (button: unknown) => {
+      const form = await fixture<HTMLFormElement>(
+        html`<form><input name="city" required value="Oslo" />${button}</form>`,
+      );
+      let submits = 0;
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submits += 1;
+      });
+      const el = form.querySelector('ae-button')!;
+      const click = () => el.shadowRoot!.querySelector('button')!.click();
+      return { form, el, click, submits: () => submits };
+    };
+
+    it('does nothing to the form by default', async () => {
+      const { el, click, submits } = await formWith(html`<ae-button>Save</ae-button>`);
+      expect(el.type).to.equal('button');
+      click();
+      expect(submits()).to.equal(0);
+    });
+
+    it('submits the form with type="submit"', async () => {
+      const { click, submits } = await formWith(html`<ae-button type="submit">Save</ae-button>`);
+      click();
+      expect(submits()).to.equal(1);
+    });
+
+    it('does not submit an invalid form', async () => {
+      const { form, click, submits } = await formWith(
+        html`<ae-button type="submit">Save</ae-button>`,
+      );
+      form.querySelector('input')!.value = '';
+      click();
+      expect(submits()).to.equal(0);
+    });
+
+    it('resets the form with type="reset"', async () => {
+      const { form, click } = await formWith(html`<ae-button type="reset">Reset</ae-button>`);
+      const input = form.querySelector('input')!;
+      input.value = 'Bergen';
+      click();
+      expect(input.value).to.equal('Oslo');
+    });
+
+    it('does not submit while disabled, or inside a disabled fieldset', async () => {
+      const disabled = await formWith(html`<ae-button type="submit" disabled>Save</ae-button>`);
+      disabled.click();
+      expect(disabled.submits()).to.equal(0);
+
+      const inFieldset = await formWith(
+        html`<fieldset disabled><ae-button type="submit">Save</ae-button></fieldset>`,
+      );
+      inFieldset.click();
+      expect(inFieldset.submits()).to.equal(0);
+    });
+
+    it('does not submit when ae-button-click is cancelled', async () => {
+      const { el, click, submits } = await formWith(
+        html`<ae-button type="submit">Save</ae-button>`,
+      );
+      el.addEventListener('ae-button-click', (event) => event.preventDefault());
+      click();
+      expect(submits()).to.equal(0);
+    });
+
+    it('submits the form named by the form attribute', async () => {
+      const wrapper = await fixture<HTMLDivElement>(
+        html`<div>
+          <form id="outside-form"></form>
+          <ae-button type="submit" form="outside-form">Save</ae-button>
+        </div>`,
+      );
+      let submits = 0;
+      wrapper.querySelector('form')!.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submits += 1;
+      });
+      wrapper.querySelector('ae-button')!.shadowRoot!.querySelector('button')!.click();
+      expect(submits).to.equal(1);
+    });
+  });
 });
