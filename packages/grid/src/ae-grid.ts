@@ -5,9 +5,9 @@ import type { FormulasLayer } from './internal/formulas.js';
 import type { SideBarLayer } from './internal/side-bar.js';
 // Quick slice
 import type { RowTransferLayer } from './internal/row-transfer.js';
-import { PageRowMetrics } from './internal/pagination.js';
+import { PageRowMetrics } from './internal/page-metrics.js';
 import type { PaginationLayer } from './internal/pagination.js';
-import { columnUi } from './internal/column-menu.js';
+import { columnUi } from './internal/column-ui.js';
 import {
   moveColumnTo,
   resetColumnState,
@@ -56,7 +56,7 @@ import type { SpanApi } from './internal/contracts.js';
 import type { SpanRect } from './internal/span-model.js';
 import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
-import { provideOptions } from './internal/editor-widgets.js';
+import { provideOptions } from './internal/editor-options.js';
 import { registerRenderer } from './internal/cell-render.js';
 import { gridComponents, registerComponent } from './internal/components.js';
 import type { ComponentKind } from './internal/components.js';
@@ -65,11 +65,29 @@ import { builtInFilter } from './internal/custom-filter.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import type { PivotLayer } from './internal/pivot.js';
-import { layerFactories } from './internal/layers.js';
+import { createLayers } from './internal/layers.js';
+import {
+  absentAdvancedFilter,
+  absentCharts,
+  absentColumnGroups,
+  absentComponents,
+  absentContextFindNotes,
+  absentDetail,
+  absentFormulas,
+  absentGrouping,
+  absentPagination,
+  absentPinnedRows,
+  absentPivot,
+  absentRanges,
+  absentRemote,
+  absentRowTransfer,
+  absentSheet,
+  absentSideBar,
+} from './internal/absent.js';
 import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
-import { IdSelection } from './internal/remote.js';
+import { IdSelection } from './internal/id-selection.js';
 import type { RemoteLayer } from './internal/remote.js';
 import type { SheetLayer } from './internal/sheet.js';
 import { Renderer } from './internal/renderer.js';
@@ -806,9 +824,10 @@ export class AeGrid extends LitElement {
   private _selection = new SelectionModel();
   private _metrics: RowMetrics = new FixedRowMetrics(0, DEFAULT_ROW_HEIGHT);
   private _scale = new ScrollScale();
-  private _layers: GridLayer[] = layerFactories.map((create) => create());
+  private _layers: GridLayer[] = createLayers();
   // Pivot slice (the behavior lives in internal/pivot.ts)
-  private _pivoting = this._layers.find((layer) => layer.name === 'pivot') as PivotLayer;
+  private _pivoting = (this._layers.find((layer) => layer.name === 'pivot') ??
+    absentPivot) as PivotLayer;
   /** Number of ARIA header rows: more than 1 while a layer shows rows above the column headers. */
   private _headerRows = 1;
   // Aggregates slice: the row pinned to the bottom of the viewport and the height it covers.
@@ -919,9 +938,8 @@ export class AeGrid extends LitElement {
   private _cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null = null;
 
   // Column groups slice (the behavior lives in internal/column-groups.ts)
-  private _colGroups = this._layers.find(
-    (layer) => layer.name === 'column-groups',
-  ) as ColumnGroupsLayer;
+  private _colGroups = (this._layers.find((layer) => layer.name === 'column-groups') ??
+    absentColumnGroups) as ColumnGroupsLayer;
   // Localisation slice: the grid's messages.
   private _messages = new MessageTable();
   // Row features slice (the behavior lives in internal/row-features.ts)
@@ -933,23 +951,22 @@ export class AeGrid extends LitElement {
     for (const decor of this._cellDecors) decor(cell, viewIndex, sourceIndex, col, text);
   };
   // Context menu, find and notes slice
-  private _cfn = this._layers.find(
-    (layer) => layer.name === 'context-find-notes',
-  ) as unknown as ContextFindNotesLayer;
+  private _cfn = (this._layers.find((layer) => layer.name === 'context-find-notes') ??
+    absentContextFindNotes) as unknown as ContextFindNotesLayer;
   /** A layer computes in slices on the main thread (`GridHost.setWorking`). */
   private _working = false;
   /** Work of a layer that `whenIdle()` waits for (`GridHost.idleAfter`). */
   private _passes = new Set<Promise<unknown>>();
   // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
-  private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
+  private _sheet = (this._layers.find((layer) => layer.name === 'sheet') ??
+    absentSheet) as SheetLayer;
   private _cellWidget: CellWidget | null = null;
   /** Cell spanning slice: the spanning layer's answers, once it is connected. */
   private _spans: SpanApi | null = null;
   private _spanRect: SpanRect = { top: 0, bottom: 0, left: 0, right: 0 };
   // Advanced filter slice (the behavior lives in internal/advanced-filter.ts)
-  private _advanced = this._layers.find(
-    (layer) => layer.name === 'advanced-filter',
-  ) as AdvancedFilterLayer;
+  private _advanced = (this._layers.find((layer) => layer.name === 'advanced-filter') ??
+    absentAdvancedFilter) as AdvancedFilterLayer;
 
   constructor() {
     super();
@@ -1376,7 +1393,8 @@ export class AeGrid extends LitElement {
   // ---------------------------------------------------------------- grouping slice: properties and methods
 
   private get _grouping(): GroupingLayer {
-    return this._layers.find((layer) => layer.name === 'grouping') as GroupingLayer;
+    return (this._layers.find((layer) => layer.name === 'grouping') ??
+      absentGrouping) as GroupingLayer;
   }
 
   /** All filtered data rows, whether or not they are displayed (rows of collapsed groups are not). */
@@ -1573,7 +1591,8 @@ export class AeGrid extends LitElement {
   // ---------------------------------------------------------------- server-side rows slice
 
   /** The remote layer (internal/remote.ts) implements everything in this section. */
-  private _remote = this._layers.find((layer) => layer.name === 'remote') as RemoteLayer;
+  private _remote = (this._layers.find((layer) => layer.name === 'remote') ??
+    absentRemote) as RemoteLayer;
 
   /**
    * Server-side rows. `{ rowCount: 10_000_000 }` (or `{ rowCount: null }` when the number of rows
@@ -1685,7 +1704,8 @@ export class AeGrid extends LitElement {
   // ---------------------------------------------------------------- master/detail slice
 
   /** The detail layer (internal/detail.ts) implements everything in this section. */
-  private _detail = this._layers.find((layer) => layer.name === 'detail') as DetailLayer;
+  private _detail = (this._layers.find((layer) => layer.name === 'detail') ??
+    absentDetail) as DetailLayer;
 
   /**
    * Master/detail. `{ field: 'orders', columns: [...] }` gives every row a toggle that opens a
@@ -1734,7 +1754,8 @@ export class AeGrid extends LitElement {
   // ---------------------------------------------------------------- pinned rows slice
 
   /** The pinned rows layer (internal/pinned-rows.ts) renders the rows; the bands are below. */
-  private _pinned = this._layers.find((layer) => layer.name === 'pinnedRows') as PinnedRowsLayer;
+  private _pinned = (this._layers.find((layer) => layer.name === 'pinnedRows') ??
+    absentPinnedRows) as PinnedRowsLayer;
 
   /**
    * Rows that stay in view: `top` under the header, `bottom` at the lower edge. An entry is the
@@ -2247,7 +2268,8 @@ export class AeGrid extends LitElement {
 
   /** The side bar layer (internal/side-bar.ts). */
   private get _sideBar(): SideBarLayer {
-    return this._layers.find((layer) => layer.name === 'side-bar') as SideBarLayer;
+    return (this._layers.find((layer) => layer.name === 'side-bar') ??
+      absentSideBar) as SideBarLayer;
   }
 
   /**
@@ -2285,7 +2307,8 @@ export class AeGrid extends LitElement {
   /** The pagination layer (internal/pagination.ts). */
   private get _paging(): PaginationLayer {
     if (!this._pagingLayer) {
-      const paging = this._layers.find((layer) => layer.name === 'pagination') as PaginationLayer;
+      const paging = (this._layers.find((layer) => layer.name === 'pagination') ??
+        absentPagination) as PaginationLayer;
       this._pagingLayer = paging;
       // Pages of server-side rows are the server's: the remote layer keeps them, and this layer
       // shows them and speaks for both.
@@ -2357,11 +2380,15 @@ export class AeGrid extends LitElement {
    * row objects the grid then puts copies of the rows into `data`. Default `false`.
    */
   get rowDrop(): boolean {
-    return (this._layers.find((layer) => layer.name === 'row-transfer') as RowTransferLayer).get();
+    return (
+      (this._layers.find((layer) => layer.name === 'row-transfer') ??
+        absentRowTransfer) as RowTransferLayer
+    ).get();
   }
 
   set rowDrop(value: boolean) {
-    const layer = this._layers.find((entry) => entry.name === 'row-transfer') as RowTransferLayer;
+    const layer = (this._layers.find((entry) => entry.name === 'row-transfer') ??
+      absentRowTransfer) as RowTransferLayer;
     const old = layer.get();
     layer.set(!!value);
     this.requestUpdate('rowDrop', old);
@@ -2373,7 +2400,7 @@ export class AeGrid extends LitElement {
 
   /** The charts layer (internal/charts.ts). */
   private get _charts(): ChartsLayer {
-    return this._layers.find((layer) => layer.name === 'charts') as ChartsLayer;
+    return (this._layers.find((layer) => layer.name === 'charts') ?? absentCharts) as ChartsLayer;
   }
 
   /**
@@ -2441,7 +2468,8 @@ export class AeGrid extends LitElement {
 
   /** The components layer (internal/components-layer.ts). */
   private get _componentsLayer(): ComponentsLayer {
-    return this._layers.find((layer) => layer.name === 'components') as ComponentsLayer;
+    return (this._layers.find((layer) => layer.name === 'components') ??
+      absentComponents) as ComponentsLayer;
   }
 
   private _allowed(kind: ComponentKind): boolean {
@@ -2618,7 +2646,8 @@ export class AeGrid extends LitElement {
 
   /** The calculated columns layer (internal/formulas.ts). */
   private get _formulas(): FormulasLayer {
-    return this._layers.find((layer) => layer.name === 'formulas') as FormulasLayer;
+    return (this._layers.find((layer) => layer.name === 'formulas') ??
+      absentFormulas) as FormulasLayer;
   }
 
   /**
@@ -3059,7 +3088,8 @@ export class AeGrid extends LitElement {
 
   /** The ranges layer (internal/ranges.ts) implements everything in this section. */
   private get _ranges(): RangesApi {
-    return this._layers.find((layer) => layer.name === 'ranges') as unknown as RangesApi;
+    return (this._layers.find((layer) => layer.name === 'ranges') ??
+      absentRanges) as unknown as RangesApi;
   }
 
   /** The ranges layer once the grid is rendered and idle. */

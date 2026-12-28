@@ -290,9 +290,9 @@ Feature slices are built **against `internal/contracts.ts` only**. A slice adds 
 
 | Seam | Contract | Use it for |
 | --- | --- | --- |
-| Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
+| Layer | `GridLayer` + `LAYER_ORDER` in `internal/layers.ts` | A feature. One factory per feature, registered by its entry in `src/features/`, and one line in `LAYER_ORDER`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
 | Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `dataView` (every filtered data row, also those of collapsed groups), `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()` (optionally cancelable), `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `setGroup()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `suspendKeys()`, `setCellReadOnly()`, `cellsChanged()`, `applyUserEdits()`; `scrollBy()`, `viewChanged()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
-| Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)`, `GridLayer.navigated()` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
+| Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)`, `GridLayer.navigated()` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `LAYER_ORDER` order. |
 | Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
 | Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
 | View | `GridLayer.transformView(view)` + `GridHost.refreshView()` | Turn the pipeline's `RowView` into the one shown, with rows of other kinds (`kindAt`, `payloadAt`). The grouping layer is the working example. |
@@ -324,12 +324,25 @@ export function notesLayer(): GridLayer {
   };
 }
 
-// internal/layers.ts: add it to `layerFactories` at the place its key claims call for
+// internal/layers.ts: add its name to `LAYER_ORDER` at the place its key claims call for
+// features/<name>.ts: `registerLayer('<name>', myLayer)`, and import it in features/all.ts
 ```
+
+### Entry points and missing layers
+
+A layer is not imported by the element. `src/features/<name>.ts` imports the layer's factory and calls `registerLayer(name, factory)`; `features/all.ts` imports every entry, and `index.ts` and `define.ts` import `all.ts`, so the package's main entries behave as before. `core.ts` exports the element and imports no feature. A grid reads the registry once, when it is constructed.
+
+Where the element talks to a layer by name it uses `this._layers.find(...) ?? absentX`. The stand-ins in `internal/absent.ts` are typed as the layer's own interface, so a member added to a layer does not compile until its stand-in answers for it. A stand-in answers as the feature does while it is off, and calls `notLoaded(name, what)` when the page asks for the feature itself: one console warning per feature and property that names the import. `editing` and `spans` have no stand-in; the element already holds them as optional.
+
+Two rules keep the split honest, and `scripts/check-packages.mjs` checks both on the built package: the core entry's static imports reach no module in its `featureModules` list, and the README names every file in `features/`. `test/entry-core.test.ts` runs the element with no feature, and `test/entries/<name>.test.ts` runs it with exactly one.
+
+The few things the element needs of a feature at all times live in modules of their own, so that it does not import the feature for them: `id-selection.ts` (the selection of server-side rows), `page-metrics.ts` (row metrics of one page), `column-ui.ts` (where the column menu layer leaves its API for `openColumnMenu()` and its siblings) and `editor-options.ts` (`provideEditorOptions()`).
+
+What the core entry still carries of features, and so the next to split: the one stylesheet for all features (`styles.ts`, a quarter of the bundled core), the messages of every feature (`messages.ts`), and the grouping, pivot and aggregation steps of the pipeline (`pipeline.ts`, `pipeline-core.ts`).
 
 ### The layers together
 
-`layerFactories` is `[pivotLayer, groupingLayer, remoteLayer, spansLayer, contextFindNotesLayer, detailLayer, editingLayer, columnGroupsLayer, columnMenuLayer, pinnedRowsLayer, rowTransferLayer, rowFeaturesLayer, paginationLayer, rangesLayer, touchLayer, sheetLayer, advancedFilterLayer, sideBarLayer, chartsLayer, formulasLayer, statusBarLayer, componentsLayer, busyLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint`, `extendQuery`, `transformView` and the cell decorators (`GridHost.addCellDecor`) run in the same order. After every `keydown` declined, the layers are asked once more through `fallbackKey`, before the grid's own handling: that is how the find bar closes on Escape only when no note popover, tooltip or range took the key. Three rules give the order: views are transformed from the data outwards; the narrower a layer's claim on keys, the earlier it goes, and the layer that claims keys everywhere (ranges) goes after every layer that claims keys somewhere; a layer whose `afterPaint` reserves height, or decides what another layer measures or draws from, goes before that layer. The comment in `layers.ts` has the reasons per layer; in short:
+The grid creates the registered layers in the order of `LAYER_ORDER`: `[pivot, grouping, remote, spans, context-find-notes, detail, editing, column-groups, column-menu, pinnedRows, row-transfer, row-features, pagination, ranges, touch, sheet, advanced-filter, side-bar, charts, formulas, status-bar, components, busy]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint`, `extendQuery`, `transformView` and the cell decorators (`GridHost.addCellDecor`) run in the same order. After every `keydown` declined, the layers are asked once more through `fallbackKey`, before the grid's own handling: that is how the find bar closes on Escape only when no note popover, tooltip or range took the key. Three rules give the order: views are transformed from the data outwards; the narrower a layer's claim on keys, the earlier it goes, and the layer that claims keys everywhere (ranges) goes after every layer that claims keys somewhere; a layer whose `afterPaint` reserves height, or decides what another layer measures or draws from, goes before that layer. The comment in `layers.ts` has the reasons per layer; in short:
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
@@ -428,7 +441,7 @@ Agent contract: `agent-contract.mjs` (next to `package.json`) lists what an AI-g
 
 ## Server levels, pages, row changes and lazy details (the server slice)
 
-*(`internal/remote.ts`, `server-store.ts`, `server-levels.ts`, `detail-remote.ts`; the layer is still `remoteLayer`, at its old place in `layerFactories`.)*
+*(`internal/remote.ts`, `server-store.ts`, `server-levels.ts`, `detail-remote.ts`; the layer is still `remoteLayer`, at its old place in `LAYER_ORDER`.)*
 
 The slice did not add a layer. Lazy groups, a lazy tree, a server's pivot and pages are all "rows of a server in blocks", and every one of them needs the request ids, the expiry timer, the block cache, the id-keyed selection and the error rows the remote layer already had; a second layer would have had to share all of that state through the host. So `remoteLayer` grew, and its position (after grouping, which it keeps out of the way, and before editing) still fits: the new row kinds are claimed where `ROW_REMOTE_ERROR` was.
 
@@ -552,7 +565,7 @@ What arrives from the Worker is a transferred index array; adopting it, the laye
 
 **Keeping the browser from panning.** A pan is decided by the browser from `touch-action` at `touchstart`, long before the long press is known. The layer therefore keeps one non-passive `touchmove` listener on the host for the lifetime of the grid and calls `preventDefault()` only while it is selecting or while `base` carries `data-reordering` (a column drag, `column-menu.ts`) or `data-row-dragging` (a row drag, `row-features.ts`). As long as the first `touchmove` of a sequence is not cancelled, the browser pans as usual and sends `pointercancel`, which ends the pending press. The cost of a non-passive listener is that the browser waits for the main thread before it starts a pan; the handler is two checks. The browser's own long press (`contextmenu` on Android) is taken as the same signal: it starts the range early and is prevented.
 
-**Handles.** After touch input (`coarse`, set from the pointer type of the last press) `afterPaint` places two `div[part=range-handle]` in the body at the corners of the last resolved range (`grid.ranges`, the public getter), with the same region arithmetic as the range overlay: a corner under a pinned region or outside the viewport hides its handle. They are `aria-hidden`, `touch-action: none`, and handle their own `pointerdown` (stopping it), which re-enters *selecting* with the opposite corner as the anchor. The layer is last in `layerFactories` so its `afterPaint` sees the ranges the ranges layer resolved in that paint.
+**Handles.** After touch input (`coarse`, set from the pointer type of the last press) `afterPaint` places two `div[part=range-handle]` in the body at the corners of the last resolved range (`grid.ranges`, the public getter), with the same region arithmetic as the range overlay: a corner under a pinned region or outside the viewport hides its handle. They are `aria-hidden`, `touch-action: none`, and handle their own `pointerdown` (stopping it), which re-enters *selecting* with the opposite corner as the anchor. The layer is last in `LAYER_ORDER` so its `afterPaint` sees the ranges the ranges layer resolved in that paint.
 
 **Header drags.** `column-menu.ts` used to ignore touch. A touch press on a header now creates the same `Drag` with a `hold` timer; `beginDrag()` (shared with the mouse path) runs when it fires or when the browser sends `contextmenu`, and a move before that drops the drag so the browser pans. A hold that ends without a move opens the column menu, after a zero timeout: the compatibility mouse events a browser may still send for the touch would move focus to the header and close the menu.
 
@@ -562,7 +575,7 @@ Tests drive this with real input: `test/input.ts` sends wheel steps (`page.mouse
 
 ## Context menu, find and notes
 
-One layer, `context-find-notes.ts`, made of three parts that are each a module: `context-menu.ts`, `find.ts`, `notes.ts`. They share one line in `layerFactories` and one cell decorator; the layer's `keydown` asks notes, then the menu, then find. Public surface on the element: `contextMenu`, `find`, `notes`; `openContextMenu`, `closeContextMenu`, `openFind`, `closeFind`, `findNext`, `findPrevious`, `showNote`, `editNote`, `closeNote`; events `ae-grid-context-menu`, `ae-grid-context-menu-action`, `ae-grid-find`, `ae-grid-note-change`.
+One layer, `context-find-notes.ts`, made of three parts that are each a module: `context-menu.ts`, `find.ts`, `notes.ts`. They share one line in `LAYER_ORDER` and one cell decorator; the layer's `keydown` asks notes, then the menu, then find. Public surface on the element: `contextMenu`, `find`, `notes`; `openContextMenu`, `closeContextMenu`, `openFind`, `closeFind`, `findNext`, `findPrevious`, `showNote`, `editNote`, `closeNote`; events `ae-grid-context-menu`, `ae-grid-context-menu-action`, `ae-grid-find`, `ae-grid-note-change`.
 
 **Contract additions** (`GridHost`): `addCellDecor(decor)` is the one way to decorate cells: every layer that needs it registers a decorator in `connect`, and the element calls them in layer order (`_decorAll`; with a single decorator it is passed to the renderer as it is). Decorators share attributes of a cell, so they do not write `part`, `aria-description` or `aria-describedby` themselves: `cell-attrs.ts` keeps one piece per owner (`tone`, `pending`, `formula`, `note`, `filter`, `tooltip`; header cells use it too) and writes the attribute from all of them, so a pending mark keeps a tone's part name and a formula error keeps a note's description. `displayText(sourceIndex, col)` is the text a cell displays, which for a renderer column is what its widget shows (`CellsPart.label`); find searches it. `fallbackKey(event, active)` on a layer is asked after every `keydown` declined; `contentVersion`, a counter that moves whenever cell text may have changed (data, formats, an edit, `repaint(true)`), which find compares to know its match list is stale; and `setWorking(on)`, which makes the element report `aria-busy` for work a layer does in slices on the main thread, so the busy layer shows its indicator without knowing about find. Shared helpers that grew: `menu.ts` (`MenuEntry.items` for submenus, `MenuEntry.icon`, a roving tab stop, type-ahead on the label only), `popup.ts` (`role: 'search'`, `persistent`, `alignEnd`, text areas keep the browser's menu), and `clipboard.ts` (the header line is passed through `guardFormula` before it is used for both flavours; the HTML header cells were unguarded before).
 
@@ -734,7 +747,7 @@ The notes part (`notes.ts`) exposes `rowNotes(sourceIndex)` through `GridHost.ro
 
 ## Cell editing
 
-`internal/editing.ts` is a layer (`editingLayer`, in `layerFactories` after grouping and the context menu, find and notes layer; see [The layers together](#the-layers-together)); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
+`internal/editing.ts` is a layer (`editingLayer`, in `LAYER_ORDER` after grouping and the context menu, find and notes layer; see [The layers together](#the-layers-together)); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
 
 ### Column data
 
@@ -791,7 +804,7 @@ Not part of this layer, but found by it: `_setSource()` shows an empty stand-in 
 
 ## Fill, batch editing, richer editors and cell renderers
 
-One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it comes in `layerFactories` after `rangesLayer` and `touchLayer` and before the layers that claim no keys (because the fill handle is placed from the ranges resolved in the same paint, and because no layer before it answers its keys). The element reaches the parts through it (`_sheet`).
+One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it comes in `LAYER_ORDER` after `rangesLayer` and `touchLayer` and before the layers that claim no keys (because the fill handle is placed from the ranges resolved in the same paint, and because no layer before it answers its keys). The element reaches the parts through it (`_sheet`).
 
 ### Fill
 

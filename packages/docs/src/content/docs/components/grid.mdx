@@ -53,6 +53,21 @@ defineAeGrid();
 
 Importing `@aetherui-kit/grid` alone does not register the element, and `defineAll()` from `@aetherui-kit/core` does not include it. No stylesheet is required: the grid works without a theme and follows the `@aetherui-kit/tokens` light and dark themes when they are loaded.
 
+### Smaller bundles
+
+`@aetherui-kit/grid` and `@aetherui-kit/grid/define` load every feature of the grid, about 950 KB minified (314 KB gzip). A page that uses a few of them imports the element from `@aetherui-kit/grid/core`, about 390 KB (113 KB gzip), and adds features one by one, before the first grid is created:
+
+```js
+import { defineAeGrid } from '@aetherui-kit/grid/core';
+import '@aetherui-kit/grid/features/column-menu';
+import '@aetherui-kit/grid/features/grouping';
+defineAeGrid();
+```
+
+The core has rows, columns and virtual scrolling, sorting, `filters` and `quickFilter`, row selection, `view` and the keyboard model. The features are `column-menu`, `advanced-filter`, `side-bar`, `column-groups`, `grouping`, `pivot`, `pagination`, `remote`, `ranges` (with the clipboard and the exports), `touch`, `editing`, `sheet`, `formulas`, `context-find-notes`, `detail`, `pinned-rows`, `spans`, `row-features`, `row-transfer`, `charts`, `status-bar`, `components` and `busy`; `features/all` is all of them. The package README lists what each one adds and its size.
+
+A feature that is not loaded reads as switched off. The first time the page sets its property or calls its method, the grid warns once in the console and names the missing import.
+
 ## Quick start
 
 The grid needs a height. Give the host one (`style="height: 480px"`, a flex or grid track); without one it is `24rem` tall (`--ae-grid-height`). Give it an accessible name with `aria-label` or `aria-labelledby`.

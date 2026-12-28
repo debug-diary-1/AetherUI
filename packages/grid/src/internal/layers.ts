@@ -1,31 +1,14 @@
-import { advancedFilterLayer } from './advanced-filter.js';
-import { busyLayer } from './busy.js';
-import { chartsLayer } from './charts.js';
-import { columnGroupsLayer } from './column-groups.js';
-import { columnMenuLayer } from './column-menu.js';
-import { componentsLayer } from './components-layer.js';
-import { contextFindNotesLayer } from './context-find-notes.js';
-import { detailLayer } from './detail.js';
 import type { GridLayer } from './contracts.js';
-import { editingLayer } from './editing.js';
-import { formulasLayer } from './formulas.js';
-import { groupingLayer } from './grouping.js';
-import { pivotLayer } from './pivot.js';
-import { statusBarLayer } from './status-bar.js';
-import { pinnedRowsLayer } from './pinned-rows.js';
-import { paginationLayer } from './pagination.js';
-import { rangesLayer } from './ranges.js';
-import { remoteLayer } from './remote.js';
-import { rowFeaturesLayer } from './row-features.js';
-import { rowTransferLayer } from './row-transfer.js';
-import { sheetLayer } from './sheet.js';
-import { sideBarLayer } from './side-bar.js';
-import { spansLayer } from './spans.js';
-import { touchLayer } from './touch.js';
 
 /**
  * The feature layers of `<ae-grid>`. Each feature lives in its own module that exports a factory
- * and has ONE line here. A factory is called once per grid instance.
+ * and has ONE line here, with its place in the order. A factory is called once per grid instance.
+ *
+ * The list holds names, not factories, so that this module pulls no feature in. A feature
+ * registers its factory (`registerLayer`) from its entry point under `src/features/`, and the
+ * grid creates the registered ones in the order below (`createLayers`). `src/features/all.ts`
+ * registers every feature; `src/index.ts` and `src/define.ts` import it, so the package's main
+ * entries behave as they always did.
  *
  * THE ORDER IS BEHAVIOUR. `transformView`, `extendQuery`, `keydown`, `pointerdown`, `afterPaint`
  * and the cell decorators (`GridHost.addCellDecor`) run in this order, and the first layer that
@@ -164,28 +147,56 @@ import { touchLayer } from './touch.js';
  * (grouping: from a row to its group or parent row) keeps the key from the layers after it; the
  * grid then calls their `navigated()`, which is how ranges still clears its range.
  */
-export const layerFactories: ReadonlyArray<() => GridLayer> = [
-  pivotLayer, // pivot mode: generated columns and rows, and the header groups above them
-  groupingLayer, // row groups, aggregates, grand total, tree data
-  remoteLayer, // server-side rows: block requests, placeholders, error rows with retry
-  spansLayer, // cell spanning: merged and wide cells; no keys, its paint hook settles the cells first
-  contextFindNotesLayer, // cell context menu, find in grid, cell notes: before F2 is anyone's
-  detailLayer, // master/detail: toggle column, taller rows, nested grid or field list
-  editingLayer, // cell editors, edits, undo and redo
-  columnGroupsLayer, // every header row above the column headers: column groups, pivot keys
-  columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
-  pinnedRowsLayer, // pinned rows: bands above and below the scrolling rows
-  rowTransferLayer, // rows dragged or sent to another grid or element; see INTERNALS "Rows between grids"
-  rowFeaturesLayer, // row drag handles and row moves, conditional formatting, cell tooltips
-  paginationLayer, // pages of local rows or of a server, the pager (Alt+PageDown/PageUp); see INTERNALS "Pagination"
-  rangesLayer, // cell ranges, clipboard, CSV/XLSX export
-  touchLayer, // long-press cell ranges and range handles for touch
-  sheetLayer, // fill handle, batch editing marks, richer editors, cell renderers
-  advancedFilterLayer, // advanced filter (builder, bar) and the row filter by id
-  sideBarLayer, // side bar with the Columns and Filters tool panels
-  chartsLayer, // charts of the rows or the pivot, beside or under the rows; drawn by a module loaded on demand
-  formulasLayer, // calculated columns: the source wrapper, the plan, error descriptions
-  statusBarLayer, // the status bar: it claims nothing and reads what the others left
-  componentsLayer, // page-registered components: header content, status items, overlays
-  busyLayer, // the visible busy indicator while the pipeline works
-];
+export const LAYER_ORDER = [
+  'pivot', // pivot mode: generated columns and rows, and the header groups above them
+  'grouping', // row groups, aggregates, grand total, tree data
+  'remote', // server-side rows: block requests, placeholders, error rows with retry
+  'spans', // cell spanning: merged and wide cells; no keys, its paint hook settles the cells first
+  'context-find-notes', // cell context menu, find in grid, cell notes: before F2 is anyone's
+  'detail', // master/detail: toggle column, taller rows, nested grid or field list
+  'editing', // cell editors, edits, undo and redo
+  'column-groups', // every header row above the column headers: column groups, pivot keys
+  'column-menu', // header menus, filter UI, column reorder/hide/pin, column chooser
+  'pinnedRows', // pinned rows: bands above and below the scrolling rows
+  'row-transfer', // rows dragged or sent to another grid or element; see INTERNALS "Rows between grids"
+  'row-features', // row drag handles and row moves, conditional formatting, cell tooltips
+  'pagination', // pages of local rows or of a server, the pager (Alt+PageDown/PageUp); see INTERNALS "Pagination"
+  'ranges', // cell ranges, clipboard, CSV/XLSX export
+  'touch', // long-press cell ranges and range handles for touch
+  'sheet', // fill handle, batch editing marks, richer editors, cell renderers
+  'advanced-filter', // advanced filter (builder, bar) and the row filter by id
+  'side-bar', // side bar with the Columns and Filters tool panels
+  'charts', // charts of the rows or the pivot, beside or under the rows; drawn by a module loaded on demand
+  'formulas', // calculated columns: the source wrapper, the plan, error descriptions
+  'status-bar', // the status bar: it claims nothing and reads what the others left
+  'components', // page-registered components: header content, status items, overlays
+  'busy', // the visible busy indicator while the pipeline works
+] as const;
+
+/** The name of a feature layer. */
+export type LayerName = (typeof LAYER_ORDER)[number];
+
+const factories = new Map<LayerName, () => GridLayer>();
+
+/**
+ * Make a feature available to grids created from now on. Called by the feature's entry point;
+ * registering a name twice keeps the first factory, as independent bundles may share a page.
+ */
+export function registerLayer(name: LayerName, create: () => GridLayer): void {
+  if (!factories.has(name)) factories.set(name, create);
+}
+
+/** Whether a feature has been registered. */
+export function hasLayer(name: LayerName): boolean {
+  return factories.has(name);
+}
+
+/** One layer per registered feature, in `LAYER_ORDER`. */
+export function createLayers(): GridLayer[] {
+  const layers: GridLayer[] = [];
+  for (const name of LAYER_ORDER) {
+    const create = factories.get(name);
+    if (create) layers.push(create());
+  }
+  return layers;
+}

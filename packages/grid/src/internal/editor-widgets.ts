@@ -13,16 +13,15 @@ import type { EditorSpec, ParseContext, Parsed } from './edit-spec.js';
 import { toIsoDay, toStorable } from './edit-spec.js';
 import {
   MAX_MULTIPLE,
-  MAX_PROVIDED_OPTIONS,
   choiceValue,
   multipleValue,
-  normalizeRichOptions,
   parseRichText,
   richNumberText,
   spin,
   toLocalDateTime,
 } from './editors-spec.js';
 import type { RichOption } from './editors-spec.js';
+import { waiting } from './editor-options.js';
 import { toEpoch } from './format.js';
 import { defaultMsg } from './messages.js';
 
@@ -601,23 +600,6 @@ function dateWidget(ctx: WidgetContext, withTime: boolean): EditorWidget {
 }
 
 // ---------------------------------------------------------------- richSelect: the combobox
-
-/** The combobox that waits for an answer to its options request, per grid element. */
-const waiting = new WeakMap<HTMLElement, { id: string; take(options: RichOption[]): void }>();
-
-/** `grid.provideEditorOptions()`: hand the choices to the editor that asked for them. */
-export function provideOptions(
-  element: HTMLElement,
-  requestId: unknown,
-  options: unknown,
-): boolean {
-  const pending = waiting.get(element);
-  if (!pending || pending.id !== requestId) return false;
-  pending.take(
-    normalizeRichOptions(options, 'provideEditorOptions() options', MAX_PROVIDED_OPTIONS),
-  );
-  return true;
-}
 
 function richSelectWidget(ctx: WidgetContext): EditorWidget {
   const { input, spec, box, host: h, col } = ctx;

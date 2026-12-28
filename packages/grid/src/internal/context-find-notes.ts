@@ -1,6 +1,6 @@
 /**
  * Context menu, find and notes slice: one layer made of three parts (the cell context menu, find
- * in grid, cell notes). They share one place in `layerFactories` and one cell decorator; each
+ * in grid, cell notes). They share one place in `LAYER_ORDER` and one cell decorator; each
  * part is its own module. See INTERNALS.md, "Context menu, find and notes".
  */
 import { contextMenuPart } from './context-menu.js';

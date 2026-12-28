@@ -7,7 +7,6 @@
 import type { MessageKey } from './messages.js';
 import type {
   AeGridAggregate,
-  AeGridChangeSource,
   AeGridFilter,
   AeGridFilters,
   AeGridGroupItem,
@@ -33,25 +32,11 @@ import type { FilterPanel } from './filter-panel.js';
 import { createFilterCell } from './filter-row.js';
 import type { FilterCell, FilterCellHandover } from './filter-row.js';
 import { buildMenu } from './menu.js';
+import { columnUis } from './column-ui.js';
+import type { ColumnUi } from './column-ui.js';
 import type { MenuItems } from './menu.js';
 import { h, openPopup } from './popup.js';
 import type { Popup } from './popup.js';
-
-/** What the element's public methods reach of this layer. */
-export interface ColumnUi {
-  openMenu(columnId: string): void;
-  openFilter(columnId: string): void;
-  openChooser(): void;
-  close(): void;
-  autoSize(columnIds: string[] | undefined, source: AeGridChangeSource): void;
-}
-
-const registry = new WeakMap<HTMLElement, ColumnUi>();
-
-/** The column UI of a grid element, once the grid has rendered. */
-export function columnUi(element: HTMLElement): ColumnUi | undefined {
-  return registry.get(element);
-}
 
 /** Aggregates slice: what the "Aggregate" submenu of a column menu offers. */
 const AGGREGATE_CHOICES: ReadonlyArray<{ fn: AeGridAggregate | null; label: MessageKey }> = [
@@ -978,7 +963,7 @@ export function columnMenuLayer(): GridLayer {
     connect(next) {
       host = next;
       grid = next.element as GridElement;
-      registry.set(grid, api);
+      columnUis.set(grid, api);
       grid.addEventListener('ae-grid-filter', onFilterEvent);
       host.overlay.addEventListener('contextmenu', onContextMenu);
     },
