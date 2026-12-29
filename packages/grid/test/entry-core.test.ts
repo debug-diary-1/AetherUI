@@ -6,6 +6,8 @@ import { expect, fixture, html } from '@open-wc/testing';
 import { defineAeGrid } from '../src/core';
 import type { AeGrid } from '../src/core';
 import { hasLayer, LAYER_ORDER } from '../src/internal/layers';
+import { WORKER_ROW_THRESHOLD } from '../src/internal/pipeline';
+import { pipelineCore, pipelineParts } from '../src/internal/pipeline-core';
 import { expectRulesForRenderedClasses } from './entries/smoke';
 
 defineAeGrid();
@@ -94,6 +96,81 @@ describe('ae-grid core entry', () => {
     await grid.whenIdle();
     expect(grid.getAttribute('aria-rowcount')).to.equal('2');
     expect(warnings).to.deep.equal([]);
+  });
+
+  it('sorts and filters 100,000 rows in its Worker, with no pipeline part of a feature', async () => {
+    // The grouping, pivot and aggregation stages are parts that feature entries register; none
+    // is here, and the Worker is made of the core's own source alone.
+    expect(pipelineParts()).to.deep.equal([]);
+    const n = 100_000;
+    expect(n).to.be.greaterThan(WORKER_ROW_THRESHOLD);
+    const many = Array.from({ length: n }, (_, i) => ({
+      id: `r${i}`,
+      name: `Name ${String((i * 7919) % 1000).padStart(3, '0')}`,
+      amount: (i * 7919) % n,
+    }));
+    // Count the runs that are posted to a Worker: the right rows alone would not tell the
+    // Worker's work from the same work done on the main thread.
+    const post = Worker.prototype.postMessage;
+    let posted = 0;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      posted++;
+      return (post as (...a: unknown[]) => void).apply(this, args);
+    };
+    after(() => {
+      Worker.prototype.postMessage = post;
+    });
+    const grid = await mount({ data: many });
+    grid.sort = [
+      { column: 'name', direction: 'desc' },
+      { column: 'amount', direction: 'asc' },
+    ];
+    grid.filters = { amount: { kind: 'number', op: 'lt', value: 50_000 } };
+    await grid.updateComplete;
+    // Busy while the Worker runs: the work left the main thread.
+    expect(grid.getAttribute('aria-busy')).to.equal('true');
+    await grid.whenIdle();
+    const expected = many
+      .filter((row) => row.amount < 50_000)
+      .sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : a.amount - b.amount))
+      .map((row) => row.id);
+    expect(posted, 'runs posted to the Worker').to.be.greaterThan(0);
+    expect(grid.rowCount).to.equal(expected.length);
+    expect(grid.getRowIds(0, 50)).to.deep.equal(expected.slice(0, 50));
+    expect(grid.getRowIds(expected.length - 50)).to.deep.equal(expected.slice(-50));
+
+    grid.quickFilter = 'name 42 7';
+    await grid.whenIdle();
+    expect(grid.getRowIds()).to.deep.equal(
+      // Every word in some column.
+      expected.filter((id) => {
+        const row = many[Number(id.slice(1))];
+        const cells = [row.id, row.name.toLowerCase(), String(row.amount)];
+        return ['name', '42', '7'].every((word) => cells.some((cell) => cell.includes(word)));
+      }),
+    );
+    // A Worker that failed to start or to run would have warned and fallen back.
+    expect(warnings).to.deep.equal([]);
+  });
+
+  it('filters and sorts a request that names a stage no feature brought', () => {
+    // No layer asks for groups, a tree or a pivot without its feature; a request that does all
+    // the same is answered as if it did not, on the main thread and in the Worker alike.
+    const core = pipelineCore(pipelineParts());
+    core.setColumn('amount', { kind: 'n', type: 'number', data: [3, 1, 2, 5, 4] });
+    const request = {
+      rowCount: 5,
+      filters: [{ col: 'amount', kind: 'number' as const, op: 'lt', a: 5 }],
+      quick: '',
+      quickCols: [],
+      sort: [{ col: 'amount', dir: 1 as const, nullsFirst: false, collation: 'binary' }],
+      locale: 'en',
+    };
+    const plain = core.run(request);
+    expect([...plain.index!]).to.deep.equal([1, 2, 0, 4]);
+    const asked = core.run({ ...request, group: { levels: [], aggs: [] } });
+    expect([...asked.index!]).to.deep.equal([1, 2, 0, 4]);
+    expect(asked.groups).to.equal(undefined);
   });
 
   it('sorts from a header click', async () => {

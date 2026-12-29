@@ -11,6 +11,7 @@ import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import { SUMMARY_ROW, cellValue, formattedText, rawText } from './cell-io.js';
 import { abortable, Slicer } from './chunked.js';
 import { BlockSpans } from './export-extras.js';
+import { PDF_DEFAULT_MAX_PAGES } from './export-limits.js';
 import type { PdfFont } from './pdf-font.js';
 
 // ---------------------------------------------------------------- text
@@ -493,12 +494,7 @@ export const PDF_MIN_SIDE = 144;
 export const PDF_MAX_SIDE = 14400;
 /** Pages a file can be asked to hold at most (`maxPages`); the export stops there and says so. */
 export const PDF_MAX_PAGES = 50_000;
-/**
- * Pages a file holds unless `maxPages` asks for more. A PDF is read and printed: a file of tens
- * of thousands of pages is tens of megabytes and many seconds of work that nobody asked for by
- * choosing "PDF" in a menu over a large table.
- */
-export const PDF_DEFAULT_MAX_PAGES = 2000;
+export { PDF_DEFAULT_MAX_PAGES };
 /**
  * Cells (rows times columns) up to which a file is tagged unless the options say otherwise: the
  * structure is an object per cell, which makes a file about four times as large and twice as
