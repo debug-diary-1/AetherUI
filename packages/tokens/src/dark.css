@@ -635,4 +635,20 @@
   --ae-file-picker-remove-color: #9ca3af;
   --ae-file-picker-remove-color-hover: #f9fafb;
   --ae-file-picker-remove-bg-hover: #374151;
+
+  /* Sidenav */
+  --ae-sidenav-bg: #1f2937;
+  --ae-sidenav-border: 1px solid #374151;
+  --ae-sidenav-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+  --ae-sidenav-backdrop-bg: rgba(0, 0, 0, 0.7);
+  --ae-sidenav-item-color: #d1d5db;
+  --ae-sidenav-item-color-hover: #f9fafb;
+  --ae-sidenav-item-bg-hover: #374151;
+  --ae-sidenav-item-color-current: #c7d2fe;
+  --ae-sidenav-item-bg-current: #312e81;
+  --ae-sidenav-item-marker-color: #818cf8;
+  --ae-sidenav-item-focus-ring: #818cf8;
+  --ae-sidenav-group-color: #9ca3af;
+  --ae-sidenav-badge-bg: #4b5563;
+  --ae-sidenav-badge-color: #f9fafb;
 }

@@ -15,6 +15,7 @@ import { defineAeInput } from './input';
 import { defineAeSelect } from './select';
 import { defineAeTextarea } from './textarea';
 import { defineAeFilePicker } from './file-picker';
+import { defineAeSidenav } from './sidenav';
 import { defineAeBadge } from './badge';
 import { defineAeSpinner } from './spinner';
 import { defineAeSwitch } from './switch';
@@ -44,6 +45,7 @@ export {
   defineAeSelect,
   defineAeTextarea,
   defineAeFilePicker,
+  defineAeSidenav,
   defineAeBadge,
   defineAeSpinner,
   defineAeSwitch,
@@ -74,6 +76,7 @@ export function defineAll() {
   defineAeSelect();
   defineAeTextarea();
   defineAeFilePicker();
+  defineAeSidenav();
   defineAeBadge();
   defineAeSpinner();
   defineAeSwitch();

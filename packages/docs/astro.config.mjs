@@ -91,6 +91,7 @@ export default defineConfig({
             { label: 'Progress', slug: 'components/progress' },
             { label: 'Radio', slug: 'components/radio' },
             { label: 'Select', slug: 'components/select' },
+            { label: 'Sidenav', slug: 'components/sidenav' },
             { label: 'Spinner', slug: 'components/spinner' },
             { label: 'Switch', slug: 'components/switch' },
             { label: 'Tabs', slug: 'components/tabs' },

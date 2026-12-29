@@ -1392,6 +1392,92 @@ CSS parts:
 In agent documents (`@aetherui-kit/agent`):
 - `options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
 
+## `<ae-sidenav>`
+
+A side menu from JSON. On a wide window it is a column with icons and names, or with icons
+only (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.
+
+The button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`
+from `ae-sidenav-toggle` to its `aria-expanded`.
+
+It holds links, not tabs: every item is a tab stop, and Enter follows it. As a dialog it
+keeps the focus inside, closes with Escape, with a click beside it or when an item is
+chosen, and gives the focus back to the button that opened it.
+
+Items may come from a content system. They are text and never HTML; a link is followed only
+for http, https, mailto, tel and the page's own protocol.
+
+Package: `@aetherui-kit/core`
+
+Properties:
+- `collapsed` (boolean, default false): Show icons only (on a wide window)
+- `current` (string, default ''): Id of the item that is open
+- `items` (SidenavItem[], default []): The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement? }`
+- `label` (string, default 'Main'): Accessible name of the navigation
+- `open` (boolean, default false): Whether the menu is shown over the page (on a narrow window)
+
+Events:
+- `ae-sidenav-select` (CustomEvent<{id: string, item: SidenavItem}>): An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
+- `ae-sidenav-toggle` (CustomEvent<{expanded: boolean, overlay: boolean}>): The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint
+
+Slots:
+- `footer`: Content below the items
+- `header`: Content above the items
+- `icon-{id}`: Any element as the icon of the item with that id, in place of its `icon`
+
+CSS parts:
+- `badge`: The badge of an item
+- `base`: The navigation
+- `current`: The item that is open (in addition to `item`)
+- `dialog`: The dialog that holds it on a narrow window
+- `group`: The heading of a group
+- `icon`: The box around an icon
+- `item`: A link or button
+- `label`: The name of an item
+- `list`: A list of items
+
+In agent documents (`@aetherui-kit/agent`):
+- `items` is a list of at most 200 objects `{ id, label, icon?, badge?, disabled?, group?, placement? }`. `icon` is text: SVG path data for a 24 by 24 box (`M4 11l8-7 8 7`), an emoji or one or two characters. `placement` is `start` or `end` (the bottom of the menu). Neighbors with the same `group` stand under it as a heading.
+- A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.
+
+Example agent document:
+
+```json
+{
+  "version": "1",
+  "root": {
+    "component": "ae-sidenav",
+    "id": "main-menu",
+    "props": {
+      "label": "Main",
+      "current": "home",
+      "items": [
+        {
+          "id": "home",
+          "label": "Home",
+          "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z"
+        },
+        {
+          "id": "inbox",
+          "label": "Inbox",
+          "icon": "✉",
+          "badge": 3
+        },
+        {
+          "id": "help",
+          "label": "Help",
+          "icon": "?",
+          "placement": "end"
+        }
+      ]
+    },
+    "actions": {
+      "ae-sidenav-select": "open-page"
+    }
+  }
+}
+```
+
 ## `<ae-spinner>`
 
 A loading spinner component for indicating loading or processing states.

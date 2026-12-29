@@ -20,6 +20,7 @@ const config = {
     '../src/stories/AeSelect.stories.js',
     '../src/stories/AeTextarea.stories.js',
     '../src/stories/AeFilePicker.stories.js',
+    '../src/stories/AeSidenav.stories.js',
     '../src/stories/AeBadge.stories.js',
     '../src/stories/AeSpinner.stories.js',
     '../src/stories/AeSwitch.stories.js',

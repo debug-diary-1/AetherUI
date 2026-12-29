@@ -164,6 +164,7 @@ export const agentUiSchema = {
             "ae-radio",
             "ae-radio-group",
             "ae-select",
+            "ae-sidenav",
             "ae-spinner",
             "ae-switch",
             "ae-tab",
@@ -820,6 +821,28 @@ export const agentUiSchema = {
               },
               "actions": {
                 "$ref": "#/$defs/ae-select.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-sidenav"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-sidenav.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-sidenav.actions"
               }
             }
           }
@@ -13222,6 +13245,96 @@ export const agentUiSchema = {
         }
       }
     },
+    "ae-sidenav.props": {
+      "description": "Properties a document may set on <ae-sidenav>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collapsed": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "badge": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "x-refusedKeys": {
+              "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+            }
+          }
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "open": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-sidenav.actions": {
+      "description": "Events of <ae-sidenav> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-sidenav-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-sidenav-toggle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
     "ae-spinner.props": {
       "description": "Properties a document may set on <ae-spinner>.",
       "type": "object",
@@ -14917,6 +15030,28 @@ export const componentGuide = [
     ],
     "notes": [
       "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+    ]
+  },
+  {
+    "tagName": "ae-sidenav",
+    "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
+    "slots": [
+      {
+        "name": "footer",
+        "description": "Content below the items"
+      },
+      {
+        "name": "header",
+        "description": "Content above the items"
+      },
+      {
+        "name": "icon-{id}",
+        "description": "Any element as the icon of the item with that id, in place of its `icon`"
+      }
+    ],
+    "notes": [
+      "`items` is a list of at most 200 objects `{ id, label, icon?, badge?, disabled?, group?, placement? }`. `icon` is text: SVG path data for a 24 by 24 box (`M4 11l8-7 8 7`), an emoji or one or two characters. `placement` is `start` or `end` (the bottom of the menu). Neighbors with the same `group` stand under it as a heading.",
+      "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
     ]
   },
   {

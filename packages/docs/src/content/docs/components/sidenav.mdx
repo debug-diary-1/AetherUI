@@ -1,0 +1,196 @@
+---
+title: Sidenav
+description: Side menu from JSON, with names, icons only, or a panel over the page on narrow windows. Takes any icon.
+---
+import ComponentExample from '../../../components/ComponentExample.astro';
+
+# Sidenav
+
+A side menu whose content is JSON, so it can come from a file, an API or a content system. On a wide window it is a column with icons and names, or with icons only. On a narrow one it slides in over the page.
+
+## Basic Usage
+
+<ComponentExample
+  title="A menu"
+  description="The content is JSON in an attribute. Icons are SVG path data or an emoji here."
+  code={`<ae-sidenav
+  label="Main"
+  current="home"
+  breakpoint=""
+  items='[
+    { "id": "home", "label": "Home", "href": "#home", "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+    { "id": "inbox", "label": "Inbox", "href": "#inbox", "icon": "✉", "badge": 3 },
+    { "id": "help", "label": "Help", "href": "#help", "icon": "?" }
+  ]'
+></ae-sidenav>`}
+/>
+
+<ComponentExample
+  title="Icons only"
+  description="With collapsed, the names stay for screen readers and as tooltips."
+  code={`<ae-sidenav
+  collapsed
+  label="Main"
+  current="home"
+  breakpoint=""
+  items='[
+    { "id": "home", "label": "Home", "href": "#home", "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+    { "id": "inbox", "label": "Inbox", "href": "#inbox", "icon": "✉", "badge": 3 }
+  ]'
+></ae-sidenav>`}
+/>
+
+## Menu Button
+
+The button belongs to your page, so it can stand anywhere. Call `toggle()` from it. On a wide window that switches between names and icons only; on a narrow one it opens and closes the panel.
+
+```html
+<button id="menu" aria-label="Menu" aria-expanded="true">☰</button>
+<ae-sidenav></ae-sidenav>
+
+<script type="module">
+  const button = document.getElementById('menu');
+  const nav = document.querySelector('ae-sidenav');
+
+  nav.items = await (await fetch('/menu.json')).json();
+  button.addEventListener('click', () => nav.toggle());
+  nav.addEventListener('ae-sidenav-toggle', (event) => {
+    button.setAttribute('aria-expanded', event.detail.expanded);
+    if (!event.detail.overlay) localStorage.setItem('menu', event.detail.expanded);
+  });
+</script>
+```
+
+## Items
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `id` | `string` | Unique in the menu |
+| `label` | `string` | The name |
+| `href` | `string` | Where it leads. Without one the item is a button |
+| `target` | `'_blank'` | Open the link in a new tab |
+| `icon` | see below | The icon. Without one, the first letter of the label |
+| `badge` | `string \| number` | Short text after the name, such as a count |
+| `disabled` | `boolean` | Shown, but cannot be used |
+| `group` | `string` | Neighbors with the same text stand under it as a heading |
+| `placement` | `'start' \| 'end'` | `end` puts the item at the bottom |
+
+Entries without an `id` or `label`, or with an `id` that was used before, are left out. Text is shown as text, never as HTML. Only http, https, mailto, tel and addresses of the page's own protocol are followed; an item with any other `href` is shown as disabled.
+
+## Icons
+
+Use whichever fits the icons you have.
+
+| You have | Write |
+|----------|-------|
+| Line icons (24 by 24) | `"icon": "M4 11l8-7 …"`, the `d` of the SVG path |
+| Solid icons, another box, several paths | `"icon": { "path": ["M…", "M…"], "viewBox": "0 0 20 20", "fill": true }` |
+| An image file | `"icon": { "src": "/icons/home.png" }` |
+| An SVG file that should follow the text color | `"icon": { "src": "/icons/home.svg", "mask": true }` |
+| An emoji or a letter | `"icon": "🏠"` |
+| Names, as a content system stores them | `"icon": "home"`, with `nav.icons = { home: … }` |
+| An icon font or an icon component | A child of the menu with `slot="icon-{id}"` |
+
+A `mask` from another site needs that site to allow it (CORS); a plain `src` does not.
+
+```html
+<ae-sidenav items='[{ "id": "home", "label": "Home", "href": "/" }]'>
+  <i slot="icon-home" class="fa-solid fa-house"></i>
+</ae-sidenav>
+```
+
+## Colors and Sizes
+
+Everything you see is a CSS custom property.
+
+<ComponentExample
+  title="Another look"
+  description="Rounded items, larger icons, other colors and widths."
+  code={`<ae-sidenav
+  label="Styled"
+  current="home"
+  breakpoint=""
+  style="
+    --ae-sidenav-width: 13rem;
+    --ae-sidenav-padding: 0.75rem;
+    --ae-sidenav-gap: 0.25rem;
+    --ae-sidenav-item-padding: 0.75rem;
+    --ae-sidenav-item-border-radius: 0.5rem;
+    --ae-sidenav-item-marker-width: 0;
+    --ae-sidenav-item-color-current: #065f46;
+    --ae-sidenav-item-bg-current: #d1fae5;
+    --ae-sidenav-icon-size: 1.75rem;
+    --ae-sidenav-icon-stroke-width: 2;
+  "
+  items='[
+    { "id": "home", "label": "Home", "href": "#home", "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+    { "id": "inbox", "label": "Inbox", "href": "#inbox", "icon": "✉" }
+  ]'
+></ae-sidenav>`}
+/>
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `--ae-sidenav-width` | `15rem` | Width with names |
+| `--ae-sidenav-width-collapsed` | `4.5rem` | Width with icons only |
+| `--ae-sidenav-width-overlay` | `18rem` | Width over the page, at most 85% of the window |
+| `--ae-sidenav-padding`, `--ae-sidenav-gap` | `1rem 0`, `0` | Space around and between items |
+| `--ae-sidenav-bg`, `--ae-sidenav-border`, `--ae-sidenav-shadow` | theme | The surface |
+| `--ae-sidenav-backdrop-bg` | theme | What covers the page behind the panel |
+| `--ae-sidenav-transition` | `160ms` | Duration of sliding in |
+| `--ae-sidenav-item-height`, `-item-padding`, `-item-gap` | `3rem`, `1.5rem`, `1rem` | Size of an item |
+| `--ae-sidenav-item-font`, `-item-border-radius` | inherited, `0` | Font and rounding of an item |
+| `--ae-sidenav-item-color`, `-item-color-hover`, `-item-color-current` | theme | Text and icon color |
+| `--ae-sidenav-item-bg-hover`, `-item-bg-current` | theme | Background of an item |
+| `--ae-sidenav-item-marker-color`, `-item-marker-width` | theme, `3px` | Line beside the open item |
+| `--ae-sidenav-item-focus-ring` | theme | Focus outline color |
+| `--ae-sidenav-icon-size`, `-icon-color`, `-icon-stroke-width` | `1.5rem`, text color, `1.5` | Icons |
+| `--ae-sidenav-group-color` | theme | Group headings |
+| `--ae-sidenav-badge-bg`, `-badge-color` | theme | Badges |
+
+## API Reference
+
+### Properties
+
+| Property | Attribute | Type | Default | Description |
+|----------|-----------|------|---------|-------------|
+| `items` | `items` | `SidenavItem[]` | `[]` | The entries, as JSON in the attribute |
+| `icons` | `icons` | `Record<string, SidenavIcon>` | `{}` | Icons by name |
+| `current` | `current` | `string` | `''` | Id of the open item. The page sets it |
+| `collapsed` | `collapsed` | `boolean` | `false` | Icons only, on a wide window |
+| `open` | `open` | `boolean` | `false` | Shown over the page, on a narrow window |
+| `breakpoint` | `breakpoint` | `string` | `'48rem'` | At this window width or less it is shown over the page. Empty for never |
+| `label` | `label` | `string` | `'Main'` | Accessible name |
+| `overlay` | none | `boolean` | | Whether the window is narrow (read only). The attribute `overlay` says the same for your CSS |
+| `expanded` | none | `boolean` | | Whether the names can be read (read only) |
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `toggle()` | What a menu button does |
+
+### Events
+
+| Event | Detail | Description |
+|-------|--------|-------------|
+| `ae-sidenav-select` | `{ id: string, item: SidenavItem }` | An item was chosen. `preventDefault()` keeps a link from being followed, for an app with its own router |
+| `ae-sidenav-toggle` | `{ expanded: boolean, overlay: boolean }` | Opened, closed, collapsed or expanded, or the window crossed the breakpoint |
+
+### Slots
+
+| Slot | Description |
+|------|-------------|
+| `header`, `footer` | Content above and below the items |
+| `icon-{id}` | Any element as the icon of that item |
+
+### CSS Parts
+
+`base`, `dialog`, `list`, `group`, `item`, `current`, `icon`, `label`, `badge`.
+
+## Accessibility
+
+- The menu is a labelled `nav` with lists of links. Each item is a tab stop, and the open one has `aria-current="page"`.
+- With icons only, the names stay as accessible names and as tooltips.
+- Over the page it is a native modal dialog: it keeps the focus inside, closes with Escape, and gives the focus back.
+- The panel does not slide when the person prefers less motion.

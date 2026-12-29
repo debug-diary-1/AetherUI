@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `@aetherui-kit/core`: `<ae-sidenav>` (`@aetherui-kit/core/sidenav`), a side menu whose content is JSON, so it can come from a file, an API or a content system. On a wide window it is a column with names or with icons only (`collapsed`); at `breakpoint` and below it slides in over the page as a native dialog. An item takes an icon as a name from `icons`, SVG path data, an emoji, `{ path, viewBox, fill }` or `{ src, mask }`, and `slot="icon-{id}"` takes any element. Sizes and colors are CSS custom properties. `ae-sidenav-select` can be canceled for an app with its own router. Links other than http, https, mailto, tel and the page's own protocol are not followed.
+
 ### Removed
 - `@aetherui-kit/datatable` (`<ae-datatable>`) is removed from the repository. Its last version on npm, 0.1.0, is deprecated; use `@aetherui-kit/grid` (`<ae-grid>`). The grid's docs page has a table that maps the data table's properties and events to the grid's.
 

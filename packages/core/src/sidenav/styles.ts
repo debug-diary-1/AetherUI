@@ -1,0 +1,247 @@
+import { css } from 'lit';
+
+/**
+ * Side navigation styles.
+ *
+ * The width changes at once and is not animated: that would lay out the whole page again in
+ * every frame. Only the panel over the page slides, with a transform.
+ */
+export const sidenavStyles = css`
+  :host {
+    display: block;
+    box-sizing: border-box;
+  }
+
+  :host([hidden]) {
+    display: none;
+  }
+
+  .base {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ae-sidenav-gap, 0);
+    box-sizing: border-box;
+    width: var(--ae-sidenav-width, 15rem);
+    height: 100%;
+    padding: var(--ae-sidenav-padding, 1rem 0);
+    overflow: hidden auto;
+    border-inline-end: var(--ae-sidenav-border, 1px solid currentColor);
+    background: var(--ae-sidenav-bg, transparent);
+  }
+
+  .base.compact {
+    width: var(--ae-sidenav-width-collapsed, 4.5rem);
+  }
+
+  .end {
+    margin-top: auto;
+  }
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ae-sidenav-gap, 0);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .group {
+    margin-top: 1rem;
+  }
+
+  .heading {
+    display: block;
+    padding: 0.25rem var(--ae-sidenav-item-padding, 1.5rem);
+    overflow: hidden;
+    color: var(--ae-sidenav-group-color, inherit);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--ae-sidenav-item-gap, 1rem);
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--ae-sidenav-item-height, 3rem);
+    padding: 0.5rem var(--ae-sidenav-item-padding, 1.5rem);
+    border: 0;
+    border-radius: var(--ae-sidenav-item-border-radius, 0);
+    background: none;
+    color: var(--ae-sidenav-item-color, inherit);
+    font: var(--ae-sidenav-item-font, inherit);
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .item:hover {
+    background: var(--ae-sidenav-item-bg-hover, none);
+    color: var(--ae-sidenav-item-color-hover, var(--ae-sidenav-item-color, inherit));
+  }
+
+  .item:focus-visible {
+    outline: 2px solid var(--ae-sidenav-item-focus-ring, currentColor);
+    outline-offset: -2px;
+  }
+
+  .item[aria-current] {
+    background: var(--ae-sidenav-item-bg-current, none);
+    color: var(--ae-sidenav-item-color-current, inherit);
+  }
+
+  .item[aria-current]::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--ae-sidenav-item-marker-width, 3px);
+    background: var(--ae-sidenav-item-marker-color, currentColor);
+  }
+
+  .item:disabled {
+    background: none;
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--ae-sidenav-icon-size, 1.5rem);
+    height: var(--ae-sidenav-icon-size, 1.5rem);
+    color: var(--ae-sidenav-icon-color, inherit);
+  }
+
+  .icon img,
+  .drawing,
+  .mask,
+  ::slotted([slot^='icon-']) {
+    display: block;
+    box-sizing: border-box;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  .icon img,
+  .drawing,
+  .mask {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .drawing {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--ae-sidenav-icon-stroke-width, 1.5);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .drawing.filled {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .mask {
+    background: currentColor;
+    -webkit-mask: center / contain no-repeat;
+    mask: center / contain no-repeat;
+  }
+
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .badge {
+    flex: none;
+    padding: 0 0.375rem;
+    border-radius: 999px;
+    background: var(--ae-sidenav-badge-bg, none);
+    color: var(--ae-sidenav-badge-color, inherit);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+  }
+
+  /* Icons only: the names leave the screen and stay for a screen reader. */
+  .compact .item {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .compact .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .compact .badge {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-end: 0.5rem;
+  }
+
+  .compact .heading {
+    height: 1px;
+    margin: 0 0.75rem 0.5rem;
+    padding: 0;
+    background: var(--ae-sidenav-group-color, currentColor);
+    color: transparent;
+    opacity: 0.4;
+  }
+
+  dialog {
+    width: min(var(--ae-sidenav-width-overlay, 18rem), 85vw);
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    inset-inline: 0 auto;
+    border: 0;
+    background: var(--ae-sidenav-bg, Canvas);
+    box-shadow: var(--ae-sidenav-shadow, none);
+    color: inherit;
+  }
+
+  dialog .base {
+    width: 100%;
+  }
+
+  dialog::backdrop {
+    background: var(--ae-sidenav-backdrop-bg, rgb(0 0 0 / 0.5));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog[open] {
+      animation: slide-in var(--ae-sidenav-transition, 160ms) ease-out;
+    }
+
+    dialog[open]:dir(rtl) {
+      animation-name: slide-in-rtl;
+    }
+  }
+
+  @keyframes slide-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+
+  @keyframes slide-in-rtl {
+    from {
+      transform: translateX(100%);
+    }
+  }
+`;

@@ -11025,6 +11025,102 @@ export const componentCatalog = [
     ]
   },
   {
+    "tagName": "ae-sidenav",
+    "properties": [
+      {
+        "name": "collapsed",
+        "attribute": "collapsed",
+        "type": "boolean"
+      },
+      {
+        "name": "current",
+        "attribute": "current",
+        "type": "string"
+      },
+      {
+        "name": "items",
+        "attribute": "items",
+        "type": "SidenavItem[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "badge": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "x-refusedKeys": {
+              "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+            }
+          }
+        }
+      },
+      {
+        "name": "label",
+        "attribute": "label",
+        "type": "string"
+      },
+      {
+        "name": "open",
+        "attribute": "open",
+        "type": "boolean"
+      }
+    ],
+    "events": [
+      {
+        "name": "ae-sidenav-select",
+        "type": "CustomEvent<{id: string, item: SidenavItem}>"
+      },
+      {
+        "name": "ae-sidenav-toggle",
+        "type": "CustomEvent<{expanded: boolean, overlay: boolean}>"
+      }
+    ],
+    "hostOnly": {
+      "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
+      "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page."
+    }
+  },
+  {
     "tagName": "ae-spinner",
     "properties": [
       {
