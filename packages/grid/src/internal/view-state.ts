@@ -7,7 +7,7 @@ import type {
   AeGridSortItem,
 } from '../types.js';
 import type { ColumnModel } from './columns.js';
-import { MAX_COLUMNS } from './columns.js';
+import { MAX_COLUMNS } from './column-limits.js';
 import { normalizeCustomFilter } from './custom-filter.js';
 import { toEpoch } from './format.js';
 import { describe, warn } from './warn.js';

@@ -161,6 +161,11 @@ jobs:
         run: NODE_OPTIONS='--max-old-space-size=4096' pnpm build
         timeout-minutes: 15
 
+      # After the build: imports between workspace packages resolve through `exports`, to built files.
+      - name: Check dependency rules
+        run: pnpm deps:check
+        timeout-minutes: 5
+
       - name: Typecheck generated React declarations
         run: pnpm typecheck:react
 

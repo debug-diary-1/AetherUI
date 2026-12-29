@@ -371,7 +371,9 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   const element = await source('ae-grid.ts');
   const { limits } = gridContract;
 
-  assert.ok(limits.maxColumns <= constant(columns, 'MAX_COLUMNS'));
+  assert.ok(
+    limits.maxColumns <= constant(await source('internal/column-limits.ts'), 'MAX_COLUMNS'),
+  );
   assert.ok(limits.minColumnWidth >= constant(columns, 'MIN_WIDTH'));
   assert.ok(limits.maxColumnWidth <= constant(columns, 'MAX_WIDTH'));
   assert.ok(limits.maxNameLength <= constant(columns, 'MAX_TEXT'));
@@ -893,7 +895,7 @@ test("second-wave limits for agent documents are exactly the grid's", async () =
       : number(terms[0]) - number(terms[2]);
   };
   const { limits } = gridContract;
-  const MAX_COLUMNS = constant(await source('columns.ts'), 'MAX_COLUMNS');
+  const MAX_COLUMNS = constant(await source('column-limits.ts'), 'MAX_COLUMNS');
 
   const pivot = await source('pivot.ts');
   assert.equal(limits.maxPivotRows, constant(pivot, 'MAX_PIVOT_ROWS'));

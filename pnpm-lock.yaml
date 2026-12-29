@@ -343,6 +343,9 @@ importers:
       concurrently:
         specifier: 'catalog:'
         version: 10.1.0
+      detangle:
+        specifier: 0.4.0
+        version: 0.4.0
       http-server:
         specifier: 'catalog:'
         version: 14.1.1(debug@4.4.3(supports-color@11.0.0))(supports-color@11.0.0)
@@ -4500,6 +4503,60 @@ packages:
   destroy@1.2.0:
     resolution: {integrity: sha512-2sJGJTaXIIaR1w4iJSNoN0hnMY7Gpc/n8D4qSCJw8QqFWXf7cuAgnEHxBpweaVcPevC2l3KpjYCx3NypQQgaJg==}
     engines: {node: '>= 0.8', npm: 1.2.8000 || >= 1.4.16}
+
+  detangle-darwin-arm64@0.4.0:
+    resolution: {integrity: sha512-cNVhKOje8Ayg4CY4GC/Rq6h+z1bx+4FT0ixo32d5M7AKwlucv9yUCKKnBHDdw9jj8wTttQowuIRLxMw6khG2Bw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  detangle-darwin-x64@0.4.0:
+    resolution: {integrity: sha512-v10bYyPiiZqNs456BcC0tbLIsNQIFn7Q3lThrDgtothG4F+srfAY0Jy7KpflyvcW9cgpdeQvm6uGv14JX33dvw==}
+    cpu: [x64]
+    os: [darwin]
+
+  detangle-linux-arm64-gnu@0.4.0:
+    resolution: {integrity: sha512-5aTygLb5WGrOU3exYKuTlX/TNpiKFL8zfgQqLfyo2lBvkyzad8hjtBSr4rvYjBBJvKuUCl8EQqz/gj9C2gHPQw==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  detangle-linux-arm64-musl@0.4.0:
+    resolution: {integrity: sha512-sp1kJTOnjsiqvDsnVlNuzmeZ1AOoKVAT4xBc60YAFA28GyXHN9ME7RitKGNsSEXWo7QzTFxNQMhVi0vIcSREWQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  detangle-linux-x64-gnu@0.4.0:
+    resolution: {integrity: sha512-K0k4at0PM80uqT1e75Ja4wtLw0SKpFizQkeSWOyS28/kdVBG8WxW79ajD5B2vzgfeaEPiFgCrtPzTCnQ8tYySQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  detangle-linux-x64-musl@0.4.0:
+    resolution: {integrity: sha512-5CZsR7HgKuhgIbu3xE6p50+ov66ixHptYzL8cFVZvt0Z+Wx24fEytQfcwJ4is5KvH00ovMBwDG2pPritnM11+Q==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  detangle-windows-arm64@0.4.0:
+    resolution: {integrity: sha512-VC6aWAmH5+CX63cMnTDEf9hErn2sbCOrkx0f6B9grLSrGy5sOXYfTwLHTTQmCOcw3CRZ+B+De/CyiBPYVN6uwg==}
+    cpu: [arm64]
+    os: [win32]
+
+  detangle-windows-x64@0.4.0:
+    resolution: {integrity: sha512-KXGf+CUDa/SZ/1r2WNF4EJtkgi8tBx3USgDjU9pnIVIWgyVD4GkqJ0M8ZuCHKJJbDsWgpfL9DldNXgwwcq9gIA==}
+    cpu: [x64]
+    os: [win32]
+
+  detangle@0.4.0:
+    resolution: {integrity: sha512-jhfvzo+XQb8b7UVkD7nAFHK9uf4HtUZLVnRo7VXo5vmNhGmLrgUJkHzdde2y0XBYfDB6yQl41HYrnahm1LwyWQ==}
+    engines: {node: '>=18'}
+    hasBin: true
+    peerDependencies:
+      eslint: '>=9'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
@@ -10818,6 +10875,41 @@ snapshots:
   destr@2.0.5: {}
 
   destroy@1.2.0: {}
+
+  detangle-darwin-arm64@0.4.0:
+    optional: true
+
+  detangle-darwin-x64@0.4.0:
+    optional: true
+
+  detangle-linux-arm64-gnu@0.4.0:
+    optional: true
+
+  detangle-linux-arm64-musl@0.4.0:
+    optional: true
+
+  detangle-linux-x64-gnu@0.4.0:
+    optional: true
+
+  detangle-linux-x64-musl@0.4.0:
+    optional: true
+
+  detangle-windows-arm64@0.4.0:
+    optional: true
+
+  detangle-windows-x64@0.4.0:
+    optional: true
+
+  detangle@0.4.0:
+    optionalDependencies:
+      detangle-darwin-arm64: 0.4.0
+      detangle-darwin-x64: 0.4.0
+      detangle-linux-arm64-gnu: 0.4.0
+      detangle-linux-arm64-musl: 0.4.0
+      detangle-linux-x64-gnu: 0.4.0
+      detangle-linux-x64-musl: 0.4.0
+      detangle-windows-arm64: 0.4.0
+      detangle-windows-x64: 0.4.0
 
   detect-libc@2.1.2: {}
 

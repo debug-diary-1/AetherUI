@@ -183,6 +183,7 @@ test('the publish workflow gates publishing on isolated release checks', async (
   for (const command of [
     'pnpm format:check',
     'pnpm lint',
+    'pnpm deps:check',
     'pnpm typecheck',
     'pnpm test',
     'pnpm check:agent-artifacts',
