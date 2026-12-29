@@ -10,7 +10,7 @@ Status of the open-source launch under **github.com/debug-diary-1/AetherUI**. It
 - [x] All repo/docs URLs point at `debug-diary-1/AetherUI`; docs at `https://debug-diary-1.github.io/AetherUI/docs/`, Storybook at `/storybook/`, playground at `https://aetherui-seven.vercel.app/playground/`
 - [x] Issue templates (bug, feature, accessibility, component request), PR template, Dependabot config
 - [x] Package metadata: `publishConfig`, `files`, `exports`, types, keywords, `repository`, LICENSE and README on all **6** publishable packages (`core`, `tokens`, `datatable`, `accordion`, `agent`, `mcp`)
-- [x] CI (`ci.yml`): oxlint → theme validation → tests → build → Storybook build/tests → Chromatic; green on `main`
+- [x] CI (`ci.yml`): parallel jobs for checks and unit tests, browser engines, packages, and Storybook/end-to-end/Chromatic, gated by the required `test` job; green on `main`
 - [x] `deploy.yml` builds docs (with `DOCS_SITE`/`DOCS_BASE` for the `/AetherUI/` prefix) + Storybook and deploys both to GitHub Pages; the racing `deploy-storybook.yml` was removed
 - [x] `publish.yml` publishes tokens → core → accordion → datatable → grid → agent → mcp with provenance, via npm **Trusted Publishing (OIDC)** — no long-lived token in the repo
 - [x] All GitHub Actions pinned to full commit SHAs; workflows declare least-privilege `permissions`; the publishing job restores no dependency caches

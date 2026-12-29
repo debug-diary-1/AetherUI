@@ -733,34 +733,18 @@ pnpm build-storybook
 
 **File**: `.github/workflows/ci.yml`
 
-```yaml
-jobs:
-  test:
-    steps:
-      # 1. Unit Tests
-      - name: Run Unit Tests
-        run: pnpm test
+The jobs run side by side; `.github/actions/setup` holds the set-up they share.
 
-      # 2. Build
-      - name: Build Packages
-        run: pnpm build
+| Job         | What it runs                                                                            |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `changes`   | Decides whether the change can affect the `browsers` and `storybook` jobs               |
+| `checks`    | Lint, typecheck, theme validation, generated artifacts, release contracts, unit tests   |
+| `browsers`  | Core coverage thresholds; core tests in Chromium, Firefox and WebKit                    |
+| `packages`  | Build, React declarations, agent evals, package contents, packed consumers, audit       |
+| `storybook` | Storybook build and tests, end-to-end flows, Chromatic                                   |
+| `test`      | The required check: passes when every job passed, or was left out by `changes`          |
 
-      # 3. Storybook Build
-      - name: Build Storybook
-        run: pnpm build-storybook
-
-      # 4. Storybook Tests
-      - name: Run Storybook Tests
-        run: pnpm test:storybook:ci
-
-      # 5. E2E Visual Tests
-      - name: Run E2E Tests
-        run: pnpm test:e2e
-
-      # 6. Upload Artifacts
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-```
+A pull request that touches only prose and repository settings skips `browsers` and `storybook`.
 
 ### Quality Gates
 

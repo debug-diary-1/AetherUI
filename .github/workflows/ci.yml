@@ -16,67 +16,45 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  NODE_VERSION: '24'
-
 jobs:
-  test:
+  # Which jobs this change can affect. A pull request that touches only prose and repository
+  # settings skips the browser-engine and Storybook jobs; every other change, and every push to
+  # main, runs all of them. The checks and packages jobs always run: they read documentation.
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      browser-jobs: ${{ steps.scope.outputs.browser-jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          # The merge commit of a pull request and its first parent, the base branch.
+          fetch-depth: 2
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Decide which jobs run
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = "pull_request" ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            echo "$files"
+            other="$(printf '%s\n' "$files" | grep -vE '^([^/]+\.md|LICENSE|docs/.*|adr/.*|context-doc/.*|\.github/(ISSUE_TEMPLATE/.*|PULL_REQUEST_TEMPLATE\.md|dependabot\.yml|CODEOWNERS))$' || true)"
+            if [ -n "$files" ] && [ -z "$other" ]; then run=false; fi
+          fi
+          echo "browser-jobs=$run" >> "$GITHUB_OUTPUT"
+          echo "Browser-engine and Storybook jobs run: $run"
+
+  # Static checks and every package's unit tests.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: ./.github/actions/setup
         with:
-          run_install: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
-
-      - name: Setup pnpm cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Cache Turbo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: .turbo
-          # One entry per commit. A cache entry is never written again once its key exists, so a
-          # key without the commit kept the first run's results for good and every later run
-          # missed. Restoring the newest entry lets Turbo skip the tasks of packages whose files
-          # did not change.
-          key: turbo-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Get Playwright version
-        id: playwright-version
-        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> $GITHUB_OUTPUT
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+          turbo-cache: checks
+          browsers: chromium
 
       - name: Run lint
         run: pnpm lint
@@ -118,6 +96,19 @@ jobs:
         run: NODE_OPTIONS='--max-old-space-size=2048' pnpm test
         timeout-minutes: 15
 
+  # Core's coverage thresholds, and its tests in Chromium, Firefox and WebKit.
+  browsers:
+    needs: changes
+    if: needs.changes.outputs.browser-jobs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: browsers
+          browsers: chromium firefox webkit
+
       - name: Enforce core coverage thresholds
         run: pnpm test:coverage
         timeout-minutes: 10
@@ -155,6 +146,17 @@ jobs:
           name: codecov-aetherui
           fail_ci_if_error: true
 
+  # What gets published: the builds, their contents, and consumers installing the tarballs.
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: packages
+          browsers: chromium
+
       - name: Run build
         run: NODE_OPTIONS='--max-old-space-size=4096' pnpm build
         timeout-minutes: 15
@@ -174,6 +176,22 @@ jobs:
 
       - name: Audit production dependencies
         run: pnpm audit:prod
+
+  # Storybook, its interaction tests, the end-to-end flows and the visual tests.
+  storybook:
+    needs: changes
+    if: needs.changes.outputs.browser-jobs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Chromatic compares against the history of the branch.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: storybook
+          browsers: chromium
 
       - name: Build Storybook
         run: pnpm build-storybook
@@ -207,3 +225,26 @@ jobs:
         run: pnpm chromatic
         env:
           CHROMATIC_PROJECT_TOKEN: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+
+  # The one required check. It passes when every job above passed, or was left out by `changes`.
+  test:
+    if: always()
+    needs: [changes, checks, browsers, packages, storybook]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BROWSER_JOBS: ${{ needs.changes.outputs.browser-jobs }}
+          CHECKS: ${{ needs.checks.result }}
+          BROWSERS: ${{ needs.browsers.result }}
+          PACKAGES: ${{ needs.packages.result }}
+          STORYBOOK: ${{ needs.storybook.result }}
+        run: |
+          echo "changes=$CHANGES checks=$CHECKS browsers=$BROWSERS packages=$PACKAGES storybook=$STORYBOOK"
+          [ "$CHANGES" = "success" ] && [ "$CHECKS" = "success" ] && [ "$PACKAGES" = "success" ] || exit 1
+          if [ "$BROWSER_JOBS" = "true" ]; then
+            [ "$BROWSERS" = "success" ] && [ "$STORYBOOK" = "success" ] || exit 1
+          else
+            [ "$BROWSERS" = "skipped" ] && [ "$STORYBOOK" = "skipped" ] || exit 1
+          fi

@@ -139,16 +139,29 @@ test('the publish workflow installs all browsers before running release checks',
 
 test('CI executes the release-contract guards', async () => {
   const workflow = await read('.github/workflows/ci.yml');
-  const job = workflowJobs(workflow).find((candidate) =>
-    candidate.steps.some((step) => step.name === 'Run release contract tests'),
-  );
-  assert.ok(job, 'no CI job runs the release contract tests');
+  const jobs = workflowJobs(workflow);
+  // The branch rule requires the check named `test`. Each guard has to sit in a job that `test`
+  // waits for, or a failing guard would not block a merge.
+  const gate = jobs.find((candidate) => candidate.name === 'test');
+  assert.ok(gate, 'no CI job is named test');
+  assert.match(gate.body, /^\s*if: always\(\)$/m, 'the gate must run when a job it needs failed');
+  const needed = gate.body
+    .match(/needs:\s*\[([^\]]+)\]/)?.[1]
+    .split(',')
+    .map((n) => n.trim());
+  assert.ok(needed, 'the gate lists no jobs');
   for (const [name, command] of [
     ['Run release contract tests', /run: pnpm test:release-contracts/],
     ['Typecheck generated React declarations', /run: pnpm typecheck:react/],
     ['Verify generated agent artifacts', /run: pnpm check:agent-artifacts/],
   ]) {
-    assert.match(job.steps.find((step) => step.name === name)?.body ?? '', command, String(name));
+    const job = jobs.find((candidate) => candidate.steps.some((step) => step.name === name));
+    assert.ok(job, `no CI job has the step: ${name}`);
+    assert.match(job.steps.find((step) => step.name === name).body, command, name);
+    assert.ok(needed.includes(job.name), `the gate does not wait for the job with: ${name}`);
+    // Only the jobs behind the `changes` filter may be skipped; a guard must never be.
+    assert.doesNotMatch(job.body, /^\s*if:.*browser-jobs/m, `${name} can be skipped`);
+    assert.match(gate.steps.at(-1).run, new RegExp(`\\$${job.name.toUpperCase()}" = "success"`));
   }
 });
 
