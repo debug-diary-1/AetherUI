@@ -40,8 +40,6 @@ The grid also has pivot tables, a status bar, server-side rows, master/detail, p
 
 **Not yet supported** includes a cell that spans rows and columns at once, text shaping and bidirectional reordering in PDF files (Arabic joining, Indic and Thai clusters; other scripts need a font handed over by the page), text wrapping with automatic row heights, more than two conditions per column filter (the advanced filter takes any number), and a total row for tree data; the package README has the whole list, and a table of the features that do not work together.
 
-For a small table with cells drawn by a function of the page and a toolbar of its own, use \`<ae-datatable>\` from \`@aetherui-kit/datatable\`.
-
 The full reference is the [package README](${README}).
 `,
       },

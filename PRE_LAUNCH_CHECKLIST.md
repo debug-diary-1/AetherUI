@@ -4,15 +4,15 @@ Status of the open-source launch under **github.com/debug-diary-1/AetherUI**. It
 
 ## ✅ Done in-repo
 
-- [x] LICENSE (MIT) at root and inside every publishable package (`core`, `tokens`, `accordion`, `datatable`)
+- [x] LICENSE (MIT) at root and inside every publishable package (`core`, `tokens`, `accordion`)
 - [x] README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, STANDARDS, ARCHITECTURE
 - [x] Security reports go to GitHub private vulnerability reporting (no email dependency)
 - [x] All repo/docs URLs point at `debug-diary-1/AetherUI`; docs at `https://debug-diary-1.github.io/AetherUI/docs/`, Storybook at `/storybook/`, playground at `https://aetherui-seven.vercel.app/playground/`
 - [x] Issue templates (bug, feature, accessibility, component request), PR template, Dependabot config
-- [x] Package metadata: `publishConfig`, `files`, `exports`, types, keywords, `repository`, LICENSE and README on all **6** publishable packages (`core`, `tokens`, `datatable`, `accordion`, `agent`, `mcp`)
+- [x] Package metadata: `publishConfig`, `files`, `exports`, types, keywords, `repository`, LICENSE and README on all **6** publishable packages (`core`, `tokens`, `accordion`, `grid`, `agent`, `mcp`)
 - [x] CI (`ci.yml`): parallel jobs for checks and unit tests, browser engines, packages, and Storybook/end-to-end/Chromatic, gated by the required `test` job; green on `main`
 - [x] `deploy.yml` builds docs (with `DOCS_SITE`/`DOCS_BASE` for the `/AetherUI/` prefix) + Storybook and deploys both to GitHub Pages; the racing `deploy-storybook.yml` was removed
-- [x] `publish.yml` publishes tokens → core → accordion → datatable → grid → agent → mcp with provenance, via npm **Trusted Publishing (OIDC)** — no long-lived token in the repo
+- [x] `publish.yml` publishes tokens → core → accordion → grid → agent → mcp with provenance, via npm **Trusted Publishing (OIDC)** — no long-lived token in the repo
 - [x] All GitHub Actions pinned to full commit SHAs; workflows declare least-privilege `permissions`; the publishing job restores no dependency caches
 - [x] No secrets / `.env` files in the repo or history; published packages depend only on `lit`
 - [x] `pnpm lint`, `pnpm format:check`, `pnpm build`, `pnpm test` pass locally
@@ -50,7 +50,7 @@ Dry-run what will ship:
 
 ```bash
 pnpm build
-for p in tokens core accordion datatable grid agent mcp; do (cd packages/$p && pnpm pack --dry-run); done
+for p in tokens core accordion grid agent mcp; do (cd packages/$p && pnpm pack --dry-run); done
 ```
 
 ## 🔲 First release (v0.1.0)

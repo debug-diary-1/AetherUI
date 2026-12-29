@@ -21,7 +21,6 @@
   "dependencies": {
     "@aetherui-kit/agent": "workspace:*",
     "@aetherui-kit/core": "workspace:*",
-    "@aetherui-kit/datatable": "workspace:*",
     "@aetherui-kit/grid": "workspace:*",
     "@aetherui-kit/tokens": "workspace:*"
   },

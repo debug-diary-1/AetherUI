@@ -1,12 +1,12 @@
 # Releasing AetherUI
 
-A release consists of seven packages: `@aetherui-kit/tokens`, `@aetherui-kit/core`, `@aetherui-kit/accordion`, `@aetherui-kit/datatable`, `@aetherui-kit/grid`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp`. `@aetherui-kit/datatable` is deprecated in favour of the grid: it gets fixes only, and leaves the list once it is removed. Publish in that order so internal dependencies are available first.
+A release consists of six packages: `@aetherui-kit/tokens`, `@aetherui-kit/core`, `@aetherui-kit/accordion`, `@aetherui-kit/grid`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp`. `@aetherui-kit/datatable` was removed from the repository; its last version on npm, 0.1.0, is deprecated in favour of the grid. Publish in that order so internal dependencies are available first.
 
 ## First public release
 
 Complete the account setup before tagging a release:
 
-1. Confirm ownership of the `@aetherui-kit` npm scope and publishing access for all seven packages. Log in with `npm login`, then verify with `npm whoami`. Never commit credentials.
+1. Confirm ownership of the `@aetherui-kit` npm scope and publishing access for all six packages. Log in with `npm login`, then verify with `npm whoami`. Never commit credentials.
 2. Make the GitHub repository public when the source and its history are ready to share. Run a history scan first: `gitleaks git --log-opts='--all' --redact`. Check licensing and package contents as part of the release checks below.
 3. Enable private vulnerability reporting in GitHub's repository security settings and verify the link in `SECURITY.md` from an external account. Confirm the maintainer receives notifications.
 4. Verify GitHub Actions can start jobs. If a check says the job could not start because of billing or a spending limit, resolve that in account settings before relying on CI.
@@ -33,7 +33,7 @@ The audit gate fails on high or critical findings. Review lower-severity finding
 
 1. Bump the version of each package whose published contents change; leave unchanged packages at their published versions. Update `CHANGELOG.md` with the release date and actual behavior changes. Keep workspace dependency ranges valid and refresh the lockfile with pnpm.
 2. Run the release checks against the intended commit and obtain a green CI result on that commit.
-3. Confirm all seven packages have npm trusted publishing configured. The tag-triggered workflow publishes each package whose version is not yet on npm and skips the rest.
+3. Confirm all six packages have npm trusted publishing configured. The tag-triggered workflow publishes each package whose version is not yet on npm and skips the rest.
 4. Tag the reviewed commit using `v<version>`, matching the changelog release heading, and push the tag. `.github/workflows/publish.yml` rebuilds from a clean checkout, runs the full release gate in a separate job with read-only permissions, then rebuilds from the committed lockfile in the OIDC publishing job and publishes with provenance. The publishing job does not consume artifacts or caches from the verification job.
 5. Check the registry versions of the released packages and test a fresh application installed from npm, including React event delivery and the MCP executable. Packed-consumer tests verify local tarballs; they cannot prove the registry publication succeeded.
 6. Publish release notes and confirm the public docs and Storybook URLs show the actual sites.

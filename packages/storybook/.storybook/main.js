@@ -40,9 +40,6 @@ const config = {
     '../src/stories/AeGridFiles.stories.js',
     '../src/stories/AeGridServer.stories.js',
     '../src/stories/AeGridComponents.stories.js',
-    // Exclude data table stories temporarily as they had dependency issues
-    // '../src/stories/AeDataTable.stories.js',
-    // '../src/stories/AeDataTableComplete.stories.js',
   ],
 
   addons: [

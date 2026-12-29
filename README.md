@@ -113,7 +113,6 @@ See the [component docs](https://debug-diary-1.github.io/AetherUI/docs/component
 |---------|------------|
 | **`@aetherui-kit/core`** | The 25 components above, plus generated React 19 JSX types |
 | **`@aetherui-kit/tokens`** | Design tokens and the light / dark / minimal themes |
-| **`@aetherui-kit/datatable`** | Deprecated: sortable, selectable data table. Use `@aetherui-kit/grid` |
 | **`@aetherui-kit/grid`** | Windowed data grid (`<ae-grid>`) for large tables: sorting, filtering, grouping, pivot, tree data, server-side rows (also grouped, as a tree, pivoted or paged by the server), master/detail, pinned rows, column groups, pagination, charts and sparklines, merged cells, cell editing with batch edits and a fill handle, calculated columns, cell displays (badges, bars, links, buttons), a cell menu, find, cell notes, an advanced filter, a side bar, cell ranges, CSV/XLSX/PDF export, and components a page registers in code for editors, filters and other places; columns and view state are plain JSON (new, not yet published) |
 | **`@aetherui-kit/accordion`** | Standalone accordion (re-exports the core implementation) |
 | **`@aetherui-kit/agent`** | Render a validated JSON UI document to AetherUI components — for LLM-generated interfaces |
@@ -345,7 +344,6 @@ AetherUI/
 ├── packages/
 │   ├── core/          # Core component library (@aetherui-kit/core)
 │   ├── tokens/        # Design tokens + themes (@aetherui-kit/tokens)
-│   ├── datatable/     # Data table (@aetherui-kit/datatable)
 │   ├── grid/          # Virtualized data grid (@aetherui-kit/grid)
 │   ├── accordion/     # Standalone accordion (@aetherui-kit/accordion)
 │   ├── docs/          # Documentation site (Astro + Starlight)

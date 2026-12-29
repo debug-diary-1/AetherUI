@@ -72,10 +72,6 @@
       "dependsOn": ["^build"],
       "outputs": []
     },
-    "@aetherui-kit/datatable#test": {
-      "dependsOn": ["^build", "build"],
-      "outputs": []
-    },
     "test:memory": {
       "description": "Run memory leak detection tests",
       "dependsOn": [],
