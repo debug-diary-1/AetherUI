@@ -8,6 +8,7 @@ import { registerStyles } from '../internal/style-registry.js';
 import { aggregatesMessages } from '../messages/aggregates.js';
 import { chartMenuMessages } from '../messages/chart-menu.js';
 import { chartsMessages } from '../messages/charts.js';
+import { chromeStyles } from '../styles/chrome.js';
 import { rangeMarksStyles } from '../styles/range-marks.js';
 
 registerLayer('charts', chartsLayer);
@@ -15,4 +16,5 @@ registerPipelinePart('aggregate', aggregatePart);
 registerMessages(aggregatesMessages);
 registerMessages(chartMenuMessages);
 registerMessages(chartsMessages);
+registerStyles(chromeStyles);
 registerStyles(rangeMarksStyles);

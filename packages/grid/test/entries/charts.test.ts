@@ -1,6 +1,14 @@
 import { expect } from '@open-wc/testing';
 import '../../src/features/charts';
-import { columns, data, mount, part, rowCount, smoke } from './smoke';
+import {
+  columns,
+  data,
+  expectRulesForRenderedClasses,
+  mount,
+  part,
+  rowCount,
+  smoke,
+} from './smoke';
 
 void [columns, part, rowCount];
 
@@ -23,5 +31,7 @@ describe('ae-grid core + charts: chart values', () => {
       data.filter((row) => row.name === category).reduce((sum, row) => sum + row.amount, 0),
     );
     expect(chart.series[0].values).to.deep.equal(sums);
+    // The chart sits in the chrome row, whose rules this entry brings too.
+    expectRulesForRenderedClasses(grid);
   });
 });
