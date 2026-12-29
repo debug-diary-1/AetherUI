@@ -13,7 +13,9 @@ import './ae-datatable-row';
 import './ae-datatable-cell';
 
 /**
- * A powerful data table component for displaying and manipulating tabular data
+ * A data table component for displaying and manipulating tabular data
+ * @deprecated Use `<ae-grid>` from `@aetherui-kit/grid`. This package gets no new features and
+ * will be removed; its README has a migration table.
  * Sort buttons support Enter/Space; resize separators support Left/Right,
  * Shift+Left/Right and Home. Table, row and cell semantics expose the data.
  * @element ae-datatable

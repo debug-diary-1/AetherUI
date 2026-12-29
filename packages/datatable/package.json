@@ -1,7 +1,7 @@
 {
   "name": "@aetherui-kit/datatable",
-  "version": "0.1.0",
-  "description": "Client-side DataTable web component for AetherUI with sorting, filtering, pagination, row selection, and column resizing",
+  "version": "0.1.1",
+  "description": "Deprecated: use @aetherui-kit/grid. Client-side DataTable web component for AetherUI with sorting, filtering, pagination, row selection, and column resizing",
   "keywords": [
     "aetherui",
     "datatable",

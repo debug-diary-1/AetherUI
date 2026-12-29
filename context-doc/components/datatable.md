@@ -1,5 +1,7 @@
 # DataTable Component Technical Spec
 
+> Deprecated: `@aetherui-kit/datatable` gets no new features and will be removed. New work uses `<ae-grid>` (`@aetherui-kit/grid`); `packages/datatable/README.md` has the migration table.
+
 ## 1 · Purpose
 
 A **flexible data table** component for complex data visualization with client and server‑side processing, providing sorting, filtering, pagination, and row selection capabilities without external dependencies.
