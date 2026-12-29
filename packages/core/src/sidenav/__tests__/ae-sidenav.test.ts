@@ -1,5 +1,7 @@
 import { html, fixture, expect, oneEvent, aTimeout } from '@open-wc/testing';
-import { type AeSidenav, type SidenavItem, defineAeSidenav } from '../index.js';
+import { css } from 'lit';
+import { AeSidenav, type SidenavItem, defineAeSidenav } from '../index.js';
+import { registerSidenavFeature } from '../features.js';
 import {
   getComponentStyles,
   assertNoHardcodedColors,
@@ -281,5 +283,228 @@ describe('ae-sidenav', () => {
 
   it('has no fixed colors', async () => {
     assertNoHardcodedColors(getComponentStyles(await menu()), { componentName: 'ae-sidenav' });
+  });
+});
+
+const TREE: SidenavItem[] = [
+  { id: 'home', label: 'Home', href: '#home' },
+  {
+    id: 'orders',
+    label: 'Orders',
+    children: [
+      { id: 'all', label: 'All orders', href: '#all' },
+      {
+        id: 'returns',
+        label: 'Returns',
+        href: '#returns',
+        children: [
+          { id: 'open', label: 'Open returns', href: '#open' },
+          {
+            id: 'closed',
+            label: 'Closed returns',
+            children: [{ id: 'deep', label: 'Too deep' }],
+          },
+        ],
+      },
+    ],
+  },
+  { id: 'reports', label: 'Reports', children: [{ id: 'sales', label: 'Sales', href: '#sales' }] },
+  { id: 'apps', label: 'Apps', defaultExpanded: true, children: [{ id: 'store', label: 'Store' }] },
+];
+
+const labels = (el: AeSidenav) =>
+  parts(el, 'item').map((node) => node.querySelector('.label')!.textContent);
+const press = (node: Element, key: string) =>
+  node.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }),
+  );
+const focused = (el: AeSidenav) =>
+  el.shadowRoot!.activeElement?.querySelector('.label')?.textContent;
+
+describe('ae-sidenav with items inside items', () => {
+  it('opens and closes an item in place and says so', async () => {
+    const el = await menu(TREE);
+    expect(labels(el)).to.deep.equal(['Home', 'Orders', 'Reports', 'Apps', 'Store']);
+    const orders = item(el, 'Orders');
+    expect(orders.tagName).to.equal('BUTTON');
+    expect(orders.getAttribute('aria-expanded')).to.equal('false');
+    setTimeout(() => orders.click());
+    const event = await oneEvent(el, 'ae-sidenav-expand');
+    expect(event.detail).to.deep.equal({
+      id: 'orders',
+      expanded: true,
+      expandedIds: ['apps', 'orders'],
+    });
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['apps', 'orders']);
+    expect(labels(el)).to.include.members(['All orders', 'Returns']);
+    const list = el.shadowRoot!.getElementById(item(el, 'Orders').getAttribute('aria-controls')!);
+    expect(list!.getAttribute('aria-label')).to.equal('Orders');
+    await expect(el).to.be.accessible();
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    expect(labels(el)).not.to.include('All orders');
+    // Opening and closing is not choosing: nothing is selected.
+    let chosen = 0;
+    el.addEventListener('ae-sidenav-select', () => chosen++);
+    item(el, 'Orders').click();
+    expect(chosen).to.equal(0);
+  });
+
+  it('gives an item that is a link a button of its own for its children', async () => {
+    const el = await menu(TREE, { expandedIds: ['orders'] });
+    const returns = item(el, 'Returns');
+    expect(returns.tagName).to.equal('A');
+    const toggle = returns.parentElement!.querySelector<HTMLElement>('[part="toggle"]')!;
+    expect(toggle.getAttribute('aria-label')).to.equal('Returns');
+    expect(toggle.getAttribute('aria-expanded')).to.equal('false');
+    toggle.click();
+    await el.updateComplete;
+    expect(labels(el)).to.include('Open returns');
+    await expect(el).to.be.accessible();
+  });
+
+  it('leaves out what is below the third level, and an id used twice', async () => {
+    const warnings: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...told: unknown[]) => warnings.push(told);
+    try {
+      const el = await menu(
+        [...TREE, { id: 'more', label: 'More', children: [{ id: 'home', label: 'Again' }] }],
+        { expandedIds: ['orders', 'returns', 'closed', 'more'] },
+      );
+      expect(labels(el)).to.include('Closed returns');
+      expect(labels(el)).not.to.include('Too deep');
+      expect(labels(el)).not.to.include('Again');
+      expect(item(el, 'Closed returns').hasAttribute('aria-expanded')).to.equal(false);
+      expect(warnings).to.have.length(1);
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  it('opens what is above the current item, and marks a closed item that holds it', async () => {
+    const el = await menu(TREE, { current: 'open' });
+    expect(el.expandedIds).to.include.members(['orders', 'returns']);
+    expect(item(el, 'Open returns').getAttribute('aria-current')).to.equal('page');
+    el.expandedIds = [];
+    await el.updateComplete;
+    expect(item(el, 'Orders').getAttribute('part')).to.equal('item within');
+    expect(item(el, 'Orders').hasAttribute('aria-current')).to.equal(false);
+  });
+
+  it('opens one item of a level at a time with single-expand, and can be refused', async () => {
+    const el = await menu(TREE, { singleExpand: true });
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['orders']);
+    item(el, 'Reports').click();
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['reports']);
+    el.addEventListener('ae-sidenav-expand', (event) => event.preventDefault());
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['reports']);
+  });
+
+  it('shows the names again when an item with children is used with icons only', async () => {
+    const el = await menu(TREE, { collapsed: true });
+    expect(labels(el)).to.deep.equal(['Home', 'Orders', 'Reports', 'Apps']);
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    expect(el.collapsed).to.equal(false);
+    expect(labels(el)).to.include('All orders');
+    expect(focused(el)).to.equal('Orders');
+  });
+
+  it('moves with the arrow keys, Home, End and letters', async () => {
+    const el = await menu(TREE, { expandedIds: [] });
+    item(el, 'Home').focus();
+    press(item(el, 'Home'), 'ArrowDown');
+    expect(focused(el)).to.equal('Orders');
+    press(item(el, 'Orders'), 'ArrowRight');
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['orders']);
+    press(item(el, 'Orders'), 'ArrowRight');
+    expect(focused(el)).to.equal('All orders');
+    press(item(el, 'All orders'), 'ArrowLeft');
+    expect(focused(el)).to.equal('Orders');
+    press(item(el, 'Orders'), 'ArrowLeft');
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal([]);
+    press(item(el, 'Orders'), 'End');
+    expect(focused(el)).to.equal('Apps');
+    press(item(el, 'Apps'), 'Home');
+    expect(focused(el)).to.equal('Home');
+    press(item(el, 'Home'), 'r');
+    expect(focused(el)).to.equal('Reports');
+    press(item(el, 'Reports'), 'ArrowUp');
+    expect(focused(el)).to.equal('Orders');
+    // A key with a modifier is the browser's.
+    item(el, 'Orders').dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowDown',
+        ctrlKey: true,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    expect(focused(el)).to.equal('Orders');
+  });
+
+  it('turns the arrow keys around from right to left', async () => {
+    const el = await menu(TREE, { expandedIds: [] });
+    el.dir = 'rtl';
+    await el.updateComplete;
+    item(el, 'Orders').focus();
+    press(item(el, 'Orders'), 'ArrowLeft');
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['orders']);
+    press(item(el, 'Orders'), 'ArrowRight');
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal([]);
+  });
+
+  it('opens an item once that asks for it, and takes the list as an attribute', async () => {
+    const el = await menu(TREE);
+    expect(el.expandedIds).to.deep.equal(['apps']);
+    el.expandedIds = [];
+    el.items = [...TREE];
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal([]);
+    el.setAttribute('expanded-ids', '["reports"]');
+    await el.updateComplete;
+    expect(labels(el)).to.include('Sales');
+  });
+});
+
+describe('ae-sidenav features', () => {
+  it('has none of its own, and takes one that is loaded later', async () => {
+    expect(AeSidenav.features).to.deep.equal([]);
+    const el = await menu();
+    const connected: string[] = [];
+    registerSidenavFeature({
+      name: 'test-feature',
+      styles: css`
+        .item {
+          outline-offset: 7px;
+        }
+      `,
+      controller: (host) => ({
+        hostConnected: () => connected.push(`connected ${host.localName}`),
+        hostUpdated: () => connected.push('updated'),
+      }),
+    });
+    // Registering a name again keeps the first.
+    registerSidenavFeature({ name: 'test-feature' });
+    expect(AeSidenav.features).to.deep.equal(['test-feature']);
+    await el.updateComplete;
+    expect(connected).to.include('connected ae-sidenav');
+    expect(connected).to.include('updated');
+    expect(getComputedStyle(item(el, 'Home')).outlineOffset).to.equal('7px');
+    // A menu made afterwards has it from the start, and the base rules still come first.
+    const later = await menu();
+    expect(getComputedStyle(item(later, 'Home')).outlineOffset).to.equal('7px');
+    expect(getComputedStyle(item(later, 'Home')).display).to.equal('flex');
   });
 });

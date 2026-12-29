@@ -74,8 +74,53 @@ The button belongs to your page, so it can stand anywhere. Call `toggle()` from 
 | `disabled` | `boolean` | Shown, but cannot be used |
 | `group` | `string` | Neighbors with the same text stand under it as a heading |
 | `placement` | `'start' \| 'end'` | `end` puts the item at the bottom |
+| `children` | `SidenavItem[]` | Items below this one, three levels in all |
+| `defaultExpanded` | `boolean` | Show the children when the item first appears |
 
 Entries without an `id` or `label`, or with an `id` that was used before, are left out. Text is shown as text, never as HTML. Only http, https, mailto, tel and addresses of the page's own protocol are followed; an item with any other `href` is shown as disabled.
+
+## Items Inside Items
+
+An item with `children` opens in place. One without an `href` opens when it is used; one with an `href` is a link, and has a button of its own beside it for its children. `group` and `placement` are read on the first level only, and an id is unique in the whole menu.
+
+<ComponentExample
+  title="Sections"
+  description="Orders is open from the start. The items above the current one open by themselves."
+  code={`<ae-sidenav
+  label="Main"
+  current="returns"
+  breakpoint=""
+  items='[
+    { "id": "home", "label": "Home", "href": "#home", "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+    { "id": "orders", "label": "Orders", "icon": "M6 4h12v16l-3-2-3 2-3-2-3 2z", "children": [
+      { "id": "all", "label": "All orders", "href": "#all" },
+      { "id": "returns", "label": "Returns", "href": "#returns" }
+    ] },
+    { "id": "reports", "label": "Reports", "icon": "M5 20V10M12 20V4M19 20v-7", "children": [
+      { "id": "sales", "label": "Sales", "href": "#sales" }
+    ] }
+  ]'
+></ae-sidenav>`}
+/>
+
+`expandedIds` holds the ids of the open items; the menu changes it when one is opened or closed, and says so with `ae-sidenav-expand` (`{ id, expanded, expandedIds }`), which can be canceled. With `single-expand`, opening an item closes the others on its level. A closed item that holds the current one is marked.
+
+With icons only there is no room for children: using an item that has some shows the names again and opens it.
+
+## Keyboard
+
+| Key | Does |
+|-----|------|
+| Tab | Goes to the next item; every item is a tab stop |
+| Enter | Follows a link, opens or closes an item with children |
+| Arrow down, arrow up | Next and previous item that is shown |
+| Home, End | First and last item |
+| Arrow right | Opens an item with children, then steps into it |
+| Arrow left | Closes an open item, or steps out to the item above |
+| A letter | Next item that begins with it |
+| Escape | Closes the panel on a narrow window |
+
+In a right-to-left page the left and right arrows change places.
 
 ## Icons
 

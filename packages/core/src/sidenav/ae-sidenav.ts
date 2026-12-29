@@ -1,9 +1,17 @@
-import { LitElement, type PropertyValues, html, nothing } from 'lit';
+import { LitElement, type PropertyValues, adoptStyles, html, nothing, svg } from 'lit';
 import { property, query } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { customElement } from '../internal/custom-element';
 import { type SidenavIcon, renderIcon } from './icon';
-import { type SidenavGroup, type SidenavItem, groupItems, readItems } from './item';
+import { type SidenavFeature, onSidenavFeature, sidenavFeatures } from './features';
+import {
+  type SidenavGroup,
+  type SidenavItem,
+  type SidenavTree,
+  eachItem,
+  groupItems,
+  readItems,
+} from './item';
 import { sidenavStyles } from './styles';
 import { safeLink } from './url';
 
@@ -25,7 +33,15 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * The button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`
  * from `ae-sidenav-toggle` to its `aria-expanded`.
  *
- * It holds links, not tabs: every item is a tab stop, and Enter follows it. As a dialog it
+ * An item may hold other items (`children`, three levels in all). They open in place below it:
+ * an item without a link opens when it is used, and one with a link has a button of its own
+ * for that. The items above `current` open by themselves. With icons only, using an item
+ * that holds others shows the names again and opens it.
+ *
+ * It holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys
+ * move through what is shown, Home and End go to the first and last item, the arrow toward the
+ * end of the line opens an item or steps into it and the other one closes it or steps out, and
+ * a letter goes to the next item that begins with it. As a dialog it
  * keeps the focus inside, closes with Escape, with a click beside it or when an item is
  * chosen, and gives the focus back to the button that opened it.
  *
@@ -34,7 +50,9 @@ const jsonAttribute = (fallback: () => unknown) => ({
  *
  * @element ae-sidenav
  *
- * @property {SidenavItem[]} items - The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement? }`
+ * @property {SidenavItem[]} items - The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`
+ * @property {string[]} expandedIds - Ids of the items whose children are shown. The menu changes it when one is opened or closed
+ * @property {boolean} singleExpand - Opening an item closes the others on its level
  * @property {Record<string, SidenavIcon>} icons - Icons by name, for items that say `icon: 'home'`
  * @property {string} current - Id of the item that is open
  * @property {boolean} collapsed - Show icons only (on a wide window)
@@ -44,6 +62,8 @@ const jsonAttribute = (fallback: () => unknown) => ({
  *
  * @fires {CustomEvent<{id: string, item: SidenavItem}>} ae-sidenav-select - An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
  * @fires {CustomEvent<{expanded: boolean, overlay: boolean}>} ae-sidenav-toggle - The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint
+ *
+ * @fires {CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>} ae-sidenav-expand - The children of an item are about to be shown or hidden. Cancel it to keep them as they are
  *
  * @slot header - Content above the items
  * @slot footer - Content below the items
@@ -55,6 +75,10 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @csspart group - The heading of a group
  * @csspart item - A link or button
  * @csspart current - The item that is open (in addition to `item`)
+ * @csspart within - A closed item that holds the open one (in addition to `item`)
+ * @csspart sublist - The list of an item's children (in addition to `list`)
+ * @csspart toggle - The button that shows the children of an item that is a link
+ * @csspart chevron - The arrow of an item that holds others
  * @csspart icon - The box around an icon
  * @csspart label - The name of an item
  * @csspart badge - The badge of an item
@@ -82,6 +106,8 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @cssproperty --ae-sidenav-item-marker-color - Line beside the open item
  * @cssproperty --ae-sidenav-item-marker-width - Width of that line (default: 3px)
  * @cssproperty --ae-sidenav-item-focus-ring - Focus outline color
+ * @cssproperty --ae-sidenav-indent - How far each level below the first is moved in (default: 1.5rem)
+ * @cssproperty --ae-sidenav-chevron-size - Width and height of the arrow (default: 1rem)
  * @cssproperty --ae-sidenav-icon-size - Width and height of an icon (default: 1.5rem)
  * @cssproperty --ae-sidenav-icon-color - Icon color, when it is not that of the text
  * @cssproperty --ae-sidenav-icon-stroke-width - Line width of drawn icons (default: 1.5)
@@ -115,6 +141,12 @@ export class AeSidenav extends LitElement {
   @property({ type: String })
   accessor current = '';
 
+  @property({ type: Array, attribute: 'expanded-ids', converter: jsonAttribute(() => []) })
+  accessor expandedIds: string[] = [];
+
+  @property({ type: Boolean, attribute: 'single-expand' })
+  accessor singleExpand = false;
+
   @property({ type: Boolean, reflect: true })
   accessor collapsed = false;
 
@@ -130,10 +162,23 @@ export class AeSidenav extends LitElement {
   @query('dialog')
   private accessor dialog!: HTMLDialogElement | null;
 
+  /** Names of the optional parts the page has loaded, such as `flyout`. */
+  static get features(): string[] {
+    return sidenavFeatures().map((feature) => feature.name);
+  }
+
   private media?: MediaQueryList;
   /** What `ae-sidenav-toggle` said last, so it speaks only of changes. */
   private told?: string;
   private readonly onMedia = () => this.requestUpdate();
+  private tree: SidenavTree = readItems([]);
+  /** Ids that were in the menu before, so `defaultExpanded` opens an item once. */
+  private known = new Set<string>();
+  private warned = false;
+  private attached = new Set<string>();
+  private stopFeatures?: () => void;
+  /** The item to give the focus once it is drawn. */
+  private focusNext?: string;
 
   /** Whether the menu is shown over the page, because the window is narrow. */
   get overlay(): boolean {
@@ -151,9 +196,34 @@ export class AeSidenav extends LitElement {
     else this.collapsed = !this.collapsed;
   }
 
+  constructor() {
+    super();
+    for (const feature of sidenavFeatures()) this.attach(feature);
+  }
+
+  private attach(feature: SidenavFeature): void {
+    if (this.attached.has(feature.name)) return;
+    this.attached.add(feature.name);
+    if (feature.controller) this.addController(feature.controller(this));
+  }
+
+  /** The base rules, then those of each loaded feature. */
+  private adopt(): void {
+    if (!(this.renderRoot instanceof ShadowRoot)) return;
+    const more = sidenavFeatures().flatMap((feature) => (feature.styles ? [feature.styles] : []));
+    adoptStyles(this.renderRoot, [sidenavStyles, ...more]);
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.watch();
+    this.adopt();
+    // A feature the page loads later joins the menus that are already there.
+    this.stopFeatures = onSidenavFeature((feature) => {
+      this.attach(feature);
+      this.adopt();
+      this.requestUpdate();
+    });
     this.requestUpdate();
   }
 
@@ -161,6 +231,8 @@ export class AeSidenav extends LitElement {
     super.disconnectedCallback();
     this.media?.removeEventListener('change', this.onMedia);
     this.media = undefined;
+    this.stopFeatures?.();
+    this.stopFeatures = undefined;
   }
 
   private watch(): void {
@@ -169,9 +241,44 @@ export class AeSidenav extends LitElement {
     this.media?.addEventListener('change', this.onMedia);
   }
 
+  private get shown(): string[] {
+    return Array.isArray(this.expandedIds)
+      ? this.expandedIds.filter((id) => typeof id === 'string')
+      : [];
+  }
+
   protected willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('breakpoint') && this.isConnected) this.watch();
     if (!this.overlay) this.open = false;
+    if (changed.has('items')) this.readTree();
+    if (changed.has('items') || changed.has('current')) this.reveal(this.current);
+  }
+
+  private readTree(): void {
+    this.tree = readItems(this.items);
+    if (this.tree.tooDeep && !this.warned) {
+      this.warned = true;
+      console.warn('ae-sidenav: items below the third level are not shown.');
+    }
+    const opened: string[] = [];
+    eachItem(this.tree.items, (item) => {
+      if (item.defaultExpanded === true && item.children && !this.known.has(item.id)) {
+        opened.push(item.id);
+      }
+    });
+    this.known = new Set(this.tree.parents.keys());
+    this.show(opened);
+  }
+
+  /** Opens what is above an item, so it can be seen. */
+  private reveal(id: string): void {
+    this.show(this.tree.parents.get(id) ?? []);
+  }
+
+  private show(ids: string[]): void {
+    const shown = this.shown;
+    const added = ids.filter((id) => !shown.includes(id));
+    if (added.length > 0) this.expandedIds = [...shown, ...added];
   }
 
   protected updated(): void {
@@ -189,13 +296,54 @@ export class AeSidenav extends LitElement {
       );
     }
     this.told = state;
+    if (this.focusNext !== undefined) {
+      this.row(this.focusNext)?.focus();
+      this.focusNext = undefined;
+    }
+  }
+
+  private get compact(): boolean {
+    return !this.overlay && this.collapsed;
+  }
+
+  /** Shows or hides the children of an item, unless the page cancels it. */
+  private setExpanded(item: SidenavItem, expanded: boolean): boolean {
+    let ids = this.shown.filter((id) => id !== item.id);
+    if (expanded) {
+      if (this.singleExpand) {
+        const above = this.tree.parents.get(item.id) ?? [];
+        const level = (id: string) => (this.tree.parents.get(id) ?? []).join('\n');
+        ids = ids.filter((id) => level(id) !== above.join('\n'));
+      }
+      ids = [...ids, item.id];
+    }
+    const event = new CustomEvent('ae-sidenav-expand', {
+      detail: { id: item.id, expanded, expandedIds: ids },
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    if (!this.dispatchEvent(event)) return false;
+    this.expandedIds = ids;
+    return true;
+  }
+
+  private flip(item: SidenavItem): void {
+    // With icons only there is no room for children: the names come back first.
+    if (this.compact) {
+      this.collapsed = false;
+      this.focusNext = item.id;
+      if (!this.shown.includes(item.id)) this.setExpanded(item, true);
+      return;
+    }
+    this.setExpanded(item, !this.shown.includes(item.id));
   }
 
   private choose(item: SidenavItem, event: MouseEvent): void {
     // Opening a link in a new tab or window leaves this page as it is.
     if (item.href && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
     const selected = new CustomEvent('ae-sidenav-select', {
-      detail: { id: item.id, item },
+      detail: { id: item.id, item: this.tree.source.get(item.id) ?? item },
       bubbles: true,
       composed: true,
       cancelable: true,
@@ -213,56 +361,151 @@ export class AeSidenav extends LitElement {
     this.open = false;
   }
 
-  private renderItem(item: SidenavItem) {
-    const { id, label, badge } = item;
+  private row(id: string): HTMLElement | undefined {
+    return this.rows().find((node) => node.dataset.id === id);
+  }
+
+  /** The items that are shown and can be used, from top to bottom. */
+  private rows(): HTMLElement[] {
+    return [...this.renderRoot.querySelectorAll<HTMLElement>('.item:not(:disabled)')];
+  }
+
+  private find(id: string | undefined): SidenavItem | undefined {
+    let found: SidenavItem | undefined;
+    eachItem(this.tree.items, (item) => {
+      if (item.id === id) found = item;
+    });
+    return found;
+  }
+
+  private onKeydown(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    const from = event.composedPath()[0];
+    if (!(from instanceof HTMLElement) || !from.classList.contains('item')) return;
+    const rows = this.rows();
+    const at = rows.indexOf(from);
+    const item = this.find(from.dataset.id);
+    const isOpen = item !== undefined && this.shown.includes(item.id) && !this.compact;
+    const towardEnd = this.matches(':dir(rtl)') ? 'ArrowLeft' : 'ArrowRight';
+    const towardStart = towardEnd === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
+    let to: HTMLElement | undefined;
+    if (event.key === 'ArrowDown') to = rows[at + 1];
+    else if (event.key === 'ArrowUp') to = rows[at - 1];
+    else if (event.key === 'Home') to = rows[0];
+    else if (event.key === 'End') to = rows.at(-1);
+    else if (event.key === towardEnd && item?.children) {
+      if (isOpen) to = rows[at + 1];
+      else this.flip(item);
+    } else if (event.key === towardStart && item) {
+      if (isOpen && item.children) this.setExpanded(item, false);
+      else to = this.row(this.tree.parents.get(item.id)?.at(-1) ?? '');
+    } else if ([...event.key].length === 1 && event.key !== ' ') {
+      const letter = event.key.toLowerCase();
+      const begins = (node: HTMLElement) =>
+        (node.querySelector('.label')?.textContent ?? '').trim().toLowerCase().startsWith(letter);
+      to = [...rows.slice(at + 1), ...rows.slice(0, at)].find(begins);
+      if (!to) return;
+    } else return;
+    event.preventDefault();
+    to?.focus();
+  }
+
+  private renderItem(item: SidenavItem, level: number, subId: () => string): unknown {
+    const { id, label, badge, children } = item;
     const isCurrent = id === this.current;
+    const isOpen = children !== undefined && this.shown.includes(id) && !this.compact;
+    const holdsCurrent =
+      children !== undefined && !isOpen && (this.tree.parents.get(this.current) ?? []).includes(id);
     const hasBadge = (typeof badge === 'string' && badge !== '') || typeof badge === 'number';
+    const href = item.disabled === true ? undefined : safeLink(item.href);
+    const list = children ? subId() : undefined;
+    // Below the first level an item has an icon only when it names one.
+    const drawing =
+      level === 1 || item.icon !== undefined
+        ? html`<span part="icon" class="icon" aria-hidden="true">
+            <slot name="icon-${id}">${renderIcon(item.icon, this.icons ?? {}, label)}</slot>
+          </span>`
+        : nothing;
+    const chevron = html`<svg part="chevron" class="chevron" viewBox="0 0 24 24" aria-hidden="true">
+      ${svg`<path d="M9 6l6 6-6 6"></path>`}
+    </svg>`;
+    const opens = children !== undefined && href === undefined && item.disabled !== true;
     const content = html`
-      <span part="icon" class="icon" aria-hidden="true">
-        <slot name="icon-${id}">${renderIcon(item.icon, this.icons ?? {}, label)}</slot>
-      </span>
+      ${drawing}
       <span part="label" class="label">${label}</span>
       ${hasBadge ? html`<span part="badge" class="badge">${badge}</span>` : nothing}
+      ${opens ? chevron : nothing}
     `;
-    const part = isCurrent ? 'item current' : 'item';
-    const title = this.collapsed && !this.overlay ? label : nothing;
-    const href = safeLink(item.href);
+    const part = `item${isCurrent ? ' current' : ''}${holdsCurrent ? ' within' : ''}`;
+    const classes = `item${holdsCurrent ? ' within' : ''}`;
+    const title = this.compact ? label : nothing;
     const isNewTab = item.target === '_blank';
-    if (href === undefined || item.disabled === true) {
+    let row: unknown;
+    if (href === undefined) {
       // A link that may not be followed is shown and does nothing.
       const isDisabled = item.disabled === true || Boolean(item.href);
-      return html`
+      row = html`
         <button
           type="button"
           part=${part}
-          class="item"
+          class=${classes}
+          data-id=${id}
           title=${title}
           aria-current=${isCurrent ? 'page' : nothing}
+          aria-expanded=${opens ? String(isOpen) : nothing}
+          aria-controls=${opens && isOpen ? list! : nothing}
           ?disabled=${isDisabled}
-          @click=${(event: MouseEvent) => this.choose(item, event)}
+          @click=${(event: MouseEvent) => (opens ? this.flip(item) : this.choose(item, event))}
         >
           ${content}
         </button>
       `;
+    } else {
+      row = html`
+        <a
+          part=${part}
+          class=${classes}
+          data-id=${id}
+          href=${href}
+          title=${title}
+          target=${ifDefined(isNewTab ? '_blank' : undefined)}
+          rel=${ifDefined(isNewTab ? 'noopener noreferrer' : undefined)}
+          aria-current=${isCurrent ? 'page' : nothing}
+          @click=${(event: MouseEvent) => this.choose(item, event)}
+        >
+          ${content}
+        </a>
+        ${
+          children && !this.compact
+            ? html`<button
+                type="button"
+                part="toggle"
+                class="toggle"
+                aria-label=${label}
+                aria-expanded=${String(isOpen)}
+                aria-controls=${isOpen ? list! : nothing}
+                @click=${() => this.flip(item)}
+              >
+                ${chevron}
+              </button>`
+            : nothing
+        }
+      `;
     }
-    return html`
-      <a
-        part=${part}
-        class="item"
-        href=${href}
-        title=${title}
-        target=${ifDefined(isNewTab ? '_blank' : undefined)}
-        rel=${ifDefined(isNewTab ? 'noopener noreferrer' : undefined)}
-        aria-current=${isCurrent ? 'page' : nothing}
-        @click=${(event: MouseEvent) => this.choose(item, event)}
-      >
-        ${content}
-      </a>
-    `;
+    return html`<li>
+      <div class="row">${row}</div>
+      ${
+        isOpen
+          ? html`<ul part="list sublist" class="sub" role="list" id=${list!} aria-label=${label}>
+              ${children!.map((child) => this.renderItem(child, level + 1, subId))}
+            </ul>`
+          : nothing
+      }
+    </li>`;
   }
 
-  private renderGroup = ({ heading, items }: SidenavGroup) => {
-    const entries = items.map((item) => html`<li>${this.renderItem(item)}</li>`);
+  private renderGroup = ({ heading, items }: SidenavGroup, subId: () => string) => {
+    const entries = items.map((item) => this.renderItem(item, 1, subId));
     if (!heading)
       return html`<ul part="list" role="list">
         ${entries}
@@ -278,15 +521,23 @@ export class AeSidenav extends LitElement {
   };
 
   private renderMenu() {
-    const items = readItems(this.items);
+    const items = this.tree.items;
     const isAtEnd = (item: SidenavItem) => item.placement === 'end';
-    const compact = !this.overlay && this.collapsed;
+    let lists = 0;
+    const subId = () => `sub-${++lists}`;
+    const groups = (part: SidenavItem[]) =>
+      groupItems(part).map((group) => this.renderGroup(group, subId));
     return html`
-      <nav part="base" class="base ${compact ? 'compact' : ''}" aria-label=${this.label || 'Main'}>
+      <nav
+        part="base"
+        class="base ${this.compact ? 'compact' : ''}"
+        aria-label=${this.label || 'Main'}
+        @keydown=${this.onKeydown}
+      >
         <slot name="header"></slot>
-        ${groupItems(items.filter((item) => !isAtEnd(item))).map(this.renderGroup)}
+        ${groups(items.filter((item) => !isAtEnd(item)))}
         <div class="end">
-          ${groupItems(items.filter(isAtEnd)).map(this.renderGroup)}
+          ${groups(items.filter(isAtEnd))}
           <slot name="footer"></slot>
         </div>
       </nav>

@@ -11038,6 +11038,19 @@ export const componentCatalog = [
         "type": "string"
       },
       {
+        "name": "expandedIds",
+        "attribute": "expanded-ids",
+        "type": "string[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      {
         "name": "items",
         "attribute": "items",
         "type": "SidenavItem[]",
@@ -11084,6 +11097,100 @@ export const componentCatalog = [
                   "start",
                   "end"
                 ]
+              },
+              "defaultExpanded": {
+                "type": "boolean"
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "icon": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "badge": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 200
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "defaultExpanded": {
+                      "type": "boolean"
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "icon": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "badge": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 200
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "x-refusedKeys": {
+                          "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "group": "Only an item of the first level has a `group`.",
+                          "placement": "Only an item of the first level has a `placement`.",
+                          "children": "A menu has at most 3 levels; this item is on the last one.",
+                          "defaultExpanded": "An item of the last level has no children to show."
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-refusedKeys": {
+                    "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "group": "Only an item of the first level has a `group`.",
+                    "placement": "Only an item of the first level has a `placement`."
+                  }
+                }
               }
             },
             "additionalProperties": false,
@@ -11091,7 +11198,8 @@ export const componentCatalog = [
               "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
               "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
             }
-          }
+          },
+          "x-maxObjects": 200
         }
       },
       {
@@ -11103,9 +11211,18 @@ export const componentCatalog = [
         "name": "open",
         "attribute": "open",
         "type": "boolean"
+      },
+      {
+        "name": "singleExpand",
+        "attribute": "single-expand",
+        "type": "boolean"
       }
     ],
     "events": [
+      {
+        "name": "ae-sidenav-expand",
+        "type": "CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>"
+      },
       {
         "name": "ae-sidenav-select",
         "type": "CustomEvent<{id: string, item: SidenavItem}>"

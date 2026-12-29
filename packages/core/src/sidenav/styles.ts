@@ -79,6 +79,90 @@ export const sidenavStyles = css`
     cursor: pointer;
   }
 
+  .row {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .row .item {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Each level below the first moves in by one step. */
+  .sub .item {
+    min-height: var(--ae-sidenav-subitem-height, 2.5rem);
+    padding-inline-start: calc(
+      var(--ae-sidenav-item-padding, 1.5rem) + var(--ae-sidenav-icon-size, 1.5rem) +
+        var(--ae-sidenav-item-gap, 1rem)
+    );
+  }
+
+  .sub .sub .item {
+    padding-inline-start: calc(
+      var(--ae-sidenav-item-padding, 1.5rem) + var(--ae-sidenav-icon-size, 1.5rem) +
+        var(--ae-sidenav-item-gap, 1rem) + var(--ae-sidenav-indent, 1.5rem)
+    );
+  }
+
+  .toggle {
+    display: grid;
+    flex: none;
+    place-items: center;
+    min-width: var(--ae-sidenav-item-height, 3rem);
+    padding: 0;
+    border: 0;
+    border-radius: var(--ae-sidenav-item-border-radius, 0);
+    background: none;
+    color: var(--ae-sidenav-item-color, inherit);
+    cursor: pointer;
+  }
+
+  .toggle:hover {
+    background: var(--ae-sidenav-item-bg-hover, none);
+    color: var(--ae-sidenav-item-color-hover, var(--ae-sidenav-item-color, inherit));
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--ae-sidenav-item-focus-ring, currentColor);
+    outline-offset: -2px;
+  }
+
+  .chevron {
+    flex: none;
+    width: var(--ae-sidenav-chevron-size, 1rem);
+    height: var(--ae-sidenav-chevron-size, 1rem);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  :host(:dir(rtl)) .chevron {
+    transform: scaleX(-1);
+  }
+
+  [aria-expanded='true'] > .chevron {
+    transform: rotate(90deg);
+  }
+
+  /* A closed item that holds the open one says so with its color, and with a dot. */
+  .item.within {
+    color: var(--ae-sidenav-item-color-current, inherit);
+  }
+
+  .item.within .label::after {
+    content: '';
+    display: inline-block;
+    width: 0.375rem;
+    height: 0.375rem;
+    margin-inline-start: 0.5rem;
+    border-radius: 50%;
+    background: var(--ae-sidenav-item-marker-color, currentColor);
+    vertical-align: middle;
+  }
+
   .item:hover {
     background: var(--ae-sidenav-item-bg-hover, none);
     color: var(--ae-sidenav-item-color-hover, var(--ae-sidenav-item-color, inherit));
@@ -184,6 +268,10 @@ export const sidenavStyles = css`
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  .compact .chevron {
+    display: none;
   }
 
   .compact .badge {

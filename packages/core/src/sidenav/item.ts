@@ -17,21 +17,72 @@ export interface SidenavItem {
   group?: string;
   /** `end` puts the item at the bottom of the menu. */
   placement?: 'start' | 'end';
+  /**
+   * Entries below this one, at most three levels in all. `group` and `placement` are read on
+   * the first level only.
+   */
+  children?: SidenavItem[];
+  /** Shows the children when the item first appears. */
+  defaultExpanded?: boolean;
 }
 
-/** Items that can be shown. Content from outside may hold anything; the rest is left out. */
-export function readItems(items: unknown): SidenavItem[] {
-  if (!Array.isArray(items)) return [];
-  const seen = new Set<string>();
-  return items.filter((item): item is SidenavItem => {
-    if (typeof item !== 'object' || item === null) return false;
-    const { id, label } = item as Record<string, unknown>;
-    if (typeof id !== 'string' || id === '' || typeof label !== 'string' || seen.has(id)) {
-      return false;
+/** Levels of entries: an item, its children, and theirs. */
+export const MAX_DEPTH = 3;
+
+/** What a menu holds once it is read: the entries, and where each one is. */
+export interface SidenavTree {
+  items: SidenavItem[];
+  /** For each id, the ids above it, from the first level down. */
+  parents: Map<string, string[]>;
+  /** For each id, the entry as the page wrote it. */
+  source: Map<string, SidenavItem>;
+  /** Whether entries below the third level were left out. */
+  tooDeep: boolean;
+}
+
+/**
+ * Items that can be shown. Content from outside may hold anything; the rest is left out. An id
+ * is unique in the whole menu, not in one level.
+ */
+export function readItems(items: unknown): SidenavTree {
+  const tree: SidenavTree = {
+    items: [],
+    parents: new Map(),
+    source: new Map(),
+    tooDeep: false,
+  };
+  const read = (list: unknown, above: string[]): SidenavItem[] => {
+    if (!Array.isArray(list)) return [];
+    const found: SidenavItem[] = [];
+    for (const item of list) {
+      if (typeof item !== 'object' || item === null) continue;
+      const { id, label, children } = item as Record<string, unknown>;
+      if (typeof id !== 'string' || id === '' || typeof label !== 'string') continue;
+      if (tree.parents.has(id)) continue;
+      tree.parents.set(id, above);
+      const below = Array.isArray(children) && children.length > 0;
+      if (below && above.length + 1 >= MAX_DEPTH) tree.tooDeep = true;
+      const kept = below && above.length + 1 < MAX_DEPTH ? read(children, [...above, id]) : [];
+      // An entry without children stays the page's own object, which the events hand back.
+      found.push(
+        below
+          ? { ...(item as SidenavItem), children: kept.length > 0 ? kept : undefined }
+          : (item as SidenavItem),
+      );
+      tree.source.set(id, item as SidenavItem);
     }
-    seen.add(id);
-    return true;
-  });
+    return found;
+  };
+  tree.items = read(items, []);
+  return tree;
+}
+
+/** Every entry of the menu, level by level from the top. */
+export function eachItem(items: SidenavItem[], visit: (item: SidenavItem) => void): void {
+  for (const item of items) {
+    visit(item);
+    if (item.children) eachItem(item.children, visit);
+  }
 }
 
 export interface SidenavGroup {
