@@ -25,7 +25,7 @@ import {
 import { ISSUE_MARKERS, judgeFormulas, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { PackedText } from './packed-text.js';
-import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
+import { CALC_TEXT_CAP, pipelineCore, pipelineParts, workerSource } from './pipeline-core.js';
 // Charts slice
 import type { CoreChart, CoreChartRequest } from './pipeline-core.js';
 import type { ChartExcept, ChartRequest, ChartValues } from './contracts.js';
@@ -39,6 +39,7 @@ import type {
   CorePackedText,
   CoreFilter,
   CoreGroupRequest,
+  CorePart,
   CoreGroups,
   CorePivot,
   CorePivotRequest,
@@ -425,7 +426,22 @@ interface KeyJob {
   fill(from: number, to: number): void;
 }
 
-let sharedWorkerUrl: string | null = null;
+/**
+ * The Worker's source as a URL, per set of pipeline parts (see `CorePart`): pipelines created
+ * with the same parts share one.
+ */
+const sharedWorkerUrls: Array<{ parts: readonly CorePart[]; url: string }> = [];
+
+function workerUrl(parts: readonly CorePart[]): string {
+  for (const entry of sharedWorkerUrls) {
+    if (entry.parts.length === parts.length && entry.parts.every((part, i) => part === parts[i])) {
+      return entry.url;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([workerSource(parts)], { type: 'text/javascript' }));
+  sharedWorkerUrls.push({ parts, url });
+  return url;
+}
 
 /**
  * Runs the row pipeline for a source: synchronously for small data, in a Worker for large data,
@@ -434,7 +450,12 @@ let sharedWorkerUrl: string | null = null;
  */
 export class Pipeline {
   private source: RowSource | null = null;
-  private local: PipelineCore = pipelineCore();
+  /**
+   * The stages the features loaded so far add (grouping, pivot, aggregates): read once, so the
+   * main-thread core and the Worker of this pipeline carry the same ones.
+   */
+  private parts: readonly CorePart[] = pipelineParts();
+  private local: PipelineCore = pipelineCore(this.parts);
   private localCols = new Set<string>();
   private keys = new Map<string, KeyColumn>();
   /** Number columns holding integers beyond 2^53, which sort by exact rank instead of by double. */
@@ -2388,12 +2409,7 @@ export class Pipeline {
     if (this.worker) return this.worker;
     if (this.workerBroken || typeof Worker !== 'function') return null;
     try {
-      if (!sharedWorkerUrl) {
-        sharedWorkerUrl = URL.createObjectURL(
-          new Blob([workerSource()], { type: 'text/javascript' }),
-        );
-      }
-      const worker = new Worker(sharedWorkerUrl);
+      const worker = new Worker(workerUrl(this.parts));
       worker.onmessage = (event: MessageEvent) => this.onWorkerMessage(event.data);
       worker.onerror = (event) => {
         event.preventDefault?.();
