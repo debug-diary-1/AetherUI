@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { playwrightLauncher } from '@web/test-runner-playwright';
 
@@ -134,7 +136,10 @@ export default {
   files: ['test/**/*.test.ts', '!test/heavy/**'],
   port: 8017,
   nodeResolve: true,
-  concurrency: 1,
+  // Test files run side by side, each in a browser page of its own, on up to four cores: the
+  // suite is some 150 files and took ten minutes of a CI run one file at a time. `--concurrency 1`
+  // on the command line brings back one file at a time, for a test that fails only in company.
+  concurrency: Math.max(1, Math.min(4, availableParallelism())),
   browsers: [
     playwrightLauncher({
       product: 'chromium',

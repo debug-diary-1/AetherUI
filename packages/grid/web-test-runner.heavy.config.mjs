@@ -11,6 +11,8 @@ export default {
   ...base,
   files: 'test/heavy/**/*.test.ts',
   port: 8018,
+  // One file at a time, whatever the base says: the bounds on time need the machine to themselves.
+  concurrency: 1,
   // One file builds a million rows of text before its first test.
   testsFinishTimeout: 600000,
 };
