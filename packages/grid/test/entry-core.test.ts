@@ -109,6 +109,17 @@ describe('ae-grid core entry', () => {
       name: `Name ${String((i * 7919) % 1000).padStart(3, '0')}`,
       amount: (i * 7919) % n,
     }));
+    // Count the runs that are posted to a Worker: the right rows alone would not tell the
+    // Worker's work from the same work done on the main thread.
+    const post = Worker.prototype.postMessage;
+    let posted = 0;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      posted++;
+      return (post as (...a: unknown[]) => void).apply(this, args);
+    };
+    after(() => {
+      Worker.prototype.postMessage = post;
+    });
     const grid = await mount({ data: many });
     grid.sort = [
       { column: 'name', direction: 'desc' },
@@ -123,6 +134,7 @@ describe('ae-grid core entry', () => {
       .filter((row) => row.amount < 50_000)
       .sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : a.amount - b.amount))
       .map((row) => row.id);
+    expect(posted, 'runs posted to the Worker').to.be.greaterThan(0);
     expect(grid.rowCount).to.equal(expected.length);
     expect(grid.getRowIds(0, 50)).to.deep.equal(expected.slice(0, 50));
     expect(grid.getRowIds(expected.length - 50)).to.deep.equal(expected.slice(-50));
