@@ -10,9 +10,14 @@
  * `null` meaning "all rows in source order") and returns a new index. Stages never see row objects,
  * only key columns, and never modify them.
  *
- * Grouping slice: when the request has `group`, `groupStage` replaces `sortStage`. It orders rows by
- * the group keys and then the sort keys, finds the group boundaries, computes the aggregates and
- * returns the group tree as flat typed arrays next to the index.
+ * Parts: the stages only a feature needs (aggregation, grouping and tree data, pivot) are not in
+ * `pipelineCore`. Each is a function of its own (`CorePart`, in `pipeline-aggregate.ts`,
+ * `pipeline-groups.ts`, `pipeline-pivot.ts`) that the feature's entry registers with
+ * `registerPipelinePart`. `pipelineCore(parts)` hands every part its `CoreEnv` once, when the core
+ * is created, and the part leaves its stages there; a part is as self-contained as the core, since
+ * its source text goes into the Worker with the core's. Without the parts, a request's `group`,
+ * `tree` and `pivot` are not carried out (no layer asks for them then) and it is filtered and
+ * sorted as if they were not set.
  */
 
 /** Values of one column, reduced to what filtering and sorting need. */
@@ -447,42 +452,161 @@ export interface PipelineCore {
   drop(id: string): void;
 }
 
-export function pipelineCore(): PipelineCore {
-  type StoredColumn = KeyColumn & {
-    rank?: Float64Array;
-    rankLocale?: string;
-    /** Distinct values, with index 0 standing for "empty", and per row the index of its value. */
-    dict?: unknown[];
-    codes?: Uint32Array;
-    /** Too many distinct values for a dictionary to pay off when filtering. */
-    dense?: boolean;
-    /** Lower-cased text of each distinct value. */
-    lower?: Array<string | null>;
-    /** Lower-cased text of each row, for text columns without a dictionary. */
-    lowerRows?: Array<string | null>;
-    /** Text of all rows of a number or date column without a dictionary, for the quick filter. */
-    blocks?: TextBlocks;
-    // Grouping slice: a rank unique per distinct string, and dense codes of distinct numbers
-    // (`groupCodes`; `codes` above are the dictionary's).
-    urank?: Float64Array;
-    urankLocale?: string;
-    /** Codes of the distinct strings in the order of a collation (`dictOrder`). */
-    order?: Uint32Array;
-    orderLocale?: string;
-    usize?: number;
-    groupCodes?: Float64Array;
-    groupCodeSize?: number;
-    /** Parent row of every row (tree data), for the id column named in `parentsFor`. */
-    parents?: Int32Array;
-    parentsFor?: string;
-    /** What was repaired when `parents` was derived. */
-    treeIssues?: CoreTreeIssues;
-    /** Advanced filter slice: on a column of row ids, one byte per row: 1 when its id is listed. */
-    rowMask?: Uint8Array;
-    rowMaskFor?: string;
-  };
-  /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
-  type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
+/** A key column as the core keeps it, with what was derived from its keys so far. */
+export type StoredColumn = KeyColumn & {
+  rank?: Float64Array;
+  rankLocale?: string;
+  /** Distinct values, with index 0 standing for "empty", and per row the index of its value. */
+  dict?: unknown[];
+  codes?: Uint32Array;
+  /** Too many distinct values for a dictionary to pay off when filtering. */
+  dense?: boolean;
+  /** Lower-cased text of each distinct value. */
+  lower?: Array<string | null>;
+  /** Lower-cased text of each row, for text columns without a dictionary. */
+  lowerRows?: Array<string | null>;
+  /** Text of all rows of a number or date column without a dictionary, for the quick filter. */
+  blocks?: TextBlocks;
+  // Grouping slice: a rank unique per distinct string, and dense codes of distinct numbers
+  // (`groupCodes`; `codes` above are the dictionary's).
+  urank?: Float64Array;
+  urankLocale?: string;
+  /** Codes of the distinct strings in the order of a collation (`dictOrder`). */
+  order?: Uint32Array;
+  orderLocale?: string;
+  usize?: number;
+  groupCodes?: Float64Array;
+  groupCodeSize?: number;
+  /** Parent row of every row (tree data), for the id column named in `parentsFor`. */
+  parents?: Int32Array;
+  parentsFor?: string;
+  /** What was repaired when `parents` was derived. */
+  treeIssues?: CoreTreeIssues;
+  /** Advanced filter slice: on a column of row ids, one byte per row: 1 when its id is listed. */
+  rowMask?: Uint8Array;
+  rowMaskFor?: string;
+};
+/** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
+export type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
+
+/** The group nodes an aggregate is computed for: each a run of `rows`. */
+export interface CoreNodes {
+  nodeCount: number;
+  level: Uint8Array;
+  start: Uint32Array;
+  /** Number of rows of each node. */
+  span: Uint32Array;
+  /** All filtered rows in display order. */
+  rows: Uint32Array;
+  rowCount: number;
+  sourceCount: number;
+  locale: string | undefined;
+}
+
+/** Parent, subtree size, child count and sibling position of every node of a tree in pre-order. */
+export interface CoreTreeShape {
+  parent: Int32Array;
+  size: Uint32Array;
+  childCount: Uint32Array;
+  pos: Uint32Array;
+  top: number;
+}
+
+/**
+ * What `pipelineCore` shares with its parts: the stored columns, the helpers of filtering and
+ * sorting that the stages of a part build on, and the stages the parts leave for the core and for
+ * one another. A part reads what it needs once, when the core is created, or once per run
+ * (`store`, `sql`); nothing here is looked up per row.
+ */
+export interface CoreEnv {
+  /** The stored key columns by id. Replaced by `reset()`, so a stage reads it when it starts. */
+  store: Record<string, StoredColumn>;
+  /** Empty values: whether '' counts as a value in the current run. */
+  sql: boolean;
+  littleEndian: boolean;
+  numAt(col: KeyColumn, i: number): number;
+  exactRanks(col: StoredColumn, rowCount: number): Float64Array;
+  dictOrder(
+    col: StoredColumn,
+    rowCount: number,
+    locale: string | undefined,
+    collation: string,
+  ): Uint32Array;
+  sortKeys(
+    col: StoredColumn,
+    rowCount: number,
+    locale: string | undefined,
+    collation: string,
+  ): ArrayLike<number>;
+  radixPass(
+    index: Uint32Array,
+    key: ArrayLike<number>,
+    descending: boolean,
+    nullsFirst: boolean,
+  ): Uint32Array;
+  orderBy(
+    index: Uint32Array | null,
+    rowCount: number,
+    keys: Array<ArrayLike<number>>,
+    dirs: number[],
+    nullRank: number[],
+  ): Uint32Array | null;
+  sortStage(request: CoreRequest, index: Uint32Array | null): Uint32Array | null;
+  // Left by the aggregate part (`pipeline-aggregate.ts`).
+  groupKeys?(
+    col: StoredColumn,
+    rowCount: number,
+    locale: string | undefined,
+    collation: string,
+  ): ArrayLike<number>;
+  distinctCodes?(
+    col: StoredColumn,
+    rowCount: number,
+    locale: string | undefined,
+    collation: string,
+  ): ArrayLike<number>;
+  /** Number of distinct codes of the column `distinctCodes` was last called for. */
+  codeSize?(): number;
+  aggregate?(agg: CoreAggregate, only: number, x: CoreNodes): CoreAggValues;
+  // Left by the groups part (`pipeline-groups.ts`).
+  deriveTree?(level: Uint8Array, G: number): CoreTreeShape;
+  group?(request: CoreRequest, filtered: Uint32Array | null): CoreResult;
+  tree?(request: CoreRequest, filtered: Uint32Array | null): CoreResult;
+  // Left by the pivot part (`pipeline-pivot.ts`).
+  pivot?(request: CoreRequest, filtered: Uint32Array | null): CoreResult;
+}
+
+/**
+ * Stages of the pipeline that only a feature needs, as one self-contained function: it takes
+ * what it builds on from `env` and leaves its stages there. See the note at the top of the file.
+ */
+export type CorePart = (env: CoreEnv) => void;
+
+/** The parts in the order they are handed their `CoreEnv`: a part may build on the ones before. */
+const PART_ORDER = ['aggregate', 'groups', 'pivot'] as const;
+export type PipelinePartName = (typeof PART_ORDER)[number];
+
+const registeredParts = new Map<PipelinePartName, CorePart>();
+
+/**
+ * Add stages to the pipelines created from now on (a grid creates its pipeline when it is
+ * constructed, as it reads the layer registry then). Registering a name twice keeps the first.
+ */
+export function registerPipelinePart(name: PipelinePartName, part: CorePart): void {
+  if (!registeredParts.has(name)) registeredParts.set(name, part);
+}
+
+/** The registered parts, in `PART_ORDER`. */
+export function pipelineParts(): CorePart[] {
+  const parts: CorePart[] = [];
+  for (const name of PART_ORDER) {
+    const part = registeredParts.get(name);
+    if (part) parts.push(part);
+  }
+  return parts;
+}
+
+export function pipelineCore(parts?: readonly CorePart[]): PipelineCore {
   let store: Record<string, StoredColumn> = Object.create(null);
   /** Empty values: whether '' counts as a value (`CoreRequest.sqlEmpty` of the current run). */
   let sql = false;
@@ -1577,1574 +1701,6 @@ export function pipelineCore(): PipelineCore {
     return out;
   }
 
-  // ---------------------------------------------------------------- grouping slice
-
-  /**
-   * Numeric group keys: two rows are in the same group exactly when their keys are equal (or both
-   * empty). Numbers are their own keys. Strings get a rank that is unique per distinct string, in
-   * collation order with ties broken by code units, because strings a collation calls equal
-   * ("01" and "1" under numeric ordering) are still different groups.
-   */
-  function groupKeys(
-    col: StoredColumn,
-    rowCount: number,
-    locale: string | undefined,
-    collation: string,
-  ): ArrayLike<number> {
-    if (col.kind === 'b') return exactRanks(col, rowCount);
-    if (col.kind !== 's') return col.data as ArrayLike<number>;
-    const rankKey = collation + '|' + (locale || '');
-    if (col.urank && col.urankLocale === rankKey) return col.urank;
-    // The position of each distinct string in the collation's order, ties in code-unit order:
-    // the same order the sort keys are made from, so the collator has run already when the
-    // column was sorted before.
-    const order = dictOrder(col, rowCount, locale, collation);
-    const codes = col.codes as Uint32Array;
-    const rankOf = new Float64Array(order.length + 1);
-    rankOf[0] = NaN;
-    for (let j = 0; j < order.length; j++) rankOf[order[j]] = j;
-    const keys = new Float64Array(rowCount);
-    for (let i = 0; i < rowCount; i++) keys[i] = rankOf[codes[i]];
-    col.urank = keys;
-    col.urankLocale = rankKey;
-    col.usize = order.length;
-    return keys;
-  }
-
-  /** Number of distinct codes of the column `distinctCodes` was last called for. */
-  let codeSize = 0;
-
-  /** Dense codes 0..codeSize-1 of a column's distinct values, NaN for empty. */
-  function distinctCodes(
-    col: StoredColumn,
-    rowCount: number,
-    locale: string | undefined,
-    collation: string,
-  ): ArrayLike<number> {
-    if (col.kind === 's') {
-      const ranks = groupKeys(col, rowCount, locale, collation);
-      codeSize = col.usize || 0;
-      return ranks;
-    }
-    if (col.kind === 'b') {
-      // Exact ranks are dense codes of the distinct values already.
-      const ranks = exactRanks(col, rowCount);
-      codeSize = col.usize || 0;
-      return ranks;
-    }
-    if (col.groupCodes) {
-      codeSize = col.groupCodeSize || 0;
-      return col.groupCodes;
-    }
-    const data = col.data as ArrayLike<number>;
-    const ids = new Map<number, number>();
-    const codes = new Float64Array(rowCount);
-    for (let i = 0; i < rowCount; i++) {
-      const v = data[i];
-      if (v !== v) {
-        codes[i] = NaN;
-        continue;
-      }
-      let id = ids.get(v);
-      if (id === undefined) {
-        id = ids.size;
-        ids.set(v, id);
-      }
-      codes[i] = id;
-    }
-    col.groupCodes = codes;
-    col.groupCodeSize = ids.size;
-    codeSize = ids.size;
-    return codes;
-  }
-
-  /** Non-overlapping partial sums of the exact summation, smallest magnitude first. */
-  const partials = new Float64Array(128);
-  /** Number of non-empty values the last summation saw. */
-  let seen = 0;
-  /**
-   * The last sum is beyond the range of a double although no value is infinite; `beyondMean`
-   * is then the exact mean of the values, which may well be in range.
-   */
-  let beyond = false;
-  let beyondMean = NaN;
-
-  // Sums near the largest double. Two partial sums of 2^1023 or more add up to Infinity, and
-  // from then on the partials hold Infinity and NaN, never cancel, and grow by one with every
-  // value: a sum of n such values took n * n steps. From the first value or partial sum of 2^1022
-  // or more, the summation therefore goes on in a form that cannot overflow: every double is a
-  // whole number of 2^-1074, so the values are added as integers, in one slot per exponent, and
-  // the slots are folded into one BigInt at the end. That is exact for any values and any number
-  // of them, and it is linear.
-  const WIDE = 4.49423283715579e307; // 2^1022
-  const wideFloat = new Float64Array(1);
-  const wideWords = new Uint32Array(wideFloat.buffer);
-  wideFloat[0] = 1;
-  /** Which of the two words holds sign and exponent (it depends on the byte order). */
-  const wideTop = wideWords[1] === 0x3ff00000 ? 1 : 0;
-  const wideLow = 1 - wideTop;
-  /** Per exponent: the sum of the upper 21 and of the lower 32 bits of the significands. */
-  let wideHi: Float64Array | null = null;
-  let wideLo: Float64Array | null = null;
-  let wideMark: Uint8Array | null = null;
-  /** The exponents that hold something, in the order they were first used. */
-  let wideUsed: Int32Array | null = null;
-  let wideCount = 0;
-  /** Values added since the slots were folded: a slot stays exact for 2^20 of them. */
-  let wideHeld = 0;
-  /** The folded slots, in units of 2^-1074. */
-  let wideTotal = BigInt(0);
-  const wideWord = BigInt(4294967296);
-
-  function wideAdd(x: number): void {
-    const hi = wideHi as Float64Array;
-    const lo = wideLo as Float64Array;
-    wideFloat[0] = x;
-    const word = wideWords[wideTop];
-    let e = (word >>> 20) & 0x7ff;
-    let top = word & 0xfffff;
-    // A subnormal has the exponent of the smallest normal number and no leading one.
-    if (e === 0) e = 1;
-    else top += 0x100000;
-    if ((wideMark as Uint8Array)[e] === 0) {
-      (wideMark as Uint8Array)[e] = 1;
-      (wideUsed as Int32Array)[wideCount++] = e;
-    }
-    if (word >>> 31 !== 0) {
-      hi[e] -= top;
-      lo[e] -= wideWords[wideLow];
-    } else {
-      hi[e] += top;
-      lo[e] += wideWords[wideLow];
-    }
-    if (++wideHeld === 1048576) wideFold();
-  }
-
-  function wideFold(): void {
-    const hi = wideHi as Float64Array;
-    const lo = wideLo as Float64Array;
-    const used = wideUsed as Int32Array;
-    const none = BigInt(0);
-    for (let i = 0; i < wideCount; i++) {
-      const e = used[i];
-      const part = BigInt(hi[e]) * wideWord + BigInt(lo[e]);
-      if (part !== none) wideTotal += part << BigInt(e - 1);
-      hi[e] = 0;
-      lo[e] = 0;
-      (wideMark as Uint8Array)[e] = 0;
-    }
-    wideCount = 0;
-    wideHeld = 0;
-  }
-
-  /** 2^k as a double, written bit by bit so that it is exact down to the smallest one. */
-  function widePower(k: number): number {
-    if (k > 1023) return Infinity;
-    if (k >= -1022) {
-      wideWords[wideTop] = (k + 1023) << 20;
-      wideWords[wideLow] = 0;
-    } else {
-      const bit = k + 1074;
-      wideWords[wideTop] = bit >= 32 ? 1 << (bit - 32) : 0;
-      wideWords[wideLow] = bit >= 32 ? 0 : (1 << bit) >>> 0;
-    }
-    return wideFloat[0];
-  }
-
-  /**
-   * `magnitude * 2^scale` (and a little more when `sticky`), rounded once to the nearest double,
-   * ties to even: Infinity from 2^1024 - 2^970 on, as IEEE 754 rounds.
-   */
-  function wideRound(magnitude: bigint, scale: number, sticky: boolean): number {
-    if (magnitude === BigInt(0)) return 0;
-    // 53 bits are kept, fewer where the result is subnormal.
-    let shift = magnitude.toString(2).length - 53;
-    if (shift < -1074 - scale) shift = -1074 - scale;
-    if (shift <= 0) return Number(magnitude) * widePower(scale);
-    const one = BigInt(1);
-    const by = BigInt(shift);
-    let top = magnitude >> by;
-    const rest = magnitude - (top << by);
-    const half = one << BigInt(shift - 1);
-    if (rest > half || (rest === half && (sticky || (top & one) === one))) top += one;
-    return Number(top) * widePower(scale + shift);
-  }
-
-  /**
-   * The summation of `exactSum`, continued without overflow: the `np` partial sums so far and
-   * the values of `rows[at..to)`.
-   */
-  function wideSum(
-    data: ArrayLike<number>,
-    rows: Uint32Array,
-    at: number,
-    to: number,
-    np: number,
-    infinite: number,
-    count: number,
-  ): number {
-    if (!wideHi) {
-      wideHi = new Float64Array(2048);
-      wideLo = new Float64Array(2048);
-      wideMark = new Uint8Array(2048);
-      wideUsed = new Int32Array(2048);
-    }
-    wideTotal = BigInt(0);
-    for (let j = 0; j < np; j++) wideAdd(partials[j]);
-    for (let i = at; i < to; i++) {
-      const x = data[rows[i]];
-      if (x !== x) continue;
-      count++;
-      if (x === Infinity || x === -Infinity) infinite += x;
-      else wideAdd(x);
-    }
-    wideFold();
-    const total = wideTotal;
-    wideTotal = BigInt(0);
-    seen = count;
-    // Infinity, -Infinity, or NaN when both occur.
-    if (infinite !== 0) return infinite;
-    const negative = total < BigInt(0);
-    const magnitude = negative ? -total : total;
-    const sum = wideRound(magnitude, -1074, false);
-    if (sum === Infinity) {
-      // The sum has no double; the mean of the same values has one.
-      const scaled = magnitude << BigInt(64);
-      const n = BigInt(count);
-      const quotient = scaled / n;
-      const mean = wideRound(quotient, -1138, quotient * n !== scaled);
-      beyond = true;
-      beyondMean = negative ? -mean : mean;
-    }
-    return negative ? -sum : sum;
-  }
-
-  /**
-   * The exact sum of the non-empty values of `rows[from..to)`, rounded once to a double
-   * (Shewchuk's algorithm, as in Python's `math.fsum`). The result does not depend on row order.
-   * A sum beyond the range of a double is Infinity or -Infinity, as that rounding gives; partial
-   * sums beyond the range do not matter (`wideSum`).
-   */
-  function exactSum(data: ArrayLike<number>, rows: Uint32Array, from: number, to: number): number {
-    let np = 0;
-    let infinite = 0;
-    let count = 0;
-    beyond = false;
-    for (let i = from; i < to; i++) {
-      let x = data[rows[i]];
-      if (x !== x) continue;
-      if (x === Infinity || x === -Infinity) {
-        count++;
-        infinite += x;
-        continue;
-      }
-      // Below 2^1022 neither this addition nor the rounding at the end can overflow.
-      if (x >= WIDE || x <= -WIDE) return wideSum(data, rows, i, to, np, infinite, count);
-      count++;
-      let k = 0;
-      for (let j = 0; j < np; j++) {
-        let y = partials[j];
-        if (Math.abs(x) < Math.abs(y)) {
-          const t = x;
-          x = y;
-          y = t;
-        }
-        const hi = x + y;
-        const lo = y - (hi - x);
-        if (lo !== 0) partials[k++] = lo;
-        x = hi;
-      }
-      partials[k] = x;
-      np = k + 1;
-      // The largest partial sum is the last one.
-      if (x >= WIDE || x <= -WIDE) return wideSum(data, rows, i + 1, to, np, infinite, count);
-    }
-    seen = count;
-    // Infinity, -Infinity, or NaN when both occur.
-    if (infinite !== 0) return infinite;
-    if (np === 0) return 0;
-    let p = np - 1;
-    let hi = partials[p];
-    let lo = 0;
-    while (p > 0) {
-      const x = hi;
-      const y = partials[--p];
-      hi = x + y;
-      lo = y - (hi - x);
-      if (lo !== 0) break;
-    }
-    // Round half to even across the remaining partials.
-    if (p > 0 && ((lo < 0 && partials[p - 1] < 0) || (lo > 0 && partials[p - 1] > 0))) {
-      const y = lo * 2;
-      const x = hi + y;
-      if (y === x - hi) hi = x;
-    }
-    return hi;
-  }
-
-  /** Exact sum of a big-integer column's values: a bigint while every value is an integer. */
-  function bigSum(
-    data: ArrayLike<bigint | number | null>,
-    rows: Uint32Array,
-    from: number,
-    to: number,
-  ): bigint | number {
-    let whole = BigInt(0);
-    let rest = 0;
-    let inexact = false;
-    let count = 0;
-    for (let i = from; i < to; i++) {
-      const v = data[rows[i]];
-      if (v === null || v === undefined) continue;
-      if (typeof v === 'bigint') {
-        whole += v;
-        count++;
-      } else if (v === v) {
-        count++;
-        if (Number.isInteger(v)) {
-          whole += BigInt(v);
-        } else {
-          rest += v;
-          inexact = true;
-        }
-      }
-    }
-    seen = count;
-    return inexact ? Number(whole) + rest : whole;
-  }
-
-  interface Nodes {
-    nodeCount: number;
-    level: Uint8Array;
-    start: Uint32Array;
-    /** Number of rows of each node. */
-    span: Uint32Array;
-    /** All filtered rows in display order. */
-    rows: Uint32Array;
-    rowCount: number;
-    sourceCount: number;
-    locale: string | undefined;
-  }
-
-  /**
-   * One aggregate for every group node of level `only` (or of every level plus the grand total
-   * when `only` is -1). Each node's value is computed from its own rows, so nothing is rolled up
-   * from rounded intermediate results.
-   */
-  function aggregate(agg: CoreAggregate, only: number, x: Nodes): CoreAggValues {
-    const G = x.nodeCount;
-    const rows = x.rows;
-    const col = store[agg.col];
-    const fn = agg.fn;
-    if (col && col.kind === 'b' && (fn === 'sum' || fn === 'avg')) {
-      const data = col.data as ArrayLike<bigint | number | null>;
-      const big: Array<bigint | number | null> = [];
-      for (let g = 0; g <= G; g++) big.push(null);
-      const one = function (from: number, to: number): bigint | number | null {
-        const sum = bigSum(data, rows, from, to);
-        if (fn === 'sum') return (agg.blank || sql) && seen === 0 ? null : sum;
-        return seen === 0 ? null : Number(sum) / seen;
-      };
-      for (let g = 0; g < G; g++) {
-        if (only < 0 || x.level[g] === only) big[g] = one(x.start[g], x.start[g] + x.span[g]);
-      }
-      if (only < 0) big[G] = one(0, x.rowCount);
-      return { kind: 'big', values: big };
-    }
-    const byRow = fn === 'min' || fn === 'max' || fn === 'first' || fn === 'last';
-    const out = new Float64Array(G + 1);
-    out.fill(byRow ? -1 : NaN);
-    const result: CoreAggValues = { kind: byRow ? 'row' : 'num', values: out };
-    if (!col) return result;
-    const text = col.kind === 's';
-    const data = col.data as ArrayLike<unknown>;
-    const filled = function (row: number): boolean {
-      const v = data[row];
-      return text ? v !== null && v !== undefined && (sql || v !== '') : v === v && v !== null;
-    };
-    let kernel: (from: number, to: number) => number;
-    if (fn === 'sum' || fn === 'avg') {
-      if (text) return result;
-      const numbers = data as ArrayLike<number>;
-      kernel =
-        fn === 'sum'
-          ? function (from, to) {
-              const sum = exactSum(numbers, rows, from, to);
-              // Empty values: SQL's SUM over no values is NULL, not 0 (and so in a pivot cell).
-              return (agg.blank || sql) && seen === 0 ? NaN : sum;
-            }
-          : function (from, to) {
-              const sum = exactSum(numbers, rows, from, to);
-              if (seen === 0) return NaN;
-              // A sum that overflowed although every value is finite still has a mean.
-              return beyond ? beyondMean : sum / seen;
-            };
-    } else if (fn === 'count') {
-      kernel = function (from, to) {
-        let count = 0;
-        for (let i = from; i < to; i++) if (filled(rows[i])) count++;
-        return count;
-      };
-    } else if (fn === 'countDistinct') {
-      const codes = distinctCodes(col, x.sourceCount, x.locale, agg.collation);
-      const stamp = new Int32Array(codeSize);
-      let tick = 0;
-      kernel = function (from, to) {
-        tick++;
-        let count = 0;
-        for (let i = from; i < to; i++) {
-          const code = codes[rows[i]];
-          if (code === code && stamp[code] !== tick) {
-            stamp[code] = tick;
-            count++;
-          }
-        }
-        return count;
-      };
-    } else if (fn === 'min' || fn === 'max') {
-      const keys = sortKeys(col, x.sourceCount, x.locale, agg.collation);
-      const sign = fn === 'min' ? 1 : -1;
-      kernel = function (from, to) {
-        let best = -1;
-        let bestKey = 0;
-        for (let i = from; i < to; i++) {
-          const row = rows[i];
-          const key = keys[row] * sign;
-          if (key !== key) continue;
-          // Ties keep the first row in display order.
-          if (best < 0 || key < bestKey) {
-            best = row;
-            bestKey = key;
-          }
-        }
-        return best;
-      };
-    } else if (fn === 'first') {
-      kernel = function (from, to) {
-        for (let i = from; i < to; i++) if (filled(rows[i])) return rows[i];
-        return -1;
-      };
-    } else if (fn === 'last') {
-      kernel = function (from, to) {
-        for (let i = to - 1; i >= from; i--) if (filled(rows[i])) return rows[i];
-        return -1;
-      };
-    } else {
-      return result;
-    }
-    for (let g = 0; g < G; g++) {
-      if (only < 0 || x.level[g] === only) out[g] = kernel(x.start[g], x.start[g] + x.span[g]);
-    }
-    if (only < 0) out[G] = kernel(0, x.rowCount);
-    return result;
-  }
-
-  /** Parent, subtree size, child count and sibling position of every node, from the levels in pre-order. */
-  function deriveTree(level: Uint8Array, G: number) {
-    const parent = new Int32Array(G);
-    const size = new Uint32Array(G);
-    const childCount = new Uint32Array(G);
-    const pos = new Uint32Array(G);
-    const open: number[] = [];
-    let top = 0;
-    for (let g = 0; g < G; g++) {
-      const k = level[g];
-      const p = k === 0 ? -1 : open[k - 1];
-      parent[g] = p;
-      open[k] = g;
-      pos[g] = p < 0 ? ++top : ++childCount[p];
-    }
-    for (let g = G - 1; g >= 0; g--) {
-      size[g]++;
-      if (parent[g] >= 0) size[parent[g]] += size[g];
-    }
-    return { parent: parent, size: size, childCount: childCount, pos: pos, top: top };
-  }
-
-  /**
-   * Quick slice: the rows that stay when levels keep only their first `limit` groups. `rows` is
-   * in group order (by key); the answer keeps that order. Levels are limited from the outermost
-   * in, each over the rows the levels before it left. A level's groups are ranked by what orders
-   * the level (key, count or aggregate, in its direction); equal values keep key order and
-   * groups without a value come last. With `limitLevel` there is one ranking for all groups of
-   * the level, otherwise one under each parent.
-   */
-  function limitGroups(
-    request: CoreRequest,
-    input: Uint32Array,
-    keys: Array<ArrayLike<number>>,
-  ): Uint32Array {
-    const spec = request.group as CoreGroupRequest;
-    const n = request.rowCount;
-    const L = spec.levels.length;
-    let rows = input;
-    for (let k = 0; k < L; k++) {
-      const item = spec.levels[k];
-      const limit = item.limit || 0;
-      const m = rows.length;
-      if (limit < 1 || m === 0) continue;
-      // The groups of levels 0..k over the rows that are left, in order.
-      let G = 0;
-      const first = new Uint8Array(m);
-      for (let i = 0; i < m; i++) {
-        let d = k + 1;
-        if (i === 0) {
-          d = 0;
-        } else {
-          const a = rows[i - 1];
-          const b = rows[i];
-          for (let j = 0; j <= k; j++) {
-            const x = keys[j][a];
-            const y = keys[j][b];
-            if (x !== y && (x === x || y === y)) {
-              d = j;
-              break;
-            }
-          }
-        }
-        first[i] = d;
-        G += k + 1 - d;
-      }
-      const level = new Uint8Array(G);
-      const start = new Uint32Array(G);
-      const count = new Uint32Array(G);
-      const open: number[] = [];
-      let g = 0;
-      for (let i = 0; i < m; i++) {
-        for (let j = first[i]; j <= k; j++) {
-          if (i > 0) count[open[j]] = i - start[open[j]];
-          level[g] = j;
-          start[g] = i;
-          open[j] = g;
-          g++;
-        }
-      }
-      for (let j = 0; j <= k; j++) count[open[j]] = m - start[open[j]];
-      // The nodes of level k, and what ranks them.
-      const mine: number[] = [];
-      for (let c = 0; c < G; c++) if (level[c] === k) mine.push(c);
-      const scoped = !item.limitLevel && k > 0;
-      if (mine.length <= limit && !scoped) continue;
-      const value = new Float64Array(G);
-      let ranked = false;
-      if (item.order === 'count') {
-        for (let c = 0; c < G; c++) value[c] = count[c];
-        ranked = true;
-      } else if (item.order === 'agg' && spec.aggs[item.agg]) {
-        const agg = spec.aggs[item.agg];
-        const result = aggregate(agg, k, {
-          nodeCount: G,
-          level: level,
-          start: start,
-          span: count,
-          rows: rows,
-          rowCount: m,
-          sourceCount: n,
-          locale: request.locale,
-        });
-        const values = result.values;
-        const col = store[agg.col];
-        const rank =
-          result.kind === 'row' && col ? sortKeys(col, n, request.locale, agg.collation) : null;
-        for (let c = 0; c < G; c++) {
-          if (level[c] !== k) continue;
-          const v = values[c];
-          if (result.kind === 'row')
-            value[c] = rank && (v as number) >= 0 ? rank[v as number] : NaN;
-          else value[c] = v === null ? NaN : Number(v);
-        }
-        ranked = true;
-      }
-      const dir = item.dir;
-      const compare = function (a: number, b: number): number {
-        const x = value[a];
-        const y = value[b];
-        if (x !== x || y !== y) return x !== x && y !== y ? a - b : x !== x ? 1 : -1;
-        return x === y ? a - b : x < y ? -dir : dir;
-      };
-      const keep = new Uint8Array(G);
-      let kept = 0;
-      const take = function (from: number, to: number): void {
-        let list = mine;
-        let at = from;
-        if (ranked && to - from > limit) {
-          // In key order the nodes are in rank order already; otherwise a copy is ranked.
-          list = mine.slice(from, to).sort(compare);
-          at = 0;
-        }
-        for (let j = 0; j < to - from && j < limit; j++) {
-          keep[list[at + j]] = 1;
-          kept += count[list[at + j]];
-        }
-      };
-      if (!scoped) take(0, mine.length);
-      else {
-        // One ranking under each parent: the nodes of level k between two nodes of a level above.
-        let from = 0;
-        for (let j = 1; j <= mine.length; j++) {
-          if (j === mine.length || mine[j] !== mine[j - 1] + 1) {
-            take(from, j);
-            from = j;
-          }
-        }
-      }
-      if (kept === m) continue;
-      const next = new Uint32Array(kept);
-      let cursor = 0;
-      for (let j = 0; j < mine.length; j++) {
-        const c = mine[j];
-        if (!keep[c]) continue;
-        next.set(rows.subarray(start[c], start[c] + count[c]), cursor);
-        cursor += count[c];
-      }
-      rows = next;
-    }
-    return rows;
-  }
-
-  /**
-   * Stage 2 when grouping: order rows by the group keys and then the sort keys, find the groups,
-   * order sibling groups by count or by an aggregate where asked, and compute the aggregates.
-   */
-  function groupStage(request: CoreRequest, filtered: Uint32Array | null): CoreResult {
-    const spec = request.group as CoreGroupRequest;
-    const n = request.rowCount;
-    const L = spec.levels.length;
-    const keys: Array<ArrayLike<number>> = [];
-    const dirs: number[] = [];
-    const nullRank: number[] = [];
-    const levelCols: Record<string, boolean> = Object.create(null);
-    let reorder = false;
-    for (let k = 0; k < L; k++) {
-      const item = spec.levels[k];
-      const col = store[item.col];
-      let key: ArrayLike<number>;
-      if (col) {
-        key = groupKeys(col, n, request.locale, item.collation);
-      } else {
-        const none = new Float64Array(n);
-        none.fill(NaN);
-        key = none;
-      }
-      levelCols[item.col] = true;
-      keys.push(key);
-      // A level ordered by count or aggregate is first laid out by key, which also breaks ties.
-      const byKey = item.order === 'key';
-      if (!byKey) reorder = true;
-      dirs.push(byKey ? item.dir : 1);
-      nullRank.push(byKey && item.nullsFirst ? -1 : 1);
-    }
-    for (let k = 0; k < request.sort.length; k++) {
-      const item = request.sort[k];
-      const col = store[item.col];
-      // Sorting by a grouped column only orders the groups, which the level already does.
-      if (!col || levelCols[item.col]) continue;
-      keys.push(sortKeys(col, n, request.locale, item.collation));
-      dirs.push(item.dir);
-      nullRank.push(item.nullsFirst ? -1 : 1);
-    }
-    const ordered = orderBy(filtered, n, keys, dirs, nullRank);
-    let m = ordered ? ordered.length : n;
-    let rows: Uint32Array;
-    if (ordered) {
-      rows = ordered;
-    } else {
-      // No grouping, sorting or filtering: the aggregates still walk every row.
-      rows = new Uint32Array(m);
-      for (let i = 0; i < m; i++) rows[i] = i;
-    }
-    // Quick slice: levels that keep only their first groups drop the rows of the others here.
-    for (let k = 0; k < L; k++) {
-      if ((spec.levels[k].limit || 0) > 0) {
-        rows = limitGroups(request, rows, keys);
-        m = rows.length;
-        break;
-      }
-    }
-
-    // Group boundaries: `first[i]` is the outermost level at which row i starts a new group.
-    let G = 0;
-    let level = new Uint8Array(0);
-    let start = new Uint32Array(0);
-    let count = new Uint32Array(0);
-    if (L > 0) {
-      const first = new Uint8Array(m);
-      for (let i = 0; i < m; i++) {
-        let d = L;
-        if (i === 0) {
-          d = 0;
-        } else {
-          const a = rows[i - 1];
-          const b = rows[i];
-          for (let k = 0; k < L; k++) {
-            const x = keys[k][a];
-            const y = keys[k][b];
-            if (x !== y && (x === x || y === y)) {
-              d = k;
-              break;
-            }
-          }
-        }
-        first[i] = d;
-        G += L - d;
-      }
-      level = new Uint8Array(G);
-      start = new Uint32Array(G);
-      count = new Uint32Array(G);
-      const open: number[] = [];
-      let g = 0;
-      for (let i = 0; i < m; i++) {
-        const d = first[i];
-        for (let k = d; k < L; k++) {
-          if (i > 0) count[open[k]] = i - start[open[k]];
-          level[g] = k;
-          start[g] = i;
-          open[k] = g;
-          g++;
-        }
-      }
-      if (m > 0) for (let k = 0; k < L; k++) count[open[k]] = m - start[open[k]];
-    }
-    let tree = deriveTree(level, G);
-    const nodes = function (): Nodes {
-      return {
-        nodeCount: G,
-        level: level,
-        start: start,
-        span: count,
-        rows: rows,
-        rowCount: m,
-        sourceCount: n,
-        locale: request.locale,
-      };
-    };
-
-    if (reorder && G > 1) {
-      // The value that orders each node among its siblings.
-      const value = new Float64Array(G);
-      const sorted: boolean[] = [];
-      for (let k = 0; k < L; k++) {
-        const item = spec.levels[k];
-        sorted.push(false);
-        if (item.order === 'key') continue;
-        if (item.order === 'count') {
-          for (let g = 0; g < G; g++) if (level[g] === k) value[g] = count[g];
-          sorted[k] = true;
-          continue;
-        }
-        const agg = spec.aggs[item.agg];
-        if (!agg) continue;
-        const result = aggregate(agg, k, nodes());
-        const values = result.values;
-        const col = store[agg.col];
-        const rank =
-          result.kind === 'row' && col ? sortKeys(col, n, request.locale, agg.collation) : null;
-        for (let g = 0; g < G; g++) {
-          if (level[g] !== k) continue;
-          const v = values[g];
-          if (result.kind === 'row')
-            value[g] = rank && (v as number) >= 0 ? rank[v as number] : NaN;
-          else value[g] = v === null ? NaN : Number(v);
-        }
-        sorted[k] = true;
-      }
-      const size = tree.size;
-      const sequence = new Uint32Array(G);
-      let next = 0;
-      const emit = function (from: number, to: number, k: number): void {
-        const kids: number[] = [];
-        for (let c = from; c < to; c += size[c]) kids.push(c);
-        if (sorted[k]) {
-          const dir = spec.levels[k].dir;
-          kids.sort(function (a, b) {
-            const x = value[a];
-            const y = value[b];
-            // Groups without a value go last in both directions; ties keep key order.
-            if (x !== x || y !== y) return x !== x && y !== y ? a - b : x !== x ? 1 : -1;
-            return x === y ? a - b : x < y ? -dir : dir;
-          });
-        }
-        for (let j = 0; j < kids.length; j++) {
-          const c = kids[j];
-          sequence[next++] = c;
-          if (k < L - 1) emit(c + 1, c + size[c], k + 1);
-        }
-      };
-      emit(0, G, 0);
-      const newLevel = new Uint8Array(G);
-      const newStart = new Uint32Array(G);
-      const newCount = new Uint32Array(G);
-      const newRows = new Uint32Array(m);
-      let cursor = 0;
-      for (let j = 0; j < G; j++) {
-        const g = sequence[j];
-        newLevel[j] = level[g];
-        newCount[j] = count[g];
-        newStart[j] = cursor;
-        if (level[g] === L - 1) {
-          newRows.set(rows.subarray(start[g], start[g] + count[g]), cursor);
-          cursor += count[g];
-        }
-      }
-      level = newLevel;
-      start = newStart;
-      count = newCount;
-      rows = newRows;
-      tree = deriveTree(level, G);
-    }
-
-    const aggs: CoreAggValues[] = [];
-    const all = nodes();
-    for (let a = 0; a < spec.aggs.length; a++) aggs.push(aggregate(spec.aggs[a], -1, all));
-    return {
-      index: ordered || L > 0 ? rows : null,
-      groups: {
-        depth: L,
-        nodeCount: G,
-        topCount: tree.top,
-        level: level,
-        start: start,
-        count: count,
-        parent: tree.parent,
-        size: tree.size,
-        childCount: tree.childCount,
-        pos: tree.pos,
-        aggs: aggs,
-      },
-    };
-  }
-
-  /**
-   * Tree data: the source index of every row's parent row, -1 for rows without one. A parent id
-   * that names no row, or the row itself, makes the row a root, and so does the link that would
-   * close a cycle.
-   */
-  function treeParents(request: CoreRequest): Int32Array {
-    const spec = request.tree as CoreTreeRequest;
-    const n = request.rowCount;
-    const col = store[spec.parent];
-    const cacheKey = spec.path ? '\u001fpath' : spec.id === null ? '' : spec.id;
-    if (col && col.parents && col.parentsFor === cacheKey && col.parents.length === n) {
-      return col.parents;
-    }
-    const parents = new Int32Array(n);
-    parents.fill(-1);
-    if (!col) return parents;
-    // Links that cannot be followed are cut (the row becomes a root) and counted.
-    const issues: CoreTreeIssues = {
-      missing: 0,
-      missingRows: [],
-      self: 0,
-      selfRows: [],
-      cycle: 0,
-      cycleRows: [],
-    };
-    const LISTED = 100;
-    const ids = spec.id === null ? null : store[spec.id];
-    if (spec.path) {
-      // Aggregates slice: rows name their own path. The first row with a path owns it.
-      const paths = col.data as ArrayLike<string | null>;
-      const rowOf = new Map<string, number>();
-      for (let i = 0; i < n; i++) {
-        const path = paths[i];
-        if (typeof path === 'string' && path !== '' && !rowOf.has(path)) rowOf.set(path, i);
-      }
-      for (let i = 0; i < n; i++) {
-        const path = paths[i];
-        if (typeof path !== 'string') continue;
-        for (
-          let cut = path.lastIndexOf('\u001f');
-          cut > 0;
-          cut = path.lastIndexOf('\u001f', cut - 1)
-        ) {
-          const p = rowOf.get(path.slice(0, cut));
-          if (p !== undefined && p !== i) {
-            parents[i] = p;
-            break;
-          }
-        }
-      }
-    } else if (!ids) {
-      // A row's id is its index.
-      for (let i = 0; i < n; i++) {
-        const p = numAt(col, i);
-        if (p !== p) continue;
-        if (p === i) {
-          if (issues.self++ < LISTED) issues.selfRows.push(i);
-        } else if (p >= 0 && p < n && Math.floor(p) === p) {
-          parents[i] = p;
-        } else if (issues.missing++ < LISTED) {
-          issues.missingRows.push(i);
-        }
-      }
-    } else {
-      const rowOf = new Map<unknown, number>();
-      const idData = ids.data;
-      const idText = ids.kind === 's';
-      for (let i = 0; i < n; i++) {
-        const id = idData[i];
-        if (idText ? id === null || id === undefined || id === '' : id !== id) continue;
-        if (!rowOf.has(id)) rowOf.set(id, i);
-      }
-      const data = col.data;
-      const text = col.kind === 's';
-      for (let i = 0; i < n; i++) {
-        const id = data[i];
-        if (text ? id === null || id === undefined || id === '' : id !== id) continue;
-        const p = rowOf.get(id);
-        if (p === undefined) {
-          if (issues.missing++ < LISTED) issues.missingRows.push(i);
-        } else if (p === i) {
-          if (issues.self++ < LISTED) issues.selfRows.push(i);
-        } else {
-          parents[i] = p;
-        }
-      }
-    }
-    // Break cycles: walk up from every row; a link back into the path being walked is cut.
-    const state = new Uint8Array(n);
-    const path = new Uint32Array(n);
-    for (let i = 0; i < n; i++) {
-      if (state[i]) continue;
-      let length = 0;
-      let r = i;
-      while (r >= 0 && state[r] === 0) {
-        state[r] = 1;
-        path[length++] = r;
-        r = parents[r];
-      }
-      if (r >= 0 && state[r] === 1) {
-        parents[path[length - 1]] = -1;
-        if (issues.cycle++ < LISTED) issues.cycleRows.push(path[length - 1]);
-      }
-      for (let j = 0; j < length; j++) state[path[j]] = 2;
-    }
-    col.treeIssues = issues;
-    col.parents = parents;
-    col.parentsFor = cacheKey;
-    return parents;
-  }
-
-  /**
-   * Stage 2 for tree data: keep the rows that pass the filters and their ancestors, order siblings
-   * by the sort, and lay the rows out in pre-order (a row, then its children).
-   */
-  function treeStage(request: CoreRequest, filtered: Uint32Array | null): CoreResult {
-    const n = request.rowCount;
-    const parents = treeParents(request);
-    let kept: Uint32Array | null = null;
-    let m = n;
-    if (filtered) {
-      const keep = new Uint8Array(n);
-      m = 0;
-      for (let j = 0; j < filtered.length; j++) {
-        let r = filtered[j];
-        while (r >= 0 && !keep[r]) {
-          keep[r] = 1;
-          m++;
-          r = parents[r];
-        }
-      }
-      kept = new Uint32Array(m);
-      let k = 0;
-      for (let i = 0; i < n; i++) if (keep[i]) kept[k++] = i;
-    }
-    const sorted = sortStage(request, kept);
-    // Children of every row, in sorted order. Slot n holds the roots.
-    const offset = new Uint32Array(n + 2);
-    for (let j = 0; j < m; j++) {
-      const p = parents[sorted ? sorted[j] : j];
-      offset[(p < 0 ? n : p) + 1]++;
-    }
-    for (let i = 0; i <= n; i++) offset[i + 1] += offset[i];
-    const fill = offset.slice(0, n + 1);
-    const list = new Uint32Array(m);
-    for (let j = 0; j < m; j++) {
-      const r = sorted ? sorted[j] : j;
-      const p = parents[r];
-      list[fill[p < 0 ? n : p]++] = r;
-    }
-    const index = new Uint32Array(m);
-    const level = new Uint8Array(m);
-    const parent = new Int32Array(m);
-    const size = new Uint32Array(m);
-    const childCount = new Uint32Array(m);
-    const pos = new Uint32Array(m);
-    // Depth-first with an explicit stack of positions in `list`, and the node that pushed them.
-    const stack = new Uint32Array(m);
-    const stackParent = new Int32Array(m);
-    let top = 0;
-    for (let k = offset[n + 1]; k > offset[n]; k--) {
-      stack[top] = k - 1;
-      stackParent[top++] = -1;
-    }
-    let q = 0;
-    let depth = 0;
-    while (top > 0) {
-      const k = stack[--top];
-      const from = stackParent[top];
-      const r = list[k];
-      index[q] = r;
-      parent[q] = from;
-      level[q] = from < 0 ? 0 : level[from] < 255 ? level[from] + 1 : 255;
-      if (level[q] >= depth) depth = level[q] + 1;
-      pos[q] = k - offset[from < 0 ? n : index[from]] + 1;
-      childCount[q] = offset[r + 1] - offset[r];
-      for (let c = offset[r + 1]; c > offset[r]; c--) {
-        stack[top] = c - 1;
-        stackParent[top++] = q;
-      }
-      q++;
-    }
-    for (let g = m - 1; g >= 0; g--) {
-      size[g]++;
-      if (parent[g] >= 0) size[parent[g]] += size[g];
-    }
-    // Aggregates slice: roll-ups. In pre-order the subtree of node g is the rows g .. g+size[g],
-    // so every row with children is aggregated from its own rows by the exact kernels (nothing is
-    // merged from rounded parts). The work is the sum of the subtree sizes: rows x depth. A tree
-    // deep enough to make that excessive gets no roll-ups rather than a long wait.
-    const treeSpec = request.tree as CoreTreeRequest;
-    let aggs: CoreAggValues[] = [];
-    if (treeSpec.aggs && treeSpec.aggs.length > 0 && m > 0) {
-      const span = new Uint32Array(m);
-      const starts = new Uint32Array(m);
-      let work = 0;
-      for (let g = 0; g < m; g++) {
-        starts[g] = g;
-        if (childCount[g] > 0) {
-          span[g] = size[g];
-          work += size[g];
-        }
-      }
-      if (work <= 64 * m + 1000000) {
-        const nodes = {
-          nodeCount: m,
-          level: level,
-          start: starts,
-          span: span,
-          rows: index,
-          rowCount: m,
-          sourceCount: n,
-          locale: request.locale,
-        };
-        aggs = treeSpec.aggs.map(function (agg) {
-          return aggregate(agg, -1, nodes);
-        });
-      }
-    }
-    return {
-      index: index,
-      groups: {
-        tree: true,
-        depth: depth,
-        nodeCount: m,
-        topCount: offset[n + 1] - offset[n],
-        level: level,
-        start: new Uint32Array(0),
-        count: new Uint32Array(0),
-        parent: parent,
-        size: size,
-        childCount: childCount,
-        pos: pos,
-        aggs: aggs,
-        issues: store[(request.tree as CoreTreeRequest).parent]
-          ? store[(request.tree as CoreTreeRequest).parent].treeIssues
-          : undefined,
-      },
-    };
-  }
-
-  // ---------------------------------------------------------------- end grouping slice
-
-  // ---------------------------------------------------------------- pivot slice
-
-  /** Whether the key a key column holds for `row` is the wanted one (null = empty). */
-  function sameKey(
-    col: StoredColumn | undefined,
-    row: number,
-    want: string | number | null | undefined,
-  ): boolean {
-    if (want === undefined) return false;
-    if (!col) return want === null;
-    const v = col.data[row] as unknown;
-    if (col.kind === 'b') {
-      // Exact values (integers beyond 2^53 among them): 1, 1n and "1" name the same key.
-      if (v === null || v === undefined || v !== v) return want === null;
-      if (want === null) return false;
-      const whole = (x: unknown): bigint | null => {
-        if (typeof x === 'bigint') return x;
-        if (typeof x === 'number') return Number.isInteger(x) ? BigInt(x) : null;
-        if (typeof x === 'string' && /^-?\d+$/.test(x)) return BigInt(x);
-        return null;
-      };
-      const a = whole(v);
-      const b = whole(want);
-      return a !== null && b !== null ? a === b : Number(v) === Number(want);
-    }
-    if (col.kind === 's') {
-      return v === null || v === undefined || v === '' ? want === null : v === want;
-    }
-    if (v !== v) return want === null;
-    return v === want;
-  }
-
-  /**
-   * Stage 2 when pivoting: group the filtered rows by the row keys (as the group stage does), find
-   * the combinations of pivot-column keys, and compute every value for every (row group,
-   * combination) that has rows. For each level the rows are ordered by (group, combination), so a
-   * cell is a contiguous range and goes through the same exact kernels as a group aggregate;
-   * nothing is rolled up, and the row totals and the grand total are computed from their own rows.
-   */
-  function pivotStage(request: CoreRequest, filtered: Uint32Array | null): CoreResult {
-    const spec = request.pivot as CorePivotRequest;
-    const n = request.rowCount;
-    const L = spec.rows.length;
-    const P = spec.cols.length;
-    const V = spec.values.length;
-    const NONE = 0xffffffff;
-    const keys: Array<ArrayLike<number>> = [];
-    const dirs: number[] = [];
-    const nullRank: number[] = [];
-    for (let k = 0; k < L; k++) {
-      const item = spec.rows[k];
-      const col = store[item.col];
-      let key: ArrayLike<number>;
-      if (col) {
-        key = groupKeys(col, n, request.locale, item.collation);
-      } else {
-        const none = new Float64Array(n);
-        none.fill(NaN);
-        key = none;
-      }
-      keys.push(key);
-      dirs.push(item.dir);
-      nullRank.push(item.nullsFirst ? -1 : 1);
-    }
-    const ordered = orderBy(filtered, n, keys, dirs, nullRank);
-    const m = ordered ? ordered.length : n;
-    let rows: Uint32Array;
-    if (ordered && ordered !== filtered) {
-      rows = ordered;
-    } else if (filtered) {
-      rows = filtered;
-    } else {
-      rows = new Uint32Array(m);
-      for (let i = 0; i < m; i++) rows[i] = i;
-    }
-
-    // Row groups in pre-order, laid out by key.
-    let G = 0;
-    let level = new Uint8Array(0);
-    let start = new Uint32Array(0);
-    let count = new Uint32Array(0);
-    if (L > 0) {
-      const first = new Uint8Array(m);
-      for (let i = 0; i < m; i++) {
-        let d = L;
-        if (i === 0) {
-          d = 0;
-        } else {
-          const a = rows[i - 1];
-          const b = rows[i];
-          for (let k = 0; k < L; k++) {
-            const x = keys[k][a];
-            const y = keys[k][b];
-            if (x !== y && (x === x || y === y)) {
-              d = k;
-              break;
-            }
-          }
-        }
-        first[i] = d;
-        G += L - d;
-      }
-      level = new Uint8Array(G);
-      start = new Uint32Array(G);
-      count = new Uint32Array(G);
-      const open: number[] = [];
-      let g = 0;
-      for (let i = 0; i < m; i++) {
-        const d = first[i];
-        for (let k = d; k < L; k++) {
-          if (i > 0) count[open[k]] = i - start[open[k]];
-          level[g] = k;
-          start[g] = i;
-          open[k] = g;
-          g++;
-        }
-      }
-      if (m > 0) for (let k = 0; k < L; k++) count[open[k]] = m - start[open[k]];
-    }
-
-    // Combinations of pivot-column keys: a dense code per row, built one column at a time so the
-    // codes never leave the range of exact integers.
-    const cc = new Uint32Array(n);
-    let comboTotal = m > 0 ? 1 : 0;
-    const comboKeys: Array<ArrayLike<number> | null> = [];
-    for (let p = 0; p < P; p++) {
-      const item = spec.cols[p];
-      const col = store[item.col];
-      let codes: ArrayLike<number> | null = null;
-      let radix = 1;
-      if (col) {
-        codes = distinctCodes(col, n, request.locale, item.collation);
-        radix = codeSize + 1;
-      }
-      comboKeys.push(col ? groupKeys(col, n, request.locale, item.collation) : null);
-      const ids = new Map<number, number>();
-      for (let i = 0; i < m; i++) {
-        const r = rows[i];
-        const c = codes ? codes[r] : NaN;
-        const combined = cc[r] * radix + (c === c ? c : radix - 1);
-        let id = ids.get(combined);
-        if (id === undefined) {
-          id = ids.size;
-          ids.set(combined, id);
-        }
-        cc[r] = id;
-      }
-      comboTotal = ids.size;
-    }
-    // One row of every combination, to compare and (on the main thread) read its keys.
-    const rep = new Uint32Array(comboTotal);
-    const known = new Uint8Array(comboTotal);
-    for (let i = 0; i < m; i++) {
-      const id = cc[rows[i]];
-      if (!known[id]) {
-        known[id] = 1;
-        rep[id] = rows[i];
-      }
-    }
-    const comboOrder: number[] = [];
-    for (let id = 0; id < comboTotal; id++) comboOrder.push(id);
-    if (P > 0) {
-      comboOrder.sort(function (a, b) {
-        const ra = rep[a];
-        const rb = rep[b];
-        for (let p = 0; p < P; p++) {
-          const key = comboKeys[p];
-          if (!key) continue;
-          const x = key[ra];
-          const y = key[rb];
-          if (x === y) continue;
-          const xEmpty = x !== x;
-          const yEmpty = y !== y;
-          if (xEmpty && yEmpty) continue;
-          // Empty keys last.
-          if (xEmpty || yEmpty) return xEmpty ? 1 : -1;
-          return x < y ? -1 : 1;
-        }
-        return a - b;
-      });
-    }
-    const K = Math.min(comboTotal, Math.max(1, spec.maxCombos));
-    const comboIndex = new Uint32Array(comboTotal);
-    comboIndex.fill(NONE);
-    const comboRow = new Uint32Array(K);
-    for (let c = 0; c < K; c++) {
-      comboIndex[comboOrder[c]] = c;
-      comboRow[c] = rep[comboOrder[c]];
-    }
-
-    // Cells, level by level. Node G stands for all rows (the grand total).
-    // No rows, no total row: an empty pivot is empty.
-    const T = spec.total && m > 0 ? 1 : 0;
-    const eStart = new Uint32Array(G + 1);
-    const eCount = new Uint32Array(G + 1);
-    const chunkCombo: Uint32Array[] = [];
-    const chunkValues: CoreAggValues[][] = [];
-    let E = 0;
-    const pkey = new Float64Array(m);
-    const included = new Uint32Array(m);
-    for (let k = T ? -1 : 0; k < L && K > 0; k++) {
-      let inc = 0;
-      if (k < 0) {
-        for (let i = 0; i < m; i++) {
-          const ci = comboIndex[cc[rows[i]]];
-          if (ci === NONE) continue;
-          pkey[i] = G * K + ci;
-          included[inc++] = i;
-        }
-      } else {
-        for (let g = 0; g < G; g++) {
-          if (level[g] !== k) continue;
-          const to = start[g] + count[g];
-          for (let i = start[g]; i < to; i++) {
-            const ci = comboIndex[cc[rows[i]]];
-            if (ci === NONE) continue;
-            pkey[i] = g * K + ci;
-            included[inc++] = i;
-          }
-        }
-      }
-      let sorted: Uint32Array = included.subarray(0, inc);
-      if (K > 1) {
-        if (littleEndian) {
-          sorted = radixPass(sorted, pkey, false, false);
-        } else {
-          sorted = sorted.slice();
-          sorted.sort(function (a, b) {
-            return pkey[a] - pkey[b] || a - b;
-          });
-        }
-      }
-      const cellRows = new Uint32Array(inc);
-      let cells = 0;
-      for (let j = 0; j < inc; j++) {
-        if (j === 0 || pkey[sorted[j]] !== pkey[sorted[j - 1]]) cells++;
-        cellRows[j] = rows[sorted[j]];
-      }
-      const cCombo = new Uint32Array(cells);
-      const cFrom = new Uint32Array(cells);
-      const cSpan = new Uint32Array(cells);
-      let c = -1;
-      for (let j = 0; j < inc; j++) {
-        const key = pkey[sorted[j]];
-        if (j === 0 || key !== pkey[sorted[j - 1]]) {
-          c++;
-          const node = Math.floor(key / K);
-          cCombo[c] = key - node * K;
-          cFrom[c] = j;
-          if (eCount[node] === 0) eStart[node] = E + c;
-          eCount[node]++;
-        }
-        cSpan[c]++;
-      }
-      const x: Nodes = {
-        nodeCount: cells,
-        level: new Uint8Array(cells),
-        start: cFrom,
-        span: cSpan,
-        rows: cellRows,
-        rowCount: inc,
-        sourceCount: n,
-        locale: request.locale,
-      };
-      const values: CoreAggValues[] = [];
-      for (let v = 0; v < V; v++) values.push(aggregate(spec.values[v], 0, x));
-      chunkCombo.push(cCombo);
-      chunkValues.push(values);
-      E += cells;
-    }
-    // All entries in one piece, still in the order they were made.
-    const flatCombo = new Uint32Array(E);
-    const flat: Array<Float64Array | Array<bigint | number | null>> = [];
-    const kinds: Array<'num' | 'row' | 'big'> = [];
-    for (let v = 0; v < V; v++) {
-      const kind = chunkValues.length ? chunkValues[0][v].kind : 'num';
-      kinds.push(kind);
-      flat.push(kind === 'big' ? [] : new Float64Array(E));
-    }
-    let at = 0;
-    for (let q = 0; q < chunkCombo.length; q++) {
-      const size = chunkCombo[q].length;
-      flatCombo.set(chunkCombo[q], at);
-      for (let v = 0; v < V; v++) {
-        const from = chunkValues[q][v].values;
-        const into = flat[v];
-        for (let j = 0; j < size; j++) into[at + j] = from[j] as number;
-      }
-      at += size;
-    }
-
-    // Aggregates of every node over all its rows: the row-total columns and sorting by them.
-    let wantTotals = spec.rowTotals;
-    for (let s = 0; s < spec.sort.length; s++) if (spec.sort[s].by === 'total') wantTotals = true;
-    const all: Nodes = {
-      nodeCount: G,
-      level: level,
-      start: start,
-      span: count,
-      rows: rows,
-      rowCount: m,
-      sourceCount: n,
-      locale: request.locale,
-    };
-    const totals: CoreAggValues[] = [];
-    if (wantTotals) for (let v = 0; v < V; v++) totals.push(aggregate(spec.values[v], -1, all));
-
-    // Order sibling groups by the sort keys. Groups are laid out by key, which also breaks ties.
-    interface NodeSort {
-      rows: boolean;
-      dir: number;
-      nullRank: number;
-      val: ArrayLike<unknown>;
-    }
-    const sorts: NodeSort[] = [];
-    const comparable = function (
-      kind: string,
-      value: unknown,
-      rank: ArrayLike<number> | null,
-    ): unknown {
-      if (kind === 'row') return rank && (value as number) >= 0 ? rank[value as number] : NaN;
-      return value;
-    };
-    for (let s = 0; s < spec.sort.length && G > 1; s++) {
-      const item = spec.sort[s];
-      if (item.by === 'rows') {
-        // Keys are unique among siblings: nothing after this entry can matter.
-        sorts.push({ rows: true, dir: 1, nullRank: 1, val: [] });
-        break;
-      }
-      const v = item.value as number;
-      if (!(v >= 0 && v < V)) continue;
-      const valueCol = store[spec.values[v].col];
-      const val: unknown[] = [];
-      if (item.by === 'total') {
-        const result = totals[v];
-        const rank =
-          result.kind === 'row' && valueCol
-            ? sortKeys(valueCol, n, request.locale, spec.values[v].collation)
-            : null;
-        for (let g = 0; g < G; g++) val.push(comparable(result.kind, result.values[g], rank));
-      } else {
-        const want = item.keys || [];
-        let combo = -1;
-        for (let c = 0; c < K && combo < 0; c++) {
-          let same = true;
-          for (let p = 0; p < P && same; p++) {
-            same = sameKey(store[spec.cols[p].col], comboRow[c], want[p]);
-          }
-          if (same) combo = c;
-        }
-        // The column is not in the data on display: the entry orders nothing.
-        if (combo < 0) continue;
-        const rank =
-          kinds[v] === 'row' && valueCol
-            ? sortKeys(valueCol, n, request.locale, spec.values[v].collation)
-            : null;
-        for (let g = 0; g < G; g++) {
-          let lo = eStart[g];
-          let hi = lo + eCount[g] - 1;
-          let found = -1;
-          while (lo <= hi) {
-            const mid = (lo + hi) >>> 1;
-            const here = flatCombo[mid];
-            if (here === combo) {
-              found = mid;
-              break;
-            }
-            if (here < combo) lo = mid + 1;
-            else hi = mid - 1;
-          }
-          val.push(found < 0 ? NaN : comparable(kinds[v], flat[v][found], rank));
-        }
-      }
-      sorts.push({
-        rows: false,
-        dir: item.dir,
-        nullRank: item.nullsFirst ? -1 : 1,
-        val: val,
-      });
-    }
-    const sequence = new Uint32Array(G);
-    if (sorts.length > 0 && !sorts[0].rows) {
-      const size = deriveTree(level, G).size;
-      const compare = function (a: number, b: number): number {
-        for (let s = 0; s < sorts.length; s++) {
-          const by = sorts[s];
-          if (by.rows) return a - b;
-          const x = by.val[a] as number;
-          const y = by.val[b] as number;
-          const xNone = x === null || x === undefined || x !== x;
-          const yNone = y === null || y === undefined || y !== y;
-          if (xNone || yNone) {
-            if (xNone && yNone) continue;
-            return xNone ? by.nullRank : -by.nullRank;
-          }
-          // Loose equality: a sum can be a bigint in one group and a number in another.
-          // oxlint-disable-next-line eqeqeq
-          if (x == y) continue;
-          return x < y ? -by.dir : by.dir;
-        }
-        return a - b;
-      };
-      let next = 0;
-      const emit = function (from: number, to: number, k: number): void {
-        const kids: number[] = [];
-        for (let c = from; c < to; c += size[c]) kids.push(c);
-        kids.sort(compare);
-        for (let j = 0; j < kids.length; j++) {
-          const c = kids[j];
-          sequence[next++] = c;
-          if (k < L - 1) emit(c + 1, c + size[c], k + 1);
-        }
-      };
-      emit(0, G, 0);
-    } else {
-      for (let g = 0; g < G; g++) sequence[g] = g;
-    }
-
-    // The result, in display order, with the grand-total node last.
-    const N = G + T;
-    const outLevel = new Uint8Array(N);
-    const outCount = new Uint32Array(N);
-    const outFirst = new Uint32Array(N);
-    const cellStart = new Uint32Array(N + 1);
-    const cellCombo = new Uint32Array(E);
-    const cells: CoreAggValues[] = [];
-    const outTotals: CoreAggValues[] = [];
-    for (let v = 0; v < V; v++) {
-      cells.push({ kind: kinds[v], values: kinds[v] === 'big' ? [] : new Float64Array(E) });
-      if (wantTotals) {
-        const kind = totals[v].kind;
-        outTotals.push({ kind: kind, values: kind === 'big' ? [] : new Float64Array(N) });
-      }
-    }
-    let w = 0;
-    for (let j = 0; j < N; j++) {
-      const g = j < G ? sequence[j] : G;
-      if (j < G) {
-        outLevel[j] = level[g];
-        outCount[j] = count[g];
-        outFirst[j] = rows[start[g]];
-      } else {
-        outCount[j] = m;
-      }
-      cellStart[j] = w;
-      const from = eStart[g];
-      const size = eCount[g];
-      for (let e = 0; e < size; e++) {
-        cellCombo[w + e] = flatCombo[from + e];
-        for (let v = 0; v < V; v++) {
-          (cells[v].values as number[])[w + e] = flat[v][from + e] as number;
-        }
-      }
-      w += size;
-      for (let v = 0; v < outTotals.length; v++) {
-        (outTotals[v].values as number[])[j] = totals[v].values[g] as number;
-      }
-    }
-    cellStart[N] = w;
-    const tree = deriveTree(outLevel, N);
-    return {
-      index: filtered,
-      pivot: {
-        depth: L,
-        nodeCount: N,
-        topCount: tree.top,
-        totalNode: T ? G : -1,
-        rowCount: m,
-        level: outLevel,
-        count: outCount,
-        firstRow: outFirst,
-        parent: tree.parent,
-        size: tree.size,
-        childCount: tree.childCount,
-        pos: tree.pos,
-        comboCount: K,
-        comboTotal: comboTotal,
-        comboRow: comboRow,
-        cellStart: cellStart,
-        cellCombo: cellCombo,
-        cells: cells,
-        totals: outTotals,
-      },
-    };
-  }
-
-  // ---------------------------------------------------------------- end pivot slice
   // ---------------------------------------------------------------- calculated columns slice
   //
   // A formula arrives as a JSON tree (see internal/formula.ts) and is turned into nested closures
@@ -3779,6 +2335,10 @@ export function pipelineCore(): PipelineCore {
    * `limit`; `total` says how many there were.
    */
   function chartValues(spec: CoreChartRequest): CoreChart {
+    // The aggregation kernels are a part (`pipeline-aggregate.ts`), which the charts feature
+    // registers.
+    const aggregate = env.aggregate;
+    if (!aggregate) throw new Error('ae-grid: the aggregate part of the pipeline is not loaded');
     const col = store[spec.cat];
     const n = col ? Math.min(spec.rowCount, col.data.length) : 0;
     let rows = spec.rows;
@@ -3857,7 +2417,7 @@ export function pipelineCore(): PipelineCore {
     const next = start.slice();
     const ordered = new Uint32Array(valid);
     for (let k = 0; k < R; k++) if (slots[k] !== SKIP) ordered[next[slots[k]]++] = rows[k];
-    const nodes: Nodes = {
+    const nodes: CoreNodes = {
       nodeCount: K,
       level: new Uint8Array(K),
       start: start,
@@ -3935,6 +2495,20 @@ export function pipelineCore(): PipelineCore {
 
   // ---------------------------------------------------------------- end charts slice
 
+  const env: CoreEnv = {
+    store: store,
+    sql: sql,
+    littleEndian: littleEndian,
+    numAt: numAt,
+    exactRanks: exactRanks,
+    dictOrder: dictOrder,
+    sortKeys: sortKeys,
+    radixPass: radixPass,
+    orderBy: orderBy,
+    sortStage: sortStage,
+  };
+  if (parts) for (let p = 0; p < parts.length; p++) parts[p](env);
+
   return {
     calc: calc,
     packText: packText,
@@ -3959,12 +2533,14 @@ export function pipelineCore(): PipelineCore {
     },
     reset: function () {
       store = Object.create(null);
+      env.store = store;
     },
     run: function (request) {
       if (sql !== !!request.sqlEmpty) {
         // Empty values: what was derived from the keys under the other rule (dictionaries,
         // ranks, group codes) is void; the keys themselves are the same.
         sql = !!request.sqlEmpty;
+        env.sql = sql;
         for (const id in store) {
           const col = store[id];
           store[id] = { kind: col.kind, type: col.type, data: col.data };
@@ -3972,9 +2548,10 @@ export function pipelineCore(): PipelineCore {
       }
       const index = filterStage(request);
       // Pivot slice: pivoting takes precedence over tree data and grouping.
-      if (request.pivot) return pivotStage(request, index);
-      if (request.tree) return treeStage(request, index);
-      if (request.group) return groupStage(request, index);
+      // (These stages are parts; see `CorePart`. Looked up once per run.)
+      if (request.pivot && env.pivot) return env.pivot(request, index);
+      if (request.tree && env.tree) return env.tree(request, index);
+      if (request.group && env.group) return env.group(request, index);
       return { index: sortStage(request, index) };
     },
     // Cell editing: edited cells change keys in place. Everything derived from the keys (ranks,
@@ -3993,12 +2570,14 @@ export function pipelineCore(): PipelineCore {
   };
 }
 
-/** Source of the Worker that hosts `pipelineCore`. */
-export function workerSource(): string {
+/** Source of the Worker that hosts `pipelineCore` with these parts. */
+export function workerSource(parts: readonly CorePart[] = []): string {
   return (
     'var core=(' +
     pipelineCore.toString() +
-    ')();onmessage=function(e){var m=e.data;' +
+    ')([' +
+    parts.map((part) => '(' + part.toString() + ')').join(',') +
+    ']);onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
     // Calculated columns slice: text of a calculated column comes back as it went, in buffers
     // (`p`), with the rows that read otherwise (`w`: a row and its text, in turns).
