@@ -58,7 +58,7 @@ for p in tokens core accordion grid agent mcp; do (cd packages/$p && pnpm pack -
 1. Fill in the `[0.1.0]` release date in `CHANGELOG.md`
 2. `git tag -a v0.1.0 -m "Release v0.1.0" && git push origin v0.1.0`
    - **Pushing the tag is what publishes.** `publish.yml` triggers on `v*` tags,
-     runs the full gate suite, then publishes all seven packages.
+     runs the full gate suite, then publishes all six packages.
    - Provenance and OIDC both require the repo to be **public** at publish time.
 3. Draft a GitHub Release for `v0.1.0` (title `AetherUI v0.1.0 – Initial Release`,
    body from CHANGELOG) for the changelog audience — publishing already happened
