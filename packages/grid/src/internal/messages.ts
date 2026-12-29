@@ -12,6 +12,10 @@ import type { featureMessages } from '../messages/all-features.js';
 import { coreMessages } from '../messages/core.js';
 import { warn as report } from './warn.js';
 
+/** The entries of `messages` that are read: room for every key in every plural form. */
+const MAX_MESSAGE_ENTRIES = 5000;
+/** No message key is nearly this long; longer ones are not kept waiting for a feature. */
+const MAX_KEY_LENGTH = 80;
 /** Longest override text that is kept; longer text is cut. */
 export const MAX_MESSAGE_LENGTH = 500;
 
@@ -111,20 +115,22 @@ export class MessageTable {
     }
   };
 
-  /** What `set` was last given, and the texts that were loaded then. */
-  private input: unknown;
+  /**
+   * Overrides of keys that were unknown when `set` ran: copies, kept for the feature whose texts
+   * may still arrive, so that nothing the page does to its object afterwards changes them.
+   */
+  private pending = new Map<string, string>();
   private filledAt = generation;
 
   /**
    * Replace the overrides. Unknown keys, non-strings and over-long text are dropped or cut. The
-   * key of a feature that is not loaded is unknown until its texts arrive; `quiet` is that second
-   * reading, which repeats no warning.
+   * key of a feature that is not loaded is reported as unknown and taken up when its texts arrive.
    */
-  set(input: unknown, quiet = false): void {
-    const warn = quiet ? () => {} : report;
-    this.input = input;
+  set(input: unknown): void {
+    const warn = report;
     this.filledAt = generation;
     this.custom.clear();
+    this.pending.clear();
     if (input === undefined || input === null) return;
     if (typeof input !== 'object' || Array.isArray(input)) {
       warn('messages must be an object of message texts; using the defaults');
@@ -132,8 +138,8 @@ export class MessageTable {
     }
     const raw = input as Record<string, unknown>;
     const unknown: string[] = [];
-    // At most every known key in every plural form: a bound that does not depend on the input.
-    const limit = Object.keys(defaults).length * (PLURALS.length + 1);
+    // A bound that depends neither on the input nor on the features that are loaded.
+    const limit = MAX_MESSAGE_ENTRIES;
     let seen = 0;
     for (const key in raw) {
       if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
@@ -143,14 +149,16 @@ export class MessageTable {
       }
       const hash = key.indexOf('#');
       const base = hash < 0 ? key : key.slice(0, hash);
-      const known =
-        Object.prototype.hasOwnProperty.call(defaults, base) &&
-        (hash < 0 || PLURALS.includes(key.slice(hash + 1)));
-      if (!known) {
+      const form = hash < 0 || PLURALS.includes(key.slice(hash + 1));
+      const value = raw[key];
+      if (!form || !Object.prototype.hasOwnProperty.call(defaults, base)) {
         if (unknown.length < 5) unknown.push(key.slice(0, 40));
+        // Possibly the key of a feature that is not loaded yet.
+        if (form && typeof value === 'string' && key.length <= MAX_KEY_LENGTH) {
+          this.pending.set(key, value.slice(0, MAX_MESSAGE_LENGTH));
+        }
         continue;
       }
-      const value = raw[key];
       if (typeof value !== 'string') {
         warn(`messages.${key} must be a string and was ignored`);
         continue;
@@ -167,17 +175,29 @@ export class MessageTable {
     }
   }
 
+  /** Texts of a feature arrived since `set` ran: take up the overrides that waited for them. */
+  private takeUp(): void {
+    this.filledAt = generation;
+    for (const [key, value] of this.pending) {
+      const hash = key.indexOf('#');
+      if (!Object.prototype.hasOwnProperty.call(defaults, hash < 0 ? key : key.slice(0, hash))) {
+        continue;
+      }
+      this.custom.set(key, value);
+      this.pending.delete(key);
+    }
+  }
+
   /** The overrides as plain JSON. */
   get(): Record<string, string> {
-    if (this.filledAt !== generation && this.input != null) this.set(this.input, true);
+    if (this.filledAt !== generation) this.takeUp();
     const out: Record<string, string> = {};
     for (const [key, value] of this.custom) out[key] = value;
     return out;
   }
 
   text: Msg = (key, params, plural) => {
-    // Texts of a feature arrived since the overrides were read: read them again.
-    if (this.filledAt !== generation && this.input != null) this.set(this.input, true);
+    if (this.filledAt !== generation) this.takeUp();
     let text: string | undefined;
     const count = plural ?? (params ? params.count : undefined);
     if (typeof count === 'number') {
@@ -203,8 +223,12 @@ export class MessageTable {
 }
 
 /** The default messages, for code that runs without a grid (tests of pure modules). */
-export const defaultMsg: Msg = (key, params, plural) =>
-  fill(
-    ((plural ?? params?.count) === 1 ? defaults[`${key}#one`] : undefined) ?? defaults[key],
-    params,
-  );
+export const defaultMsg: Msg = (key, params, plural) => {
+  let text =
+    ((plural ?? params?.count) === 1 ? defaults[`${key}#one`] : undefined) ?? defaults[key];
+  if (text === undefined) {
+    report(`the message "${key}" belongs to a feature that is not loaded`);
+    text = key;
+  }
+  return fill(text, params);
+};
