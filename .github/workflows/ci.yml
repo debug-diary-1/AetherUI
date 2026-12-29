@@ -10,6 +10,12 @@ on:
   pull_request:
     branches: [main]
 
+# A new push to a pull request replaces the run for the push before it. Runs on main are never
+# cancelled: each one saves the Turbo cache that later pull requests start from.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   NODE_VERSION: '24'
 
@@ -48,9 +54,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}-${{ hashFiles('turbo.json') }}
+          # One entry per commit. A cache entry is never written again once its key exists, so a
+          # key without the commit kept the first run's results for good and every later run
+          # missed. Restoring the newest entry lets Turbo skip the tasks of packages whose files
+          # did not change.
+          key: turbo-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}-
             turbo-${{ runner.os }}-
 
       - name: Install dependencies
@@ -170,8 +179,9 @@ jobs:
         run: pnpm build-storybook
         timeout-minutes: 10
 
+      # Serves the Storybook the step above built; test:storybook:ci would build it a second time.
       - name: Run Storybook Tests
-        run: pnpm test:storybook:ci
+        run: pnpm test:storybook:static
         timeout-minutes: 10
 
       - name: Run end-to-end component flows
