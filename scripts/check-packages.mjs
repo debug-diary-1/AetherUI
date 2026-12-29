@@ -104,6 +104,7 @@ for (const directory of packageDirectories) {
     'editing',
     'editor-widgets',
     'export-csv',
+    'export-writers',
     'filter-panel',
     'filter-row',
     'find',
@@ -134,6 +135,24 @@ for (const directory of packageDirectories) {
       failures.push(`@aetherui-kit/grid: no dist/internal/${name}.js; update featureModules`);
     else if (core.has(file))
       failures.push(`@aetherui-kit/grid: the core entry imports internal/${name}.js`);
+  }
+  // The writers of Excel and PDF files are loaded when a file is asked for: no entry reaches
+  // them through static imports, and the module that loads them is in the package with them.
+  const lazyModules = ['xlsx', 'pdf', 'pdf-font'];
+  for (const entry of ['core.js', 'features/ranges.js', 'features/all.js', 'index.js']) {
+    const reached = entry === 'core.js' ? core : reach(entry);
+    for (const name of lazyModules) {
+      if (reached.has(resolve(dist, 'internal', `${name}.js`)))
+        failures.push(
+          `@aetherui-kit/grid: ${entry} imports internal/${name}.js; it is loaded with import()`,
+        );
+    }
+  }
+  const writers = resolve(dist, 'internal', 'export-writers.js');
+  const loader = existsSync(writers) ? readFileSync(writers, 'utf8') : '';
+  for (const name of lazyModules) {
+    if (!new RegExp(`import\\(\\s*["']\\./${name}\\.js["']\\s*\\)`).test(loader))
+      failures.push(`@aetherui-kit/grid: internal/export-writers.js does not load ./${name}.js`);
   }
   for (const file of core) {
     if (file.startsWith(resolve(dist, 'features')))

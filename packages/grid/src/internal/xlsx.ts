@@ -9,6 +9,7 @@ import { FileParts } from './chunked.js';
 import type { Slicer } from './chunked.js';
 import type { Col } from './contracts.js';
 import { BlockSpans } from './export-extras.js';
+import { XLSX_MAX_OUTLINE } from './export-limits.js';
 import { toEpoch } from './format.js';
 import { warn } from './warn.js';
 
@@ -421,8 +422,7 @@ export const XLSX_MAX_MERGES = 100_000;
 /** Notes-in-exports slice: comments written at most (as many as the grid holds notes). */
 export const XLSX_MAX_COMMENTS = 100_000;
 
-/** Deepest outline level a worksheet row can have. */
-export const XLSX_MAX_OUTLINE = 7;
+export { XLSX_MAX_OUTLINE };
 
 const XML_UNSAFE =
   // oxlint-disable-next-line no-control-regex
