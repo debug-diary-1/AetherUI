@@ -6,7 +6,7 @@
  */
 import { expect, fixture, html } from '@open-wc/testing';
 import { AeGrid, defineAeGrid } from '../src/core';
-import { MessageTable, defaultMessages } from '../src/internal/messages';
+import { MessageTable, defaultMsg } from '../src/internal/messages';
 import { featureMessages } from '../src/messages/all-features';
 import { coreMessages } from '../src/messages/core';
 
@@ -68,6 +68,34 @@ describe('the grid messages in pieces', () => {
     expect(table.text('pagerLabel')).to.equal('Pages');
     expect(table.get()).to.deep.equal({ empty: 'Nothing', pagerLabel: 'Pages' });
     expect(warnings).to.deep.equal([]);
+  });
+
+  it('reads a full translation with a core grid, whatever the order of its keys', () => {
+    const translation: Record<string, string> = {};
+    for (const key of Object.keys(featureMessages)) translation[key] = `x ${key}`;
+    for (const key of Object.keys(coreMessages)) translation[key] = `x ${key}`;
+    delete translation.empty;
+    translation.empty = 'Rien';
+    const table = new MessageTable();
+    table.set(translation);
+    expect(table.text('empty')).to.equal('Rien');
+    expect(warnings.join(' ')).not.to.include('too many');
+  });
+
+  it('keeps the values it was given, whatever the page does to its object later', async () => {
+    const input: Record<string, string> = { empty: 'A', statusRows: 'Lines' };
+    const table = new MessageTable();
+    table.set(input);
+    input.empty = 'B';
+    delete input.statusRows;
+    await import('../src/features/status-bar');
+    expect(table.get()).to.deep.equal({ empty: 'A', statusRows: 'Lines' });
+  });
+
+  it('answers a pure helper with the key when the text is not loaded', () => {
+    expect(defaultMsg('filledSkipped')).to.equal('filledSkipped');
+    expect(defaultMsg('empty')).to.equal('No rows to show');
+    expect(warnings.join(' ')).to.include('filledSkipped');
   });
 
   it('shows the key, and says why, for a text of a feature that is not loaded', () => {
