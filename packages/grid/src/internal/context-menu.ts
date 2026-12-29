@@ -38,7 +38,7 @@ import { buildMenu } from './menu.js';
 import type { MenuEntry, MenuItems } from './menu.js';
 import type { MessageKey } from './messages.js';
 import { toBooleanKey } from './pipeline.js';
-import { PDF_DEFAULT_MAX_PAGES } from './pdf.js';
+import { PDF_DEFAULT_MAX_PAGES } from './export-limits.js';
 import { openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { describe, warn } from './warn.js';
