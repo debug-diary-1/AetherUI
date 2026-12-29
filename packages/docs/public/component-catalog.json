@@ -14530,7 +14530,7 @@
       "package": "@aetherui-kit/core",
       "className": "AeSidenav",
       "module": "src/sidenav/ae-sidenav.ts",
-      "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nAn item may hold other items (`children`, three levels in all). They open in place below it:\nan item without a link opens when it is used, and one with a link has a button of its own\nfor that. The items above `current` open by themselves. With icons only, using an item\nthat holds others shows the names again and opens it.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys\nmove through what is shown, Home and End go to the first and last item, the arrow toward the\nend of the line opens an item or steps into it and the other one closes it or steps out, and\na letter goes to the next item that begins with it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
+      "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nAn item may hold other items (`children`, three levels in all). They open in place below it:\nan item without a link opens when it is used, and one with a link has a button of its own\nfor that. The items above `current` open by themselves. With icons only, using an item\nthat holds others shows the names again and opens it.\n\nOther ways of showing children are features a page loads by name, so a small menu does not\ncarry them: `import '@aetherui-kit/core/sidenav/flyout'` shows them in a panel beside the\nitem, with icons only, for an item with `display: 'flyout'`, or as `submenu` says.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys\nmove through what is shown, Home and End go to the first and last item, the arrow toward the\nend of the line opens an item or steps into it and the other one closes it or steps out, and\na letter goes to the next item that begins with it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
       "properties": [
         {
           "name": "collapsed",
@@ -14688,6 +14688,7 @@
                           "x-refusedKeys": {
                             "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                             "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                            "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                             "group": "Only an item of the first level has a `group`.",
                             "placement": "Only an item of the first level has a `placement`.",
                             "children": "A menu has at most 3 levels; this item is on the last one.",
@@ -14700,6 +14701,7 @@
                     "x-refusedKeys": {
                       "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                       "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                      "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                       "group": "Only an item of the first level has a `group`.",
                       "placement": "Only an item of the first level has a `placement`."
                     }
@@ -14709,7 +14711,8 @@
               "additionalProperties": false,
               "x-refusedKeys": {
                 "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
-                "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+                "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
               }
             },
             "x-maxObjects": 200
@@ -14790,6 +14793,14 @@
           "description": "The dialog that holds it on a narrow window"
         },
         {
+          "name": "flyout",
+          "description": "The panel beside an item (flyout feature)"
+        },
+        {
+          "name": "flyout-heading",
+          "description": "The name of the item at the top of its panel (flyout feature)"
+        },
+        {
           "name": "group",
           "description": "The heading of a group"
         },
@@ -14846,6 +14857,34 @@
         {
           "name": "--ae-sidenav-chevron-size",
           "description": "Width and height of the arrow (default: 1rem)"
+        },
+        {
+          "name": "--ae-sidenav-flyout-bg",
+          "description": "Background of a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-border",
+          "description": "Line around a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-border-radius",
+          "description": "Rounding of a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-gap",
+          "description": "Space between the menu and a panel (default: 0.25rem)"
+        },
+        {
+          "name": "--ae-sidenav-flyout-padding",
+          "description": "Space around the items of a panel (default: 0.5rem 0)"
+        },
+        {
+          "name": "--ae-sidenav-flyout-shadow",
+          "description": "Shadow of a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-width",
+          "description": "Width of a panel (default: 15rem)"
         },
         {
           "name": "--ae-sidenav-gap",
@@ -14956,7 +14995,12 @@
         "requires": [],
         "hostOnly": {
           "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
-          "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page."
+          "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
+          "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "hoverCloseDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
         },
         "hostValues": {},
         "notProperties": {},

@@ -11175,6 +11175,7 @@ export const componentCatalog = [
                         "x-refusedKeys": {
                           "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                           "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                           "group": "Only an item of the first level has a `group`.",
                           "placement": "Only an item of the first level has a `placement`.",
                           "children": "A menu has at most 3 levels; this item is on the last one.",
@@ -11187,6 +11188,7 @@ export const componentCatalog = [
                   "x-refusedKeys": {
                     "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                     "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                     "group": "Only an item of the first level has a `group`.",
                     "placement": "Only an item of the first level has a `placement`."
                   }
@@ -11196,7 +11198,8 @@ export const componentCatalog = [
             "additionalProperties": false,
             "x-refusedKeys": {
               "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
-              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
             }
           },
           "x-maxObjects": 200
@@ -11234,7 +11237,12 @@ export const componentCatalog = [
     ],
     "hostOnly": {
       "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
-      "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page."
+      "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
+      "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+      "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+      "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+      "hoverCloseDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+      "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
     }
   },
   {

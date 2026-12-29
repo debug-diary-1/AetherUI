@@ -107,6 +107,38 @@ An item with `children` opens in place. One without an `href` opens when it is u
 
 With icons only there is no room for children: using an item that has some shows the names again and opens it.
 
+## Panels Beside the Menu
+
+A panel is a feature a page loads by name, so a small menu does not carry its code:
+
+```js
+import '@aetherui-kit/core/sidenav';
+import '@aetherui-kit/core/sidenav/flyout'; // about 1.6 KB gzip
+```
+
+With it, the children of an item of the first level open in a panel beside the item:
+
+| When | What opens a panel |
+|------|--------------------|
+| Icons only (`collapsed`) | Every item with children |
+| Names shown | An item with `"display": "flyout"` |
+| Names shown, `submenu="flyout"` | Every item with children, unless it says `"display": "inline"` |
+| Names shown, `submenu="auto"` | An item with more than `flyout-threshold` children (default 8) |
+| Narrow window | Never: children open in place |
+
+A panel opens when the pointer has rested on the item for `hover-open-delay` milliseconds (default 150), with a click or tap, and with Enter or the arrow key toward it. It closes `hover-close-delay` milliseconds (default 300) after the pointer has left the item and the panel, with Escape, with a press beside it, and when an item in it is chosen. `no-hover` leaves click and keyboard. Children of the items in a panel open in place inside it.
+
+The panel is drawn in the top layer, so a parent that hides what overflows does not cut it. It stays inside the window and opens toward the other side in a right-to-left page.
+
+Without the import, an item that asks for a panel opens in place and the console says which import is missing. With icons only, using such an item shows the names again.
+
+| Property | Sets |
+|----------|------|
+| `--ae-sidenav-flyout-width` | Width of a panel (default 15rem) |
+| `--ae-sidenav-flyout-gap` | Space between menu and panel (default 0.25rem) |
+| `--ae-sidenav-flyout-padding` | Space around its items |
+| `--ae-sidenav-flyout-bg`, `-border`, `-border-radius`, `-shadow` | Its look |
+
 ## Keyboard
 
 | Key | Does |
@@ -118,7 +150,7 @@ With icons only there is no room for children: using an item that has some shows
 | Arrow right | Opens an item with children, then steps into it |
 | Arrow left | Closes an open item, or steps out to the item above |
 | A letter | Next item that begins with it |
-| Escape | Closes the panel on a narrow window |
+| Escape | Closes a panel beside the menu and returns to its item; closes the menu on a narrow window |
 
 In a right-to-left page the left and right arrows change places.
 

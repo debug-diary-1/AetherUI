@@ -651,4 +651,7 @@
   --ae-sidenav-group-color: #9ca3af;
   --ae-sidenav-badge-bg: #4b5563;
   --ae-sidenav-badge-color: #f9fafb;
+  --ae-sidenav-flyout-border: 1px solid #374151;
+  --ae-sidenav-flyout-border-radius: 0.5rem;
+  --ae-sidenav-flyout-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
 }

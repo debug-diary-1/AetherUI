@@ -3,7 +3,13 @@ import { property, query } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { customElement } from '../internal/custom-element';
 import { type SidenavIcon, renderIcon } from './icon';
-import { type SidenavFeature, onSidenavFeature, sidenavFeatures } from './features';
+import {
+  type SidenavFeature,
+  type SidenavHost,
+  type SidenavPart,
+  onSidenavFeature,
+  sidenavFeatures,
+} from './features';
 import {
   type SidenavGroup,
   type SidenavItem,
@@ -38,6 +44,10 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * for that. The items above `current` open by themselves. With icons only, using an item
  * that holds others shows the names again and opens it.
  *
+ * Other ways of showing children are features a page loads by name, so a small menu does not
+ * carry them: `import '@aetherui-kit/core/sidenav/flyout'` shows them in a panel beside the
+ * item, with icons only, for an item with `display: 'flyout'`, or as `submenu` says.
+ *
  * It holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys
  * move through what is shown, Home and End go to the first and last item, the arrow toward the
  * end of the line opens an item or steps into it and the other one closes it or steps out, and
@@ -53,6 +63,11 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @property {SidenavItem[]} items - The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`
  * @property {string[]} expandedIds - Ids of the items whose children are shown. The menu changes it when one is opened or closed
  * @property {boolean} singleExpand - Opening an item closes the others on its level
+ * @property {'inline' | 'flyout' | 'auto'} submenu - Where the children of an item of the first level are shown when names are shown: below it, in a panel beside it, or in a panel when there are more than `flyoutThreshold`. Panels need the flyout feature
+ * @property {number} flyoutThreshold - With `submenu="auto"`, the number of children above which a panel is used (default: 8)
+ * @property {number} hoverOpenDelay - Milliseconds the pointer rests on an item before its panel opens (default: 150)
+ * @property {number} hoverCloseDelay - Milliseconds after the pointer has left before the panel closes (default: 300)
+ * @property {boolean} noHover - Panels open with a click or the keyboard only
  * @property {Record<string, SidenavIcon>} icons - Icons by name, for items that say `icon: 'home'`
  * @property {string} current - Id of the item that is open
  * @property {boolean} collapsed - Show icons only (on a wide window)
@@ -79,6 +94,8 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @csspart sublist - The list of an item's children (in addition to `list`)
  * @csspart toggle - The button that shows the children of an item that is a link
  * @csspart chevron - The arrow of an item that holds others
+ * @csspart flyout - The panel beside an item (flyout feature)
+ * @csspart flyout-heading - The name of the item at the top of its panel (flyout feature)
  * @csspart icon - The box around an icon
  * @csspart label - The name of an item
  * @csspart badge - The badge of an item
@@ -108,6 +125,13 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @cssproperty --ae-sidenav-item-focus-ring - Focus outline color
  * @cssproperty --ae-sidenav-indent - How far each level below the first is moved in (default: 1.5rem)
  * @cssproperty --ae-sidenav-chevron-size - Width and height of the arrow (default: 1rem)
+ * @cssproperty --ae-sidenav-flyout-width - Width of a panel (default: 15rem)
+ * @cssproperty --ae-sidenav-flyout-gap - Space between the menu and a panel (default: 0.25rem)
+ * @cssproperty --ae-sidenav-flyout-padding - Space around the items of a panel (default: 0.5rem 0)
+ * @cssproperty --ae-sidenav-flyout-bg - Background of a panel
+ * @cssproperty --ae-sidenav-flyout-border - Line around a panel
+ * @cssproperty --ae-sidenav-flyout-border-radius - Rounding of a panel
+ * @cssproperty --ae-sidenav-flyout-shadow - Shadow of a panel
  * @cssproperty --ae-sidenav-icon-size - Width and height of an icon (default: 1.5rem)
  * @cssproperty --ae-sidenav-icon-color - Icon color, when it is not that of the text
  * @cssproperty --ae-sidenav-icon-stroke-width - Line width of drawn icons (default: 1.5)
@@ -129,7 +153,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * ```
  */
 @customElement('ae-sidenav')
-export class AeSidenav extends LitElement {
+export class AeSidenav extends LitElement implements SidenavHost {
   static styles = sidenavStyles;
 
   @property({ type: Array, converter: jsonAttribute(() => []) })
@@ -146,6 +170,21 @@ export class AeSidenav extends LitElement {
 
   @property({ type: Boolean, attribute: 'single-expand' })
   accessor singleExpand = false;
+
+  @property({ type: String })
+  accessor submenu: 'inline' | 'flyout' | 'auto' = 'inline';
+
+  @property({ type: Number, attribute: 'flyout-threshold' })
+  accessor flyoutThreshold = 8;
+
+  @property({ type: Number, attribute: 'hover-open-delay' })
+  accessor hoverOpenDelay = 150;
+
+  @property({ type: Number, attribute: 'hover-close-delay' })
+  accessor hoverCloseDelay = 300;
+
+  @property({ type: Boolean, attribute: 'no-hover' })
+  accessor noHover = false;
 
   @property({ type: Boolean, reflect: true })
   accessor collapsed = false;
@@ -175,7 +214,9 @@ export class AeSidenav extends LitElement {
   /** Ids that were in the menu before, so `defaultExpanded` opens an item once. */
   private known = new Set<string>();
   private warned = false;
+  private warnedOfPanels = false;
   private attached = new Set<string>();
+  private parts: SidenavPart[] = [];
   private stopFeatures?: () => void;
   /** The item to give the focus once it is drawn. */
   private focusNext?: string;
@@ -204,7 +245,10 @@ export class AeSidenav extends LitElement {
   private attach(feature: SidenavFeature): void {
     if (this.attached.has(feature.name)) return;
     this.attached.add(feature.name);
-    if (feature.controller) this.addController(feature.controller(this));
+    if (!feature.controller) return;
+    const part = feature.controller(this);
+    this.parts.push(part);
+    this.addController(part);
   }
 
   /** The base rules, then those of each loaded feature. */
@@ -251,6 +295,7 @@ export class AeSidenav extends LitElement {
     if (changed.has('breakpoint') && this.isConnected) this.watch();
     if (!this.overlay) this.open = false;
     if (changed.has('items')) this.readTree();
+    if (changed.has('items') || changed.has('submenu')) this.warnOfPanels();
     if (changed.has('items') || changed.has('current')) this.reveal(this.current);
   }
 
@@ -268,6 +313,20 @@ export class AeSidenav extends LitElement {
     });
     this.known = new Set(this.tree.parents.keys());
     this.show(opened);
+  }
+
+  /** A panel that was asked for and cannot be shown would otherwise fail without a word. */
+  private warnOfPanels(): void {
+    if (this.warnedOfPanels || this.attached.has('flyout')) return;
+    const asked =
+      this.submenu === 'flyout' ||
+      this.submenu === 'auto' ||
+      this.tree.items.some((item) => item.display === 'flyout');
+    if (!asked) return;
+    this.warnedOfPanels = true;
+    console.warn(
+      "ae-sidenav: panels need `import '@aetherui-kit/core/sidenav/flyout'`. Items open in place.",
+    );
   }
 
   /** Opens what is above an item, so it can be seen. */
@@ -302,8 +361,35 @@ export class AeSidenav extends LitElement {
     }
   }
 
-  private get compact(): boolean {
+  /** @internal Icons only, beside the page. */
+  get compact(): boolean {
     return !this.overlay && this.collapsed;
+  }
+
+  /** The feature that shows the children of this item itself, if one does. */
+  private taker(item: SidenavItem): SidenavPart | undefined {
+    return item.children ? this.parts.find((part) => part.takes?.(item)) : undefined;
+  }
+
+  /** @internal */
+  itemOf(id: string | undefined): SidenavItem | undefined {
+    return this.find(id);
+  }
+
+  /** @internal */
+  levelOf(id: string): number {
+    return (this.tree.parents.get(id)?.length ?? 0) + 1;
+  }
+
+  /** @internal */
+  rowOf(id: string): HTMLElement | undefined {
+    return this.row(id);
+  }
+
+  /** @internal */
+  renderItems(items: SidenavItem[], level: number): unknown {
+    let lists = 0;
+    return items.map((item) => this.renderItem(item, level, () => `panel-sub-${++lists}`));
   }
 
   /** Shows or hides the children of an item, unless the page cancels it. */
@@ -328,9 +414,14 @@ export class AeSidenav extends LitElement {
     return true;
   }
 
-  private flip(item: SidenavItem): void {
+  private flip(item: SidenavItem, from: 'pointer' | 'keys' = 'pointer'): void {
+    const taker = this.taker(item);
+    if (taker) {
+      taker.open?.(item, from);
+      return;
+    }
     // With icons only there is no room for children: the names come back first.
-    if (this.compact) {
+    if (this.compact && this.levelOf(item.id) === 1) {
       this.collapsed = false;
       this.focusNext = item.id;
       if (!this.shown.includes(item.id)) this.setExpanded(item, true);
@@ -367,7 +458,7 @@ export class AeSidenav extends LitElement {
 
   /** The items that are shown and can be used, from top to bottom. */
   private rows(): HTMLElement[] {
-    return [...this.renderRoot.querySelectorAll<HTMLElement>('.item:not(:disabled)')];
+    return [...this.renderRoot.querySelectorAll<HTMLElement>('nav .item:not(:disabled)')];
   }
 
   private find(id: string | undefined): SidenavItem | undefined {
@@ -385,7 +476,8 @@ export class AeSidenav extends LitElement {
     const rows = this.rows();
     const at = rows.indexOf(from);
     const item = this.find(from.dataset.id);
-    const isOpen = item !== undefined && this.shown.includes(item.id) && !this.compact;
+    const taker = item && this.taker(item);
+    const isOpen = item !== undefined && !taker && this.shown.includes(item.id) && !this.compact;
     const towardEnd = this.matches(':dir(rtl)') ? 'ArrowLeft' : 'ArrowRight';
     const towardStart = towardEnd === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
     let to: HTMLElement | undefined;
@@ -395,7 +487,7 @@ export class AeSidenav extends LitElement {
     else if (event.key === 'End') to = rows.at(-1);
     else if (event.key === towardEnd && item?.children) {
       if (isOpen) to = rows[at + 1];
-      else this.flip(item);
+      else this.flip(item, 'keys');
     } else if (event.key === towardStart && item) {
       if (isOpen && item.children) this.setExpanded(item, false);
       else to = this.row(this.tree.parents.get(item.id)?.at(-1) ?? '');
@@ -413,12 +505,17 @@ export class AeSidenav extends LitElement {
   private renderItem(item: SidenavItem, level: number, subId: () => string): unknown {
     const { id, label, badge, children } = item;
     const isCurrent = id === this.current;
-    const isOpen = children !== undefined && this.shown.includes(id) && !this.compact;
+    const taker = this.taker(item);
+    const panel = taker?.shown?.(item);
+    // Below the first level an item is in a panel when the menu shows icons only.
+    const hasRoom = !this.compact || level > 1;
+    const isOpen = children !== undefined && !taker && this.shown.includes(id) && hasRoom;
+    const isShown = isOpen || panel !== undefined;
     const holdsCurrent =
       children !== undefined && !isOpen && (this.tree.parents.get(this.current) ?? []).includes(id);
     const hasBadge = (typeof badge === 'string' && badge !== '') || typeof badge === 'number';
     const href = item.disabled === true ? undefined : safeLink(item.href);
-    const list = children ? subId() : undefined;
+    const list = panel ?? (children ? subId() : undefined);
     // Below the first level an item has an icon only when it names one.
     const drawing =
       level === 1 || item.icon !== undefined
@@ -438,7 +535,7 @@ export class AeSidenav extends LitElement {
     `;
     const part = `item${isCurrent ? ' current' : ''}${holdsCurrent ? ' within' : ''}`;
     const classes = `item${holdsCurrent ? ' within' : ''}`;
-    const title = this.compact ? label : nothing;
+    const title = this.compact && level === 1 ? label : nothing;
     const isNewTab = item.target === '_blank';
     let row: unknown;
     if (href === undefined) {
@@ -452,8 +549,8 @@ export class AeSidenav extends LitElement {
           data-id=${id}
           title=${title}
           aria-current=${isCurrent ? 'page' : nothing}
-          aria-expanded=${opens ? String(isOpen) : nothing}
-          aria-controls=${opens && isOpen ? list! : nothing}
+          aria-expanded=${opens ? String(isShown) : nothing}
+          aria-controls=${opens && isShown ? list! : nothing}
           ?disabled=${isDisabled}
           @click=${(event: MouseEvent) => (opens ? this.flip(item) : this.choose(item, event))}
         >
@@ -476,14 +573,14 @@ export class AeSidenav extends LitElement {
           ${content}
         </a>
         ${
-          children && !this.compact
+          children && (hasRoom || taker)
             ? html`<button
                 type="button"
                 part="toggle"
                 class="toggle"
                 aria-label=${label}
-                aria-expanded=${String(isOpen)}
-                aria-controls=${isOpen ? list! : nothing}
+                aria-expanded=${String(isShown)}
+                aria-controls=${isShown ? list! : nothing}
                 @click=${() => this.flip(item)}
               >
                 ${chevron}
@@ -545,7 +642,7 @@ export class AeSidenav extends LitElement {
   }
 
   render() {
-    if (!this.overlay) return this.renderMenu();
+    if (!this.overlay) return [this.renderMenu(), this.parts.map((part) => part.render?.())];
     return html`
       <dialog
         part="dialog"

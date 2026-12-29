@@ -24,6 +24,11 @@ export interface SidenavItem {
   children?: SidenavItem[];
   /** Shows the children when the item first appears. */
   defaultExpanded?: boolean;
+  /**
+   * Where the children of an item of the first level are shown: below it, or in a panel beside
+   * it. A panel needs the flyout feature (`@aetherui-kit/core/sidenav/flyout`).
+   */
+  display?: 'inline' | 'flyout';
 }
 
 /** Levels of entries: an item, its children, and theirs. */

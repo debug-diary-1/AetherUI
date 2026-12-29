@@ -152,6 +152,8 @@ const treeNodeAt = (level) =>
 const linkReason =
   'A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.';
 /** Written out level by level: the schema has no recursion, and the last level has no children. */
+const panelReason =
+  'Panels beside the menu are a feature the page loads; in a document the children of an item open in place.';
 const sidenavItemAt = (level) => ({
   type: 'object',
   required: ['id', 'label'],
@@ -178,6 +180,7 @@ const sidenavItemAt = (level) => ({
   'x-refusedKeys': {
     href: linkReason,
     target: linkReason,
+    display: panelReason,
     ...(level === 1
       ? {}
       : {
@@ -388,6 +391,11 @@ export default [
         'Named icons belong to the page; write path data or an emoji in the `icon` of an item.',
       breakpoint:
         'The width at which the menu moves over the page belongs to the layout of the page.',
+      submenu: panelReason,
+      flyoutThreshold: panelReason,
+      hoverOpenDelay: panelReason,
+      hoverCloseDelay: panelReason,
+      noHover: panelReason,
     },
     notes: [
       `\`items\` is a list of at most ${limits.maxSidenavItems} objects \`{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }\`, counted on all levels together. \`icon\` is text: SVG path data for a 24 by 24 box (\`M4 11l8-7 8 7\`), an emoji or one or two characters. \`placement\` is \`start\` or \`end\` (the bottom of the menu). Neighbors with the same \`group\` stand under it as a heading.`,

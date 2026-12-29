@@ -13386,6 +13386,7 @@ export const agentUiSchema = {
                         "x-refusedKeys": {
                           "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                           "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                           "group": "Only an item of the first level has a `group`.",
                           "placement": "Only an item of the first level has a `placement`.",
                           "children": "A menu has at most 3 levels; this item is on the last one.",
@@ -13398,6 +13399,7 @@ export const agentUiSchema = {
                   "x-refusedKeys": {
                     "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                     "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                     "group": "Only an item of the first level has a `group`.",
                     "placement": "Only an item of the first level has a `placement`."
                   }
@@ -13407,7 +13409,8 @@ export const agentUiSchema = {
             "additionalProperties": false,
             "x-refusedKeys": {
               "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
-              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
             }
           },
           "x-maxObjects": 200
@@ -15145,7 +15148,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-sidenav",
-    "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nAn item may hold other items (`children`, three levels in all). They open in place below it:\nan item without a link opens when it is used, and one with a link has a button of its own\nfor that. The items above `current` open by themselves. With icons only, using an item\nthat holds others shows the names again and opens it.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys\nmove through what is shown, Home and End go to the first and last item, the arrow toward the\nend of the line opens an item or steps into it and the other one closes it or steps out, and\na letter goes to the next item that begins with it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
+    "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nAn item may hold other items (`children`, three levels in all). They open in place below it:\nan item without a link opens when it is used, and one with a link has a button of its own\nfor that. The items above `current` open by themselves. With icons only, using an item\nthat holds others shows the names again and opens it.\n\nOther ways of showing children are features a page loads by name, so a small menu does not\ncarry them: `import '@aetherui-kit/core/sidenav/flyout'` shows them in a panel beside the\nitem, with icons only, for an item with `display: 'flyout'`, or as `submenu` says.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys\nmove through what is shown, Home and End go to the first and last item, the arrow toward the\nend of the line opens an item or steps into it and the other one closes it or steps out, and\na letter goes to the next item that begins with it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
     "slots": [
       {
         "name": "footer",
