@@ -60,6 +60,10 @@ jobs:
         run: pnpm lint
         timeout-minutes: 5
 
+      - name: Check dependency rules
+        run: pnpm deps:check
+        timeout-minutes: 5
+
       - name: Run typecheck
         run: pnpm typecheck
         timeout-minutes: 5

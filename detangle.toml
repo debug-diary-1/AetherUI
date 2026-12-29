@@ -1,0 +1,66 @@
+# Dependency rules, checked by `pnpm deps:check` (https://github.com/debug-diary-1/detangle).
+# Paths are regular expressions matched against paths relative to the repository root.
+
+[options]
+exclude = ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/storybook-static/**"]
+# Type-only imports are erased when compiled, so they make no cycle at run time.
+cycles_ignore_type_only = true
+
+[options.resolve]
+# Astro's virtual module; its types are generated into the ignored `.astro/` folder.
+builtins_add = ["astro:content"]
+
+[[forbidden]]
+name = "no-circular"
+severity = "error"
+comment = "Import cycles make load order fragile and keep bundlers from dropping unused code."
+to = { circular = true }
+
+[[forbidden]]
+name = "not-to-unresolvable"
+severity = "error"
+comment = "This import can't be resolved to a file or an installed package."
+to = { could_not_resolve = true }
+
+[[forbidden]]
+name = "no-undeclared-deps"
+severity = "error"
+comment = "Package is imported but not declared in any package.json, so it only works through hoisting."
+# `typescript` is declared through the pnpm catalog as an alias of another package, which detangle 0.4.0
+# reports as undeclared. Drop `specifier_not` once it reads catalog aliases.
+to = { dependency_types = ["npm-undeclared"], specifier_not = '^typescript$' }
+
+[[forbidden]]
+name = "not-to-dev-dep"
+severity = "error"
+comment = "Published source must not import devDependencies (type-only imports are fine)."
+from = { path = '^packages/[^/]+/src/', path_not = '\.(spec|test|stories)\.[cm]?[jt]sx?$|(^|/)__(tests|mocks)__/|/test-utils/|\.d\.ts$|^packages/(docs|landing|playground|storybook)/' }
+to = { dependency_types = ["npm-dev"], type_only = false }
+
+[[forbidden]]
+name = "not-to-test"
+severity = "error"
+comment = "Published source must not import test files."
+from = { path_not = '\.(spec|test)\.[cm]?[jt]sx?$|(^|/)__(tests|mocks)__/|(^|/)(test|tests|e2e|test-utils)/' }
+to = { path = '\.(spec|test)\.[cm]?[jt]sx?$|(^|/)__(tests|mocks)__/' }
+
+[[forbidden]]
+name = "no-cross-package-relative"
+severity = "error"
+comment = "A package reaches another package by its name and its exports, never by a relative path."
+from = { path = '^packages/([^/]+)/' }
+to = { path = '^packages/', path_not = '^packages/$1/', specifier = '^\.' }
+
+[[forbidden]]
+name = "grid-internals-not-to-features"
+severity = "error"
+comment = "Grid internals must not import a feature entry: features register themselves with the core."
+from = { path = '^packages/grid/src/', path_not = '^packages/grid/src/(features/|index\.ts$|define\.ts$)|\.test\.ts$' }
+to = { path = '^packages/grid/src/features/' }
+
+[[forbidden]]
+name = "grid-core-stays-small"
+severity = "error"
+comment = "The core entry must not reach a feature entry, or every app would ship that feature."
+from = { path = '^packages/grid/src/core\.ts$' }
+to = { path = '^packages/grid/src/features/', reachable = true }

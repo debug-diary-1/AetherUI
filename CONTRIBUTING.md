@@ -22,7 +22,7 @@ Before creating an issue, please:
 3. **Make your changes**: Follow the coding standards and patterns in the codebase
 4. **Write/update tests**: Ensure your changes are covered by tests
 5. **Run tests**: Use `pnpm test` (or `pnpm test:memory` for constrained environments)
-6. **Run linting**: Use `pnpm lint` and fix any issues
+6. **Run linting**: Use `pnpm lint` and fix any issues. `pnpm deps:check` checks the import rules in `detangle.toml` (no import cycles, no reaching into another package by relative path, grid internals stay independent of features)
 7. **Format code**: Use `pnpm format`
    Before submitting, run `pnpm check`. For release changes, run `pnpm check:release`.
 8. **Commit your changes**: Use conventional commit messages (see below)

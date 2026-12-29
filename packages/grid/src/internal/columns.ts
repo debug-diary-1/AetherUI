@@ -3,6 +3,7 @@ import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
 import { normalizeCell } from './cell-spec.js';
 import { normalizeRef } from './components.js';
+import { MAX_COLUMNS } from './column-limits.js';
 import { normalizeConditional } from './conditional.js';
 import { normalizeColSpan, normalizeRowSpan } from './span-model.js';
 import { defaultEditor } from './edit-spec.js';
@@ -11,7 +12,7 @@ import { normalizeFormat } from './format.js';
 import { CALC_FIELD, MAX_FORMULA_LENGTH } from './formula.js';
 import { describe, warn } from './warn.js';
 
-export const MAX_COLUMNS = 2000;
+export { MAX_COLUMNS };
 export const MIN_WIDTH = 24;
 export const MAX_WIDTH = 4000;
 const DEFAULT_WIDTH = 150;
