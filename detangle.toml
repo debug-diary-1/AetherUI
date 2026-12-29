@@ -1,5 +1,6 @@
 # Dependency rules, checked by `pnpm deps:check` (https://github.com/debug-diary-1/detangle).
 # Paths are regular expressions matched against paths relative to the repository root.
+# Run it after `pnpm build`: imports between workspace packages resolve through `exports`, to built files.
 
 [options]
 exclude = ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/storybook-static/**"]

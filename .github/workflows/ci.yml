@@ -60,10 +60,6 @@ jobs:
         run: pnpm lint
         timeout-minutes: 5
 
-      - name: Check dependency rules
-        run: pnpm deps:check
-        timeout-minutes: 5
-
       - name: Run typecheck
         run: pnpm typecheck
         timeout-minutes: 5
@@ -164,6 +160,11 @@ jobs:
       - name: Run build
         run: NODE_OPTIONS='--max-old-space-size=4096' pnpm build
         timeout-minutes: 15
+
+      # After the build: imports between workspace packages resolve through `exports`, to built files.
+      - name: Check dependency rules
+        run: pnpm deps:check
+        timeout-minutes: 5
 
       - name: Typecheck generated React declarations
         run: pnpm typecheck:react

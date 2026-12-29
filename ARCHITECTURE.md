@@ -738,9 +738,9 @@ The jobs run side by side; `.github/actions/setup` holds the set-up they share.
 | Job         | What it runs                                                                            |
 | ----------- | --------------------------------------------------------------------------------------- |
 | `changes`   | Decides whether the change can affect the `browsers` and `storybook` jobs               |
-| `checks`    | Lint, dependency rules, typecheck, theme validation, generated artifacts, release contracts, unit tests   |
+| `checks`    | Lint, typecheck, theme validation, generated artifacts, release contracts, unit tests   |
 | `browsers`  | Core coverage thresholds; core tests in Chromium, Firefox and WebKit                    |
-| `packages`  | Build, React declarations, agent evals, package contents, packed consumers, audit       |
+| `packages`  | Build, dependency rules, React declarations, agent evals, package contents, packed consumers, audit       |
 | `storybook` | Storybook build and tests, end-to-end flows, Chromatic                                   |
 | `test`      | The required check: passes when every job passed, or was left out by `changes`          |
 
