@@ -155,6 +155,20 @@ for (const directory of packageDirectories) {
     if (!core.has(module) && !allFeatures.has(module))
       failures.push(`@aetherui-kit/grid: no entry registers styles/${file}`);
   }
+  // And the message texts: the core carries its own, and some entry registers every other module.
+  const messagesDirectory = resolve(dist, 'messages');
+  const messageModules = existsSync(messagesDirectory)
+    ? readdirSync(messagesDirectory).filter((file) => file.endsWith('.js'))
+    : [];
+  if (!messageModules.includes('core.js'))
+    failures.push('@aetherui-kit/grid: missing dist/messages/core.js');
+  for (const file of messageModules) {
+    const module = resolve(messagesDirectory, file);
+    if (file !== 'core.js' && core.has(module))
+      failures.push(`@aetherui-kit/grid: the core entry imports messages/${file}`);
+    if (!core.has(module) && !allFeatures.has(module))
+      failures.push(`@aetherui-kit/grid: no entry registers messages/${file}`);
+  }
   // Every feature entry is a public export, so the README names each one.
   const readme = readFileSync(resolve(gridRoot, 'README.md'), 'utf8');
   const featuresDirectory = resolve(dist, 'features');

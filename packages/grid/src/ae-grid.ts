@@ -85,7 +85,7 @@ import {
   absentSheet,
   absentSideBar,
 } from './internal/absent.js';
-import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
+import { MessageTable, defaultMessages } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
 import { IdSelection } from './internal/id-selection.js';
@@ -695,11 +695,12 @@ export class AeGrid extends LitElement {
 
   /**
    * Localisation slice: every message key with its default (English) text, as a frozen object.
-   * The keys are what `messages` accepts; start a translation from a copy of it.
+   * The keys are what `messages` accepts; start a translation from a copy of it. It holds the
+   * texts of the features that are loaded: with `@aetherui-kit/grid` that is all of them.
    */
-  static readonly defaultMessages: Readonly<Record<string, string>> = Object.freeze({
-    ...DEFAULT_MESSAGES,
-  });
+  static get defaultMessages(): Readonly<Record<string, string>> {
+    return defaultMessages();
+  }
 
   static properties = {
     columns: { type: Array, noAccessor: true },

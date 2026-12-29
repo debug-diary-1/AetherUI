@@ -2,7 +2,10 @@
 // A pivot shows its row fields as groups and its column fields as header groups.
 import './column-groups.js';
 import './grouping.js';
-import { pivotLayer } from '../internal/pivot.js';
 import { registerLayer } from '../internal/layers.js';
+import { registerMessages } from '../internal/messages.js';
+import { pivotLayer } from '../internal/pivot.js';
+import { pivotMessages } from '../messages/pivot.js';
 
 registerLayer('pivot', pivotLayer);
+registerMessages(pivotMessages);
