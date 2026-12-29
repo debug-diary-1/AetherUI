@@ -1238,6 +1238,7 @@ as its rows.
 // Rows, sorting, filtering and selection:
 import '@aetherui-kit/grid/core';
 import '@aetherui-kit/grid/features/pagination'; // only if the table was `paginated`
+import '@aetherui-kit/grid/features/status-bar'; // only if the grid sets `statusBar`
 import { defineAeGrid } from '@aetherui-kit/grid/core';
 
 defineAeGrid();
@@ -1251,7 +1252,7 @@ defineAeGrid();
 | column `id`, `field`, `header` | The same; `header` is text. |
 | column `width: '120px'` | `width: 120` (a number of pixels), or `flex: 1` to share the free width. |
 | column `align`, `hidden`, `sortable`, `filterable`, `resizable` | The same. |
-| column `accessor`, `renderer`, `sortFn`, `filterFn` | Columns are data, without callbacks. Use `type` (`'text'`, `'number'`, `'date'`, `'boolean'`) with `format` for display, sorting and filtering, a `cell` display such as a badge or a button, or a renderer registered with `AeGrid.registerCellRenderer`. |
+| column `accessor`, `renderer`, `sortFn`, `filterFn` | Columns are data, without callbacks. Use `type` (`'text'`, `'number'`, `'date'`, `'boolean'`) with `format` for display, sorting and filtering, a `cell` display such as a badge or a button, or a renderer registered with `AeGrid.registerCellRenderer`. A renderer runs only in a column with `cell: { kind: 'custom', name }` and on a grid whose `allowCustomCells` property is `true`. |
 | `sortable`, `filterable`, `resizable` on the table | On by default; turn them off per column. |
 | `selectable`, `selectionMode` | `selectionMode`: `'none'` (default), `'single'` or `'multiple'`; `checkboxSelection` adds the checkbox column. |
 | `paginated`, `pageSize` | `pagination = { pageSize }`, with the `pagination` feature. |
@@ -1261,7 +1262,7 @@ defineAeGrid();
 | `ae-datatable-select` | `ae-grid-select`; read `selectedRowIds`. |
 | `ae-datatable-page` | `ae-grid-page-change`. |
 | `ae-datatable-resize` | `ae-grid-column-resize`. |
-| `toolbar`, `footer` and `empty` slots | Not slots: put a toolbar next to the grid; `statusBar` and the `empty` message cover the other two. |
+| `toolbar`, `footer` and `empty` slots | Not slots: put a toolbar next to the grid; the `statusBar` property, with the `status-bar` feature, and the `empty` message cover the other two. |
 | `--ae-datatable-*` properties | `--ae-grid-*` properties, listed in the grid README. |
 
 ## What it does not do yet
