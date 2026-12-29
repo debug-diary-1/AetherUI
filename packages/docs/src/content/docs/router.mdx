@@ -1,0 +1,106 @@
+---
+title: Router
+description: A small client-side router for Lit apps, built on the Navigation API and URLPattern.
+---
+
+`@aetherui-kit/router` shows one view per URL. It is built on the browser's [Navigation API](https://developer.mozilla.org/en-US/docs/Web/API/Navigation_API), so link clicks, Back and Forward, and navigations from code all take the same path through the router, and so does the first page load.
+
+:::caution
+The router is an alpha release and its API may change. It needs `window.navigation` and `URLPattern`; there is no History API fallback, and `router.start()` throws in a browser without them.
+:::
+
+```bash
+pnpm add @aetherui-kit/router lit
+```
+
+## A minimal example
+
+```ts
+import { LitElement, html } from 'lit';
+import { Router } from '@aetherui-kit/router';
+import { RouterController } from '@aetherui-kit/router/lit';
+
+const router = new Router({
+  routes: [
+    { path: '/', view: () => html`<home-page></home-page>` },
+    {
+      path: '/items/:id',
+      load: () => import('./item-page.js'),
+      view: ({ params }) => html`<item-page .itemId=${params.id}></item-page>`,
+    },
+  ],
+  notFound: { view: () => html`<h1>Page not found</h1>` },
+});
+
+class AppShell extends LitElement {
+  private routes = new RouterController(this, router);
+
+  render() {
+    return html`
+      <nav><a href="/">Home</a> <a href="/items/1">Item 1</a></nav>
+      <main>${this.routes.outlet()}</main>
+    `;
+  }
+}
+customElements.define('app-shell', AppShell);
+
+await router.start();
+```
+
+Links are plain `<a href>` elements, in any shadow tree. The server must answer every application URL with the same HTML page.
+
+## Routes
+
+Each route has a `path`, the pathname part of a [`URLPattern`](https://developer.mozilla.org/en-US/docs/Web/API/URL_Pattern_API), and a `view`. Routes are checked in order and the first match is shown, so `/items/new` goes before `/items/:id`.
+
+| Field | Meaning |
+| --- | --- |
+| `path` | A pathname pattern such as `/items/:id` or `/files/*`. |
+| `view(location)` | Returns the template to show. `location.params` holds the named groups of the path, decoded; `location.url` is the full `URL`. |
+| `load(context)` | Optional. Runs before the view is shown, and the router waits for the promise it returns. Use it to import the view's module. |
+| `guard(context)` | Optional. Runs before `load`. Return nothing to go on, or a string or `URL` to redirect. |
+
+`context` adds two fields to `location`: `route`, and `signal`, an `AbortSignal` that aborts when a newer navigation starts.
+
+The `notFound` option is the view for a URL that no route matches.
+
+## A new view for new parameters
+
+`outlet()` keys the view by its route and parameters. Going from `/items/1` to `/items/2` removes the first `<item-page>` and creates a second one, so a view can load its data once, when it connects. A change of only the query string or the fragment updates the same element.
+
+## Guards
+
+A guard runs before a view is shown and may be asynchronous. A guard on a route protects that route; the `guard` option of the router runs before every navigation.
+
+```ts
+const router = new Router({
+  guard: ({ url }) => (url.pathname.startsWith('/admin') && !isAdmin() ? '/' : undefined),
+  routes: [
+    { path: '/sign-in', view: () => html`<sign-in-page></sign-in-page>` },
+    {
+      path: '/account',
+      guard: async () => ((await isSignedIn()) ? undefined : '/sign-in'),
+      view: () => html`<account-page></account-page>`,
+    },
+  ],
+});
+```
+
+A redirect replaces the history entry of the guarded URL, so Back does not return to it.
+
+## Overlapping navigations
+
+A navigation that starts while another is still waiting for a guard or for `load` cancels it. The earlier navigation is never shown, whenever its guard or `load` finishes. Pass `signal` to `fetch` to cancel the request as well.
+
+## Navigating from code
+
+```ts
+await router.navigate('/items/2');
+await router.navigate('/items/2?tab=parts', { replace: true });
+```
+
+The promise resolves when the router is idle again, also after a redirect, and rejects with what a guard or `load` throws. `router.current` is the match that is shown, and the router dispatches a `change` event after it changes.
+
+## Not included
+
+Nested layouts, data loaders, file-based routes and server rendering.
