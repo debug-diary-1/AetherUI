@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+Packages: `@aetherui-kit/grid` 0.1.0 (first release), `@aetherui-kit/core`, `@aetherui-kit/agent` and `@aetherui-kit/mcp` 0.5.0, `@aetherui-kit/tokens` 0.3.0, `@aetherui-kit/datatable` 0.1.1. `@aetherui-kit/accordion` is unchanged.
+
+### Deprecated
+- `@aetherui-kit/datatable` (`<ae-datatable>`) is deprecated in favour of `@aetherui-kit/grid` (`<ae-grid>`). It gets no new features and will be removed in a later release; its README has a migration table.
+
 ### Added
 - `@aetherui-kit/grid` 0.1.0, a new package with one element, `<ae-grid>`: a data grid that renders only the visible rows and columns, so a million rows and hundreds of columns scroll smoothly, and ten million rows stay reachable through scaled scrolling. Columns, formats, filters, grouping, editors and the whole view (sort, filters, column order, widths, pins, visibility, groups and their expansion) are plain JSON that can be saved and restored; sorting, filtering and grouping run in a Worker from 50,000 rows. The package is not published yet. It has:
   - The core: pinned columns, column resizing, multi-column sorting, text, number, date and set filters with a quick filter (number filters compare integers beyond 2^53 exactly, and `top` / `bottom` keep the N largest or smallest values), row selection, and the ARIA grid keyboard model with one tab stop.

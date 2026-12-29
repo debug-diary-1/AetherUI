@@ -1,5 +1,9 @@
 # AetherUI DataTable
 
+> **Deprecated.** `@aetherui-kit/datatable` gets no new features and will be removed. Use
+> [`@aetherui-kit/grid`](https://www.npmjs.com/package/@aetherui-kit/grid) (`<ae-grid>`) for new work,
+> and see [Moving to the grid](#moving-to-the-grid) below.
+
 A client-side data table web component with sorting, filtering, pagination, row selection, and column resizing.
 
 ## Features
@@ -116,3 +120,41 @@ effect, and it is deprecated.
 ## Documentation
 
 For detailed documentation, see the [DataTable documentation](../../context-doc/components/datatable.md).
+
+## Moving to the grid
+
+`<ae-grid>` renders only the rows and columns on screen, keeps header and body aligned, and works
+under a strict content security policy. For a short list, set `auto-height` so that it is as tall
+as its rows.
+
+```js
+// Rows, sorting, filtering and selection:
+import '@aetherui-kit/grid/core';
+import '@aetherui-kit/grid/features/pagination'; // only if the table was `paginated`
+import { defineAeGrid } from '@aetherui-kit/grid/core';
+
+defineAeGrid();
+```
+
+`import '@aetherui-kit/grid/define'` loads every feature instead.
+
+| `ae-datatable` | `ae-grid` |
+| --- | --- |
+| `data`, `columns` | `data`, `columns`. Set `rowId` to the field that identifies a row. |
+| column `id`, `field`, `header` | The same; `header` is text. |
+| column `width: '120px'` | `width: 120` (a number of pixels), or `flex: 1` to share the free width. |
+| column `align`, `hidden`, `sortable`, `filterable`, `resizable` | The same. |
+| column `accessor`, `renderer`, `sortFn`, `filterFn` | Columns are data, without callbacks. Use `type` (`'text'`, `'number'`, `'date'`, `'boolean'`) with `format` for display, sorting and filtering, a `cell` display such as a badge or a button, or a renderer registered with `AeGrid.registerCellRenderer`. |
+| `sortable`, `filterable`, `resizable` on the table | On by default; turn them off per column. |
+| `selectable`, `selectionMode` | `selectionMode`: `'none'` (default), `'single'` or `'multiple'`; `checkboxSelection` adds the checkbox column. |
+| `paginated`, `pageSize` | `pagination = { pageSize }`, with the `pagination` feature. |
+| `emptyMessage` | `messages = { empty: '…' }`. |
+| `ae-datatable-sort` | `ae-grid-sort`, with the whole `sort` list. |
+| `ae-datatable-filter` | `ae-grid-filter`; the quick filter is the `quickFilter` property. |
+| `ae-datatable-select` | `ae-grid-select`; read `selectedRowIds`. |
+| `ae-datatable-page` | `ae-grid-page-change`. |
+| `ae-datatable-resize` | `ae-grid-column-resize`. |
+| `toolbar`, `footer` and `empty` slots | Not slots: put a toolbar next to the grid; `statusBar` and the `empty` message cover the other two. |
+| `--ae-datatable-*` properties | `--ae-grid-*` properties, listed in the grid README. |
+
+The [grid README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md) is the full reference.
