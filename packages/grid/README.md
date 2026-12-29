@@ -66,7 +66,7 @@ The core has rows, columns and virtual scrolling, pinned and resizable columns, 
 | `@aetherui-kit/grid/features/spans` | Merged and wide cells (`rowSpan`, `colSpan`) | 16 KB |
 | `@aetherui-kit/grid/features/row-features` | `rowDrag` and row moves, conditional formatting, cell tooltips | 18 KB |
 | `@aetherui-kit/grid/features/row-transfer` | `rowDrop`: rows dragged or sent to another grid | 23 KB |
-| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 13 KB |
+| `@aetherui-kit/grid/features/charts` | `charts`, `charting`; the drawing code loads when a chart is shown | 17 KB |
 | `@aetherui-kit/grid/features/status-bar` | `statusBar` | 18 KB |
 | `@aetherui-kit/grid/features/components` | Page-registered header content, status items and overlays | 13 KB |
 | `@aetherui-kit/grid/features/busy` | The visible "working" bar during a long sort or filter | 2 KB |
