@@ -1226,24 +1226,44 @@ Colour rows with the row tokens (`--ae-grid-row-bg`, `--ae-grid-row-alt-bg`, `--
 
 A model can write a whole grid as data. `@aetherui-kit/agent` validates and renders `ae-grid` in its JSON UI documents, with limits on what a model may inline, and `@aetherui-kit/mcp` returns the grid's contract to MCP hosts. A document can also set a pivot, column groups, pinned rows, conditional tones and the field-list detail (`template: 'keyValue'`), and calculated columns, cell displays, a cell menu of its own and notes; a button press (`ae-grid-cell-action`) and a custom menu item (`ae-grid-context-menu-action`) become actions. A document's formulas are checked against a budget of work before the grid sees them, a link must resolve to http, https or mailto, and an image must be a `data:image` URL the document carries. `remote`, `messages`, the nested-grid detail, renderer functions (`allowCustomCells`, `cell.kind: 'custom'`), `editor.asyncOptions` and `editor.multiple` are not available in a document. [Components](#components) are for the page only: the `allowCustom…` switches and the keys that name a component are not in the document contract. See [Generate UI safely: Data grids](../../agentic-ui/generate-safely/#data-grids).
 
-## `<ae-datatable>` or `<ae-grid>`?
+## Coming from `<ae-datatable>`
 
-AetherUI has two table components. They are separate packages with separate interfaces.
+`@aetherui-kit/datatable` is deprecated on npm and no longer developed; `<ae-grid>` replaces it.
 
-| Aspect | `<ae-datatable>` (`@aetherui-kit/datatable`) | `<ae-grid>` (`@aetherui-kit/grid`) |
-| --- | --- | --- |
-| Rows in the DOM | Every rendered row is a DOM element | Only the visible rows and columns |
-| Large data | Paginate | Windowed; columnar and typed-array data |
-| Sorting, filtering, row selection, column resizing | Included | Included |
-| Pagination | Built in (optional) | Optional (`pagination`), for local rows or a server; without it the grid scrolls |
-| Cells | Customizable cells and headers | Text from JSON formats, and displays set as data (links, badges, progress bars, ratings, images, sparklines, buttons); a renderer function can be registered in code |
-| Pinned columns, cell editing | Not included | Included |
-| Grouping, tree data, cell ranges, CSV/XLSX export, view state as JSON | – | Included |
-| Pivot, server-side rows, master/detail, pinned rows, column groups | – | Included |
-| Cell menu, find, notes, fill handle, batch editing, calculated columns, advanced filter, side bar | – | Included |
-| Charts and sparklines, merged cells, PDF export, groups, tree and pivot from a server | – | Included |
+`<ae-grid>` renders only the rows and columns on screen, keeps header and body aligned, and works
+under a strict content security policy. For a short list, set `auto-height` so that it is as tall
+as its rows.
 
-Use `<ae-datatable>` for a small table whose cells are drawn by templates of the page. Use `<ae-grid>` for large data, pinned columns, grouping, editing or export, or when the table has to be described as data. The datatable has no page on this site yet; its reference is the [datatable README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/datatable/README.md).
+```js
+// Rows, sorting, filtering and selection:
+import '@aetherui-kit/grid/core';
+import '@aetherui-kit/grid/features/pagination'; // only if the table was `paginated`
+import '@aetherui-kit/grid/features/status-bar'; // only if the grid sets `statusBar`
+import { defineAeGrid } from '@aetherui-kit/grid/core';
+
+defineAeGrid();
+```
+
+`import '@aetherui-kit/grid/define'` loads every feature instead.
+
+| `ae-datatable` | `ae-grid` |
+| --- | --- |
+| `data`, `columns` | `data`, `columns`. Set `rowId` to the field that identifies a row. |
+| column `id`, `field`, `header` | The same; `header` is text. |
+| column `width: '120px'` | `width: 120` (a number of pixels), or `flex: 1` to share the free width. |
+| column `align`, `hidden`, `sortable`, `filterable`, `resizable` | The same. |
+| column `accessor`, `renderer`, `sortFn`, `filterFn` | Columns are data, without callbacks. Use `type` (`'text'`, `'number'`, `'date'`, `'boolean'`) with `format` for display, sorting and filtering, a `cell` display such as a badge or a button, or a renderer registered with `AeGrid.registerCellRenderer`. A renderer runs only in a column with `cell: { kind: 'custom', name }` and on a grid whose `allowCustomCells` property is `true`. |
+| `sortable`, `filterable`, `resizable` on the table | On by default; turn them off per column. |
+| `selectable`, `selectionMode` | `selectionMode`: `'none'` (default), `'single'` or `'multiple'`; `checkboxSelection` adds the checkbox column. |
+| `paginated`, `pageSize` | `pagination = { pageSize }`, with the `pagination` feature. |
+| `emptyMessage` | `messages = { empty: '…' }`. |
+| `ae-datatable-sort` | `ae-grid-sort`, with the whole `sort` list. |
+| `ae-datatable-filter` | `ae-grid-filter`; the quick filter is the `quickFilter` property. |
+| `ae-datatable-select` | `ae-grid-select`; read `selectedRowIds`. |
+| `ae-datatable-page` | `ae-grid-page-change`. |
+| `ae-datatable-resize` | `ae-grid-column-resize`. |
+| `toolbar`, `footer` and `empty` slots | Not slots: put a toolbar next to the grid; the `statusBar` property, with the `status-bar` feature, and the `empty` message cover the other two. |
+| `--ae-datatable-*` properties | `--ae-grid-*` properties, listed in the grid README. |
 
 ## What it does not do yet
 

@@ -317,9 +317,9 @@ If you encounter issues with these scripts:
 **Happy Migrating! 🎨**
 # Consumer release checks
 
-After `pnpm build`, run `pnpm test:consumers`. This packs all six public packages,
+After `pnpm build`, run `pnpm test:consumers`. This packs all six published packages,
 installs the tarballs in a temporary consumer, builds production ES modules with code splitting,
-and tests the README examples, DataTable registration, keyboard interactions, and
+and tests the README examples, registration, keyboard interactions, and
 the Node MCP/validation entry points. It requires Chromium and npm registry access
 for consumer dependencies; temporary files are removed after the run.
 

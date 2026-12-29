@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- `@aetherui-kit/datatable` (`<ae-datatable>`) is removed from the repository. Its last version on npm, 0.1.0, is deprecated; use `@aetherui-kit/grid` (`<ae-grid>`). The grid's docs page has a table that maps the data table's properties and events to the grid's.
+
 ## [0.5.0] - 2026-12-29
 
 Packages: `@aetherui-kit/grid` 0.1.0 (first release), `@aetherui-kit/core`, `@aetherui-kit/agent` and `@aetherui-kit/mcp` 0.5.0, `@aetherui-kit/tokens` 0.3.0, `@aetherui-kit/datatable` 0.1.1. `@aetherui-kit/accordion` is unchanged.

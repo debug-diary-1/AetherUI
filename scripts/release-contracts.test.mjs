@@ -74,11 +74,7 @@ test('cross-package tests declare their build dependencies in the Turbo graph', 
   const turbo = JSON.parse(await read('turbo.json'));
   assert.ok(turbo.globalDependencies.includes('scripts/artifact-helpers.mjs'));
   assert.ok(turbo.globalDependencies.includes('scripts/generate-react-types.mjs'));
-  for (const task of [
-    '@aetherui-kit/accordion#test',
-    '@aetherui-kit/mcp#test',
-    '@aetherui-kit/datatable#test',
-  ]) {
+  for (const task of ['@aetherui-kit/accordion#test', '@aetherui-kit/mcp#test']) {
     assert.deepEqual(turbo.tasks[task]?.dependsOn, ['^build', 'build'], task);
   }
   // The agent tests run from source but render the built <ae-grid>.
@@ -96,7 +92,7 @@ test('cross-package tests declare their build dependencies in the Turbo graph', 
     );
   }
 
-  for (const packageName of ['accordion', 'mcp', 'datatable', 'agent']) {
+  for (const packageName of ['accordion', 'mcp', 'agent']) {
     const manifest = JSON.parse(await read(`packages/${packageName}/package.json`));
     assert.doesNotMatch(manifest.scripts.test, nestedBuildCommand, packageName);
   }
