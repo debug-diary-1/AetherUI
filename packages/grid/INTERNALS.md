@@ -69,7 +69,9 @@ src/
     exact-sum.ts        ExactSum: an exact running sum on the main thread (the core has its own copy)
     clipboard.ts        tab-separated text and HTML table writer, delimited-text parser, locale-aware value parser
     export-csv.ts       CSV writer
-    xlsx.ts             ZIP writer and SpreadsheetML worksheet writer
+    export-writers.ts   loads the two writers below (and pdf-font.ts) on first use: one load for calls that start together
+    export-limits.ts    the limits of those files that are needed before a writer is loaded
+    xlsx.ts             (lazy) ZIP writer and SpreadsheetML worksheet writer
     warn.ts             de-duplicated console warnings
     remote.ts           server-side rows layer: block store (a RowSource), requests, LRU, error rows, id-keyed selection
     server-store.ts     server slice: the levels of a server's rows (groups, tree, pivot rows), spans, splice for row changes
@@ -85,8 +87,8 @@ src/
     span-model.ts       cell spanning as data: validation of `rowSpan` / `colSpan`, SpanResolver (which cell covers a position, bounded work)
     spans.ts            cell spanning layer: stretches the anchor cells, hides the covered ones, keeps anchor rows rendered, key steps
     export-extras.ts    what copies and exports add to a block: BlockSpans (spans clipped to a block), the notes column
-    pdf.ts              PdfWriter: pages, page tree, standard and embedded fonts, table layout, structure tree (tagged PDF)
-    pdf-font.ts         a font of the page as hostile input: checked TrueType reader, character map, subset of the glyphs in use
+    pdf.ts              (lazy) PdfWriter: pages, page tree, standard and embedded fonts, table layout, structure tree (tagged PDF)
+    pdf-font.ts         (lazy) a font of the page as hostile input: checked TrueType reader, character map, subset of the glyphs in use
     chart-spec.ts       charts: validation of the chart JSON, its caps and defaults (loaded with the grid)
     charts.ts           charts layer: the list of charts, their methods and events; loads the four modules below on demand
     chart-data.ts       (lazy) a chart's numbers: from the pipeline, from the pivot on display, from single rows, from loaded rows
@@ -348,6 +350,10 @@ The pieces are not independent sheets: rules of equal specificity are decided by
 The few things the element needs of a feature at all times live in modules of their own, so that it does not import the feature for them: `id-selection.ts` (the selection of server-side rows), `page-metrics.ts` (row metrics of one page), `column-ui.ts` (where the column menu layer leaves its API for `openColumnMenu()` and its siblings) and `editor-options.ts` (`provideEditorOptions()`).
 
 The row pipeline is split the same way: the grouping, tree, pivot and aggregation stages are pipeline parts that the `grouping`, `pivot` and `charts` entries register (see "Pipeline parts" under the pipeline), and `scripts/check-packages.mjs` lists their modules among the ones the core entry must not reach. What the core entry still carries of features: the calculated-columns and chart stages inside `pipelineCore` (`calc`, `chartValues`) with their side of `pipeline.ts`, and the translation of group, tree and pivot queries there.
+
+Inside the `ranges` feature the writers of Excel and PDF files are loaded on demand, as the drawing code of charts is. `ranges.ts` imports `xlsx.ts`, `pdf.ts` and `pdf-font.ts` for their types only; `writeXlsx()` and `writePdf()` take the modules from `export-writers.ts`, whose `lazy()` holds one `import()` per writer: calls that start together share the load, a module that is there is used without waiting, and a load that failed is forgotten, so the next export tries again. The plan of an export (`planExport()`, the snapshot of the rows) is made before the load, in the call, so a file holds the grid as it was when it was asked for; the signal is checked again after the load, and a stopped export emits no `ae-grid-export-start`. A failed load rejects the export's promise with `[ae-grid] the Excel export could not be loaded: …` (the cause is on the error), which the menu's export notice reports like any other failure. What must be known before a writer is there (`XLSX_MAX_OUTLINE` for the plan, `PDF_DEFAULT_MAX_PAGES` for the context menu) lives in `export-limits.ts`. `scripts/check-packages.mjs` checks on the built package that no entry reaches the three modules through static imports and that `export-writers.js` still imports them; `test/export-writers.test.ts` covers `lazy()`, and `test/entries/ranges.test.ts` the first Excel and PDF export of a page with the core and `ranges` alone.
+
+What the core entry still carries of features, and so the next to split: the one stylesheet for all features (`styles.ts`, a quarter of the bundled core), the messages of every feature (`messages.ts`), and the grouping, pivot and aggregation steps of the pipeline (`pipeline.ts`, `pipeline-core.ts`).
 
 ### The layers together
 

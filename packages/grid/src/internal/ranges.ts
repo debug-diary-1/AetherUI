@@ -55,19 +55,10 @@ import { MAX_CLEAR_CELLS, ROW_GROUP, ROW_TOTAL } from './contracts.js';
 import { indicesOfIds } from './row-source.js';
 import { CsvWriter } from './export-csv.js';
 import { withNotesColumn } from './export-extras.js';
-import {
-  PDF_DEFAULT_MAX_PAGES,
-  PDF_MAX_PAGES,
-  PDF_MAX_SIDE,
-  PDF_AUTO_TAGGED_CELLS,
-  PDF_MAX_TAGGED_CELLS,
-  PDF_MIN_SIDE,
-  PDF_PAGE_SIZES,
-  PdfWriter,
-} from './pdf.js';
-import { PdfFont } from './pdf-font.js';
+import { PDF_DEFAULT_MAX_PAGES, XLSX_MAX_OUTLINE } from './export-limits.js';
+import { pdfWriter, xlsxWriter } from './export-writers.js';
+import type { PdfFont } from './pdf-font.js';
 import { describe as shownValue, warn } from './warn.js';
-import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
 const MAX_RANGES = 64;
 /** Up to this many cells a copy is built at once, inside the `copy` event. */
@@ -1949,6 +1940,11 @@ export function rangesLayer(): GridLayer & RangesApi {
   }
 
   async function writeXlsx(plan: ExportPlan, what: string): Promise<Blob> {
+    // The writer is loaded for the first file; from then on nothing is waited for here. An
+    // export that was stopped while it loaded starts nothing.
+    const { XLSX_MAX_ROWS, XlsxWriter, sheetName } =
+      xlsxWriter.ready() ?? (await xlsxWriter.load());
+    if (plan.signal?.aborted) throw abortError();
     const writer = new XlsxWriter(plan.shot, {
       sheetName: sheetName(plan.options.sheetName),
       headers: plan.headers,
@@ -2044,6 +2040,18 @@ export function rangesLayer(): GridLayer & RangesApi {
   }
 
   async function writePdf(plan: ExportPlan, what: string): Promise<Blob> {
+    // As for a workbook: the writer and the font reader are loaded for the first file.
+    const {
+      PDF_MAX_PAGES,
+      PDF_MAX_SIDE,
+      PDF_AUTO_TAGGED_CELLS,
+      PDF_MAX_TAGGED_CELLS,
+      PDF_MIN_SIDE,
+      PDF_PAGE_SIZES,
+      PdfFont,
+      PdfWriter,
+    } = pdfWriter.ready() ?? (await pdfWriter.load());
+    if (plan.signal?.aborted) throw abortError();
     const h = host as GridHost;
     const raw = plan.options;
     let width = PDF_PAGE_SIZES.a4[0];
