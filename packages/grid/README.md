@@ -55,7 +55,11 @@ The core has rows, columns and virtual scrolling, pinned and resizable columns, 
 | `@aetherui-kit/grid/features/pivot` | `pivot`; loads `grouping` and `column-groups` | 58 KB |
 | `@aetherui-kit/grid/features/pagination` | `pagination` and the pager | 23 KB |
 | `@aetherui-kit/grid/features/remote` | `remote`: server-side rows | 73 KB |
+<<<<<<< HEAD
 | `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()`; the Excel and PDF writers load when the first such file is exported | 52 KB |
+=======
+| `@aetherui-kit/grid/features/ranges` | Cell ranges, copy, cut and paste, `exportCsv()`, `exportXlsx()`, `exportPdf()` | 103 KB |
+>>>>>>> origin/main
 | `@aetherui-kit/grid/features/touch` | Long-press cell ranges and range handles on touch screens (with `ranges`) | 7 KB |
 | `@aetherui-kit/grid/features/editing` | Cell editors, `applyEdits()`, undo and redo | 73 KB |
 | `@aetherui-kit/grid/features/sheet` | `fillHandle`, `editBatch`, the richer editors and cell renderers | 42 KB |
