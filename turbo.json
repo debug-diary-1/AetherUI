@@ -56,6 +56,10 @@
       "outputs": ["{projectRoot}/coverage/**"],
       "cache": true
     },
+    "@aetherui-kit/tokens#test": {
+      "description": "Reads the styles of core, accordion and grid from disk, which a cached result would not see change",
+      "cache": false
+    },
     "@aetherui-kit/accordion#test": {
       "dependsOn": ["^build", "build"],
       "outputs": []
