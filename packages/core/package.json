@@ -134,6 +134,11 @@
       "import": "./dist/sidenav/flyout/index.js",
       "require": "./dist/sidenav/flyout/index.js"
     },
+    "./sidenav/hover": {
+      "types": "./dist/sidenav/hover/index.d.ts",
+      "import": "./dist/sidenav/hover/index.js",
+      "require": "./dist/sidenav/hover/index.js"
+    },
     "./badge": {
       "types": "./dist/badge/index.d.ts",
       "import": "./dist/badge/index.js",

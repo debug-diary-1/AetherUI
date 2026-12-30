@@ -402,6 +402,8 @@ export default [
       hoverOpenDelay: panelReason,
       hoverCloseDelay: panelReason,
       noHover: panelReason,
+      expandOnHover:
+        'Showing the names while the pointer is in the menu is a feature the page loads.',
     },
     notes: [
       `\`items\` is a list of at most ${limits.maxSidenavItems} objects \`{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }\`, counted on all levels together. \`icon\` is text: SVG path data for a 24 by 24 box (\`M4 11l8-7 8 7\`), an emoji or one or two characters. \`placement\` is \`start\` or \`end\` (the bottom of the menu). Neighbors with the same \`group\` stand under it as a heading.`,

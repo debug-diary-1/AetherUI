@@ -59,7 +59,7 @@ The button belongs to your page, so it can stand anywhere. Call `toggle()` from 
   button.setAttribute('aria-expanded', nav.expanded);
   nav.addEventListener('ae-sidenav-toggle', (event) => {
     button.setAttribute('aria-expanded', event.detail.expanded);
-    if (!event.detail.overlay) localStorage.setItem('menu', event.detail.expanded);
+    if (!event.detail.overlay && !event.detail.peek) localStorage.setItem('menu', event.detail.expanded);
   });
 </script>
 ```
@@ -141,6 +141,42 @@ Without the import, an item that asks for a panel opens in place and the console
 | `--ae-sidenav-flyout-gap` | Space between menu and panel (default 0.25rem) |
 | `--ae-sidenav-flyout-padding` | Space around its items |
 | `--ae-sidenav-flyout-bg`, `-border`, `-border-radius`, `-shadow` | Its look |
+
+## Under the Pointer, With Icons Only
+
+```js
+import '@aetherui-kit/core/sidenav/hover';
+```
+
+With this feature an item shows its name beside it, with its badge, when the pointer rests on it or the keyboard reaches it. It replaces the browser's own tooltip. An item with children has a panel instead when panels are loaded.
+
+With `expand-on-hover` the whole menu shows its names for as long as the pointer or the focus is in it. It lies over the page, which does not move, and items open in place as with names shown; there are no panels and no names beside items. `toggle()` pins it: `collapsed` becomes false.
+
+<ComponentExample
+  title="Names while the pointer is in the menu"
+  description="Move the pointer over the icons."
+  code={`<ae-sidenav
+  collapsed
+  expand-on-hover
+  label="Main"
+  current="home"
+  breakpoint=""
+  items='[
+    { "id": "home", "label": "Home", "href": "#home", "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+    { "id": "inbox", "label": "Inbox", "href": "#inbox", "icon": "✉", "badge": 3 }
+  ]'
+></ae-sidenav>`}
+/>
+
+`ae-sidenav-toggle` says `peek: true` for this state. It is not the user's choice, so do not store it:
+
+```js
+nav.addEventListener('ae-sidenav-toggle', ({ detail }) => {
+  if (!detail.overlay && !detail.peek) localStorage.setItem('menu', detail.expanded);
+});
+```
+
+The delays are `hover-open-delay` and `hover-close-delay`, as for panels. Neither happens for touch or on a narrow window.
 
 ## Keyboard
 
