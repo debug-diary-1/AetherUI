@@ -39,10 +39,9 @@ Use Node 24 or later and the pnpm version pinned by `packageManager` (currently 
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium firefox webkit
 FORCE_TEST=true TURBO_FORCE=true pnpm check:release
-pnpm test:storybook:ci
 ```
 
-`check:release` includes formatting, lint, type checks, browser tests, generated artifact checks, release contracts, builds, React types, agent evaluations, package validation, packed-consumer tests, a production dependency audit, coverage thresholds, three browser engines, and end-to-end flows. The separate Storybook command exercises story interaction tests.
+`check:release` includes formatting, lint, type checks, browser tests, generated artifact checks, release contracts, builds, React types, agent evaluations, package validation, packed-consumer tests, a production dependency audit, coverage thresholds, three browser engines, story interaction tests against the built Storybook, and end-to-end flows. The publish workflow runs the same command on the tag.
 
 The audit gate fails on high or critical findings. Review lower-severity findings as well, including those in private docs and tooling packages.
 

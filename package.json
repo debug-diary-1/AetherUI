@@ -44,7 +44,7 @@
     "pack:check": "node scripts/check-packages.mjs",
     "audit:prod": "pnpm audit --prod --audit-level high",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:agent-artifacts && pnpm test:release-contracts && pnpm build && pnpm deps:check && pnpm typecheck:react && pnpm test:agent-evals && pnpm pack:check && pnpm test:consumers",
-    "check:release": "pnpm check && pnpm audit:prod && pnpm test:coverage && pnpm test:cross-browser && pnpm build-storybook && pnpm test:e2e:static",
+    "check:release": "pnpm check && pnpm audit:prod && pnpm test:coverage && pnpm test:cross-browser && pnpm build-storybook && pnpm test:storybook:static && pnpm test:e2e:static",
     "prepare": "husky",
     "storybook": "turbo storybook --filter=@aetherui-kit/storybook",
     "build-storybook": "turbo build-storybook --filter=@aetherui-kit/storybook",
