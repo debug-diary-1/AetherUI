@@ -69,7 +69,7 @@ for (const directory of packageDirectories) {
 }
 
 // The side menu: its own entry and the package's main entries carry the base only, and an
-// optional part (`sidenav/flyout`, `sidenav/hover`) reaches a page through its own entry. The base has a size
+// optional part (`sidenav/flyout`, `sidenav/hover`, `sidenav/routing`, `sidenav/storage`) reaches a page through its own entry. The base has a size
 // budget, so that it grows by a decision and not by accident.
 {
   const dist = resolve(root, 'packages', 'core', 'dist');
@@ -87,7 +87,7 @@ for (const directory of packageDirectories) {
     }
     return seen;
   };
-  const parts = ['flyout', 'hover'];
+  const parts = ['flyout', 'hover', 'routing', 'storage'];
   for (const part of parts) {
     if (!existsSync(resolve(dist, 'sidenav', part, 'index.js')))
       failures.push(`@aetherui-kit/core: missing dist/sidenav/${part}/index.js`);
@@ -109,6 +109,8 @@ for (const directory of packageDirectories) {
     ['sidenav', base, 9_300],
     ['sidenav/flyout', added('flyout'), 3_500],
     ['sidenav/hover', added('hover'), 3_000],
+    ['sidenav/routing', added('routing'), 2_000],
+    ['sidenav/storage', added('storage'), 1_500],
   ];
   for (const [name, files, budget] of budgets) {
     const bytes = size(files);

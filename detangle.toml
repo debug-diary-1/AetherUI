@@ -69,6 +69,6 @@ to = { path = '^packages/grid/src/features/', reachable = true }
 [[forbidden]]
 name = "sidenav-base-stays-small"
 severity = "error"
-comment = "The side menu and the package's main entries must not reach an optional part of it (sidenav/flyout, sidenav/hover), or every app would ship that part."
+comment = "The side menu and the package's main entries must not reach an optional part of it (sidenav/flyout, sidenav/hover, sidenav/routing, sidenav/storage), or every app would ship that part."
 from = { path = '^packages/core/src/(sidenav/[^/]+|index|define)\.ts$' }
 to = { path = '^packages/core/src/sidenav/[^/_]+/', reachable = true }
