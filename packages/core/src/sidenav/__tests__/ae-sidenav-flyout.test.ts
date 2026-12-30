@@ -326,6 +326,22 @@ describe('ae-sidenav flyout', () => {
     expect(box.right).to.be.at.most(window.innerWidth);
   });
 
+  it('opens toward the page when the menu is at the end of it', async () => {
+    const page = await fixture<HTMLElement>(html`
+      <div style="display: flex; justify-content: flex-end">
+        <ae-sidenav .items=${ITEMS} breakpoint="1px" side="end" collapsed></ae-sidenav>
+      </div>
+    `);
+    const el = page.querySelector<AeSidenav>('ae-sidenav')!;
+    await el.updateComplete;
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    const box = panel(el)!.getBoundingClientRect();
+    const nav = root(el).querySelector('nav')!.getBoundingClientRect();
+    expect(box.right).to.be.at.most(nav.left);
+    expect(nav.left - box.right).to.be.below(12);
+  });
+
   it('keeps no listener after the menu is removed', async () => {
     const el = await menu({ collapsed: true });
     item(el, 'Orders').click();

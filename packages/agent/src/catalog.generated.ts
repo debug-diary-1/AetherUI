@@ -11038,6 +11038,11 @@ export const componentCatalog = [
         "type": "string"
       },
       {
+        "name": "density",
+        "attribute": "density",
+        "type": "'comfortable' | 'compact'"
+      },
+      {
         "name": "expandedIds",
         "attribute": "expanded-ids",
         "type": "string[]",
@@ -11222,6 +11227,16 @@ export const componentCatalog = [
         "name": "singleExpand",
         "attribute": "single-expand",
         "type": "boolean"
+      },
+      {
+        "name": "variant",
+        "attribute": "variant",
+        "type": "'plain' | 'floating'"
+      },
+      {
+        "name": "wrapLabels",
+        "attribute": "wrap-labels",
+        "type": "boolean"
       }
     ],
     "events": [
@@ -11241,6 +11256,7 @@ export const componentCatalog = [
     "hostOnly": {
       "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
       "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
+      "side": "The edge of the page the menu is at belongs to the layout of the page.",
       "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
       "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
       "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",

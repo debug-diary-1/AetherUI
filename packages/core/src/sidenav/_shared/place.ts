@@ -22,7 +22,10 @@ export function placeBeside(
   const before = beside.left - width - 2 * gap;
   const fitsAfter = after + width + gap <= window.innerWidth - EDGE;
   const fitsBefore = before >= EDGE;
-  const useAfter = host.matches(':dir(rtl)') ? !fitsBefore && fitsAfter : fitsAfter || !fitsBefore;
+  // Away from the edge the menu is at: to the right, unless the page reads from right to left
+  // or the menu is at the end of the page, and not both.
+  const toLeft = host.matches(':dir(rtl)') !== (host.getAttribute('side') === 'end');
+  const useAfter = toLeft ? !fitsBefore && fitsAfter : fitsAfter || !fitsBefore;
   // With room on neither side it lies over the menu rather than outside the window.
   const left = Math.max(
     0,
