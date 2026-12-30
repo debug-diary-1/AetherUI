@@ -23,7 +23,8 @@ export class SidenavFlyout implements SidenavPart {
 
   takes(item: SidenavItem): boolean {
     const { host } = this;
-    if (!item.children || host.overlay || host.levelOf(item.id) !== 1) return false;
+    if (!item.children || item.disabled === true) return false;
+    if (host.overlay || host.levelOf(item.id) !== 1) return false;
     if (host.compact || item.display === 'flyout') return true;
     if (item.display === 'inline') return false;
     if (host.submenu === 'flyout') return true;
@@ -54,6 +55,9 @@ export class SidenavFlyout implements SidenavPart {
   private later(id: string | undefined, delay: number): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
+      // What was true when the pointer arrived may have changed since.
+      const item = this.host.itemOf(id);
+      if (id !== undefined && (this.host.noHover || !item || !this.takes(item))) return;
       this.byHover = id !== undefined;
       this.set(id);
     }, timerDelay(delay));
@@ -114,20 +118,19 @@ export class SidenavFlyout implements SidenavPart {
       return this.close(true);
     }
     if (!inPanel || event.ctrlKey || event.metaKey || event.altKey) return;
-    const rows = [...panel!.querySelectorAll<HTMLElement>('.item:not(:disabled)')];
-    const at = rows.indexOf(from.closest<HTMLElement>('.item') ?? from);
+    // Stepping out of the first level of the panel closes it; below that, and for every other
+    // key, the panel works as the menu does.
+    const item = this.host.itemOf(from.closest<HTMLElement>('.item')?.dataset.id);
     const towardStart = this.host.matches(':dir(rtl)') ? 'ArrowRight' : 'ArrowLeft';
-    let to: HTMLElement | undefined;
-    if (event.key === 'ArrowDown') to = rows[at + 1];
-    else if (event.key === 'ArrowUp') to = rows[at - 1];
-    else if (event.key === 'Home') to = rows[0];
-    else if (event.key === 'End') to = rows.at(-1);
-    else if (event.key === towardStart) {
+    const isOpenBelow =
+      item?.children !== undefined &&
+      item.id !== this.openId &&
+      this.host.expandedIds.includes(item.id);
+    if (event.key === towardStart && item && this.host.levelOf(item.id) <= 2 && !isOpenBelow) {
       event.preventDefault();
       return this.close(true);
-    } else return;
-    event.preventDefault();
-    to?.focus();
+    }
+    this.host.navigate(event, panel!);
   };
 
   /** The focus left the panel and its item: with the keyboard, that closes it. */
@@ -145,6 +148,7 @@ export class SidenavFlyout implements SidenavPart {
   };
 
   private readonly onChosen = (): void => this.close(false);
+  /** The menu or the page moved under the panel, which stays where it was put. */
   private readonly onScroll = (event: Event): void => {
     const from = event.target;
     if (this.openId !== undefined && !(from instanceof Node && this.panel?.contains(from))) {
@@ -161,6 +165,8 @@ export class SidenavFlyout implements SidenavPart {
     root.addEventListener('scroll', this.onScroll, true);
     this.host.addEventListener('ae-sidenav-select', this.onChosen);
     document.addEventListener('pointerdown', this.onOutside);
+    // A scroll does not leave a shadow tree, so the page is listened to as well.
+    window.addEventListener('scroll', this.onScroll, true);
   }
 
   hostDisconnected(): void {
@@ -172,6 +178,7 @@ export class SidenavFlyout implements SidenavPart {
     root.removeEventListener('scroll', this.onScroll, true);
     this.host.removeEventListener('ae-sidenav-select', this.onChosen);
     document.removeEventListener('pointerdown', this.onOutside);
+    window.removeEventListener('scroll', this.onScroll, true);
     clearTimeout(this.timer);
     this.openId = undefined;
   }
@@ -211,13 +218,15 @@ export class SidenavFlyout implements SidenavPart {
     const fitsAfter = after + width + gap <= window.innerWidth - EDGE;
     const fitsBefore = before >= EDGE;
     const preferAfter = !this.host.matches(':dir(rtl)');
-    const left = preferAfter
+    const side = preferAfter
       ? fitsAfter || !fitsBefore
         ? after
         : before
       : fitsBefore || !fitsAfter
         ? before
         : after;
+    // With room on neither side it lies over the menu rather than outside the window.
+    const left = Math.max(0, Math.min(side, window.innerWidth - width - 2 * gap));
     const top = Math.max(EDGE, Math.min(item.top, window.innerHeight - height - EDGE));
     // Set through the style object, which a strict content security policy allows.
     panel.style.setProperty('inset', `${Math.round(top)}px auto auto ${Math.round(left)}px`);
@@ -235,8 +244,18 @@ export class SidenavFlyout implements SidenavPart {
         aria-label=${item.label}
         popover="manual"
       >
-        <div part="flyout-heading" class="flyout-heading" aria-hidden="true">${item.label}</div>
+        ${
+          item.href
+            ? nothing
+            : html`<div part="flyout-heading" class="flyout-heading" aria-hidden="true">
+                ${item.label}
+              </div>`
+        }
         <ul part="list" role="list">
+          ${
+            // An item that is a link itself is the first entry of its panel.
+            item.href ? this.host.renderItems([{ ...item, children: undefined }], 2) : nothing
+          }
           ${this.host.renderItems(item.children, 2)}
         </ul>
       </div>

@@ -68,9 +68,11 @@ export function readItems(items: unknown): SidenavTree {
       const below = Array.isArray(children) && children.length > 0;
       if (below && above.length + 1 >= MAX_DEPTH) tree.tooDeep = true;
       const kept = below && above.length + 1 < MAX_DEPTH ? read(children, [...above, id]) : [];
-      // An entry without children stays the page's own object, which the events hand back.
+      // What is drawn has entries that can be shown as children, or none: never an empty list
+      // or something that is not a list. An entry that names no children stays the page's own
+      // object.
       found.push(
-        below
+        'children' in item
           ? { ...(item as SidenavItem), children: kept.length > 0 ? kept : undefined }
           : (item as SidenavItem),
       );

@@ -13277,8 +13277,9 @@ export const agentUiSchema = {
             "properties": {
               "id": {
                 "type": "string",
+                "minLength": 1,
                 "maxLength": 200,
-                "minLength": 1
+                "x-defines": "sidenav-item"
               },
               "label": {
                 "type": "string",
@@ -13324,8 +13325,9 @@ export const agentUiSchema = {
                   "properties": {
                     "id": {
                       "type": "string",
+                      "minLength": 1,
                       "maxLength": 200,
-                      "minLength": 1
+                      "x-defines": "sidenav-item"
                     },
                     "label": {
                       "type": "string",
@@ -13360,8 +13362,9 @@ export const agentUiSchema = {
                         "properties": {
                           "id": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 200,
-                            "minLength": 1
+                            "x-defines": "sidenav-item"
                           },
                           "label": {
                             "type": "string",

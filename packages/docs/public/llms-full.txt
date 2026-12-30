@@ -1431,7 +1431,7 @@ Properties:
 - `singleExpand` (boolean, default false): Opening an item closes the others on its level
 
 Events:
-- `ae-sidenav-expand` (CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>): The children of an item are about to be shown or hidden. Cancel it to keep them as they are
+- `ae-sidenav-expand` (CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>): The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`
 - `ae-sidenav-select` (CustomEvent<{id: string, item: SidenavItem}>): An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
 - `ae-sidenav-toggle` (CustomEvent<{expanded: boolean, overlay: boolean}>): The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint
 
