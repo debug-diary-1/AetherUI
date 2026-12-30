@@ -29,6 +29,12 @@ components.forEach((component) => {
   entries[`${component}/index`] = resolve(import.meta.dirname, `src/${component}/index.ts`);
 });
 
+// Optional parts of a component that a page loads by name. Nothing else imports them, so each
+// needs an entry of its own to be built.
+for (const feature of ['sidenav/flyout']) {
+  entries[`${feature}/index`] = resolve(import.meta.dirname, `src/${feature}/index.ts`);
+}
+
 export default defineConfig({
   build: {
     lib: {

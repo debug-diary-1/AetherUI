@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { gzipSync } from 'node:zlib';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,58 @@ for (const directory of packageDirectories) {
     if (/from\s+['"](?:\.\.\/)+[^'"]*\/src(?:\/|['"])/.test(contents)) {
       failures.push(`${label}: declaration imports unpublished workspace source`);
     }
+  }
+}
+
+// The side menu: its own entry and the package's main entries carry the base only, and an
+// optional part (`sidenav/flyout`) reaches a page through its own entry. The base has a size
+// budget, so that it grows by a decision and not by accident.
+{
+  const dist = resolve(root, 'packages', 'core', 'dist');
+  const reach = (entry) => {
+    const seen = new Set();
+    const stack = [resolve(dist, entry)];
+    while (stack.length) {
+      const file = stack.pop();
+      if (seen.has(file) || !existsSync(file)) continue;
+      seen.add(file);
+      const imports =
+        /(?:^|[\n;])\s*(?:import|export)\s*(?:[^'"()]*?\sfrom\s*)?["'](\.[^"']+)["']/g;
+      for (const match of readFileSync(file, 'utf8').matchAll(imports))
+        stack.push(resolve(dirname(file), match[1]));
+    }
+    return seen;
+  };
+  const parts = ['flyout'];
+  for (const part of parts) {
+    if (!existsSync(resolve(dist, 'sidenav', part, 'index.js')))
+      failures.push(`@aetherui-kit/core: missing dist/sidenav/${part}/index.js`);
+  }
+  for (const entry of ['sidenav/index.js', 'index.js', 'define.js']) {
+    for (const file of reach(entry)) {
+      const inside = file.slice(dist.length + 1);
+      if (parts.some((part) => inside.startsWith(`sidenav/${part}/`)))
+        failures.push(`@aetherui-kit/core: ${entry} imports ${inside}; it is an optional part`);
+    }
+  }
+  // Gzip of the modules an entry adds, without Lit and without what the base already has.
+  const size = (files) =>
+    gzipSync(Buffer.concat([...files].sort().map((file) => readFileSync(file)))).length;
+  const base = reach('sidenav/index.js');
+  const budgets = [
+    ['sidenav', base, 8_500],
+    [
+      'sidenav/flyout',
+      new Set([...reach('sidenav/flyout/index.js')].filter((f) => !base.has(f))),
+      3_500,
+    ],
+  ];
+  for (const [name, files, budget] of budgets) {
+    const bytes = size(files);
+    if (bytes > budget)
+      failures.push(
+        `@aetherui-kit/core: ${name} is ${bytes} bytes gzip, over its budget of ${budget}`,
+      );
   }
 }
 

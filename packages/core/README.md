@@ -67,6 +67,7 @@ import { AeTabs } from '@aetherui-kit/core/tabs';
 | Select | `<ae-select>` | Selection dropdown |
 | Textarea | `<ae-textarea>` | Multi-line text input |
 | File Picker | `<ae-file-picker>` | File selection with drag and drop |
+| Sidenav | `<ae-sidenav>` | Side menu from JSON, with an icons-only view and a panel on narrow windows |
 | Badge | `<ae-badge>` | Status indicators |
 | Spinner | `<ae-spinner>` | Loading indicator |
 | Switch | `<ae-switch>` | Toggle switch |

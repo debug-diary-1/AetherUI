@@ -1392,6 +1392,125 @@ CSS parts:
 In agent documents (`@aetherui-kit/agent`):
 - `options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
 
+## `<ae-sidenav>`
+
+A side menu from JSON. On a wide window it is a column with icons and names, or with icons
+only (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.
+
+The button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`
+from `ae-sidenav-toggle` to its `aria-expanded`.
+
+An item may hold other items (`children`, three levels in all). They open in place below it:
+an item without a link opens when it is used, and one with a link has a button of its own
+for that. The items above `current` open by themselves. With icons only, using an item
+that holds others shows the names again and opens it.
+
+Other ways of showing children are features a page loads by name, so a small menu does not
+carry them: `import '@aetherui-kit/core/sidenav/flyout'` shows them in a panel beside the
+item, with icons only, for an item with `display: 'flyout'`, or as `submenu` says.
+
+It holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys
+move through what is shown, Home and End go to the first and last item, the arrow toward the
+end of the line opens an item or steps into it and the other one closes it or steps out, and
+a letter goes to the next item that begins with it. As a dialog it
+keeps the focus inside, closes with Escape, with a click beside it or when an item is
+chosen, and gives the focus back to the button that opened it.
+
+Items may come from a content system. They are text and never HTML; a link is followed only
+for http, https, mailto, tel and the page's own protocol.
+
+Package: `@aetherui-kit/core`
+
+Properties:
+- `collapsed` (boolean, default false): Show icons only (on a wide window)
+- `current` (string, default ''): Id of the item that is open
+- `expandedIds` (string[], default []): Ids of the items whose children are shown. The menu changes it when one is opened or closed
+- `items` (SidenavItem[], default []): The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`
+- `label` (string, default 'Main'): Accessible name of the navigation
+- `open` (boolean, default false): Whether the menu is shown over the page (on a narrow window)
+- `singleExpand` (boolean, default false): Opening an item closes the others on its level
+
+Events:
+- `ae-sidenav-expand` (CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>): The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`
+- `ae-sidenav-select` (CustomEvent<{id: string, item: SidenavItem}>): An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
+- `ae-sidenav-toggle` (CustomEvent<{expanded: boolean, overlay: boolean}>): The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint
+
+Slots:
+- `footer`: Content below the items
+- `header`: Content above the items
+- `icon-{id}`: Any element as the icon of the item with that id, in place of its `icon`
+
+CSS parts:
+- `badge`: The badge of an item
+- `base`: The navigation
+- `chevron`: The arrow of an item that holds others
+- `current`: The item that is open (in addition to `item`)
+- `dialog`: The dialog that holds it on a narrow window
+- `flyout`: The panel beside an item (flyout feature)
+- `flyout-heading`: The name of the item at the top of its panel (flyout feature)
+- `group`: The heading of a group
+- `icon`: The box around an icon
+- `item`: A link or button
+- `label`: The name of an item
+- `list`: A list of items
+- `sublist`: The list of an item's children (in addition to `list`)
+- `toggle`: The button that shows the children of an item that is a link
+- `within`: A closed item that holds the open one (in addition to `item`)
+
+In agent documents (`@aetherui-kit/agent`):
+- `items` is a list of at most 200 objects `{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`, counted on all levels together. `icon` is text: SVG path data for a 24 by 24 box (`M4 11l8-7 8 7`), an emoji or one or two characters. `placement` is `start` or `end` (the bottom of the menu). Neighbors with the same `group` stand under it as a heading.
+- `children` is a list of at most 50 items of the same shape, without `group` and `placement`; a menu has at most 3 levels. They open in place below their item. `defaultExpanded` shows them from the start, `expandedIds` lists the ids of the items that are open, and the items above `current` open by themselves. An item with children opens and closes when it is used and is not reported by `ae-sidenav-select`.
+- A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.
+
+Example agent document:
+
+```json
+{
+  "version": "1",
+  "root": {
+    "component": "ae-sidenav",
+    "id": "main-menu",
+    "props": {
+      "label": "Main",
+      "current": "home",
+      "items": [
+        {
+          "id": "home",
+          "label": "Home",
+          "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z"
+        },
+        {
+          "id": "inbox",
+          "label": "Inbox",
+          "icon": "✉",
+          "badge": 3,
+          "children": [
+            {
+              "id": "unread",
+              "label": "Unread",
+              "badge": 3
+            },
+            {
+              "id": "archive",
+              "label": "Archive"
+            }
+          ]
+        },
+        {
+          "id": "help",
+          "label": "Help",
+          "icon": "?",
+          "placement": "end"
+        }
+      ]
+    },
+    "actions": {
+      "ae-sidenav-select": "open-page"
+    }
+  }
+}
+```
+
 ## `<ae-spinner>`
 
 A loading spinner component for indicating loading or processing states.

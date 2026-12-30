@@ -178,6 +178,22 @@
   --ae-file-picker-remove-color-hover: #0f172a;
   --ae-file-picker-remove-bg-hover: #e2e8f0;
 
+  /* Sidenav */
+  --ae-sidenav-bg: white;
+  --ae-sidenav-border: 1px solid #e5e7eb;
+  --ae-sidenav-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+  --ae-sidenav-backdrop-bg: rgba(0, 0, 0, 0.5);
+  --ae-sidenav-item-color: #374151;
+  --ae-sidenav-item-color-hover: #111827;
+  --ae-sidenav-item-bg-hover: #f3f4f6;
+  --ae-sidenav-item-color-current: #4338ca;
+  --ae-sidenav-item-bg-current: #eef2ff;
+  --ae-sidenav-item-marker-color: #4f46e5;
+  --ae-sidenav-item-focus-ring: #4f46e5;
+  --ae-sidenav-group-color: #6b7280;
+  --ae-sidenav-badge-bg: #e5e7eb;
+  --ae-sidenav-badge-color: #374151;
+
   /* ===== Input/Select/Textarea Components ===== */
   --ae-input-bg: #ffffff;
   --ae-input-border: 1px solid #cbd5e1;
@@ -379,6 +395,22 @@
   --ae-file-picker-remove-color: #94a3b8;
   --ae-file-picker-remove-color-hover: #f8fafc;
   --ae-file-picker-remove-bg-hover: #334155;
+
+  /* Sidenav */
+  --ae-sidenav-bg: #1f2937;
+  --ae-sidenav-border: 1px solid #374151;
+  --ae-sidenav-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+  --ae-sidenav-backdrop-bg: rgba(0, 0, 0, 0.7);
+  --ae-sidenav-item-color: #d1d5db;
+  --ae-sidenav-item-color-hover: #f9fafb;
+  --ae-sidenav-item-bg-hover: #374151;
+  --ae-sidenav-item-color-current: #c7d2fe;
+  --ae-sidenav-item-bg-current: #312e81;
+  --ae-sidenav-item-marker-color: #818cf8;
+  --ae-sidenav-item-focus-ring: #818cf8;
+  --ae-sidenav-group-color: #9ca3af;
+  --ae-sidenav-badge-bg: #4b5563;
+  --ae-sidenav-badge-color: #f9fafb;
 
   --ae-color-primary: #3b82f6;
   --ae-color-brand-600: #60a5fa;
