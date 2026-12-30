@@ -23,4 +23,39 @@ const invalidButton: JSX.IntrinsicElements['ae-button'] = {
   onAeButtonClick: () => {},
 };
 
-void [button, checkbox, invalidButton];
+const sidenav: JSX.IntrinsicElements['ae-sidenav'] = {
+  label: 'Main',
+  current: 'orders',
+  collapsed: false,
+  items: [
+    { id: 'home', label: 'Home', href: '/' },
+    {
+      id: 'catalog',
+      label: 'Catalog',
+      display: 'mega',
+      columns: 2,
+      filter: true,
+      children: [{ id: 'all', label: 'All products', href: '/products' }],
+    },
+  ],
+  // A router takes the address from the item and keeps the browser from following the link.
+  'onae-sidenav-select': (event) => {
+    event.preventDefault();
+    const href: string | undefined = event.detail.item.href;
+    const id: string = event.detail.id;
+    void [href, id];
+    // @ts-expect-error A chosen item does not say whether the menu is expanded.
+    event.detail.expanded;
+  },
+  'onae-sidenav-expand': (event) => {
+    const open: string[] = event.detail.expandedIds;
+    void open;
+  },
+};
+
+const invalidSidenav: JSX.IntrinsicElements['ae-sidenav'] = {
+  // @ts-expect-error An item has an id and a label.
+  items: [{ label: 'Home' }],
+};
+
+void [button, checkbox, invalidButton, sidenav, invalidSidenav];

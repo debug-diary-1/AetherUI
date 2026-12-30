@@ -542,6 +542,68 @@ test('bare core component imports survive production tree shaking', async (t) =>
   await expect(page.getByRole('button', { name: 'Ready' })).toBeVisible();
 });
 
+const sidenavSetup = `
+  const el = document.querySelector('ae-sidenav');
+  el.items = [
+    { id: 'home', label: 'Home', href: '#home' },
+    {
+      id: 'catalog',
+      label: 'Catalog',
+      display: 'mega',
+      children: [{ id: 'products', label: 'Products', children: [{ id: 'all', label: 'All products', href: '#all' }] }],
+    },
+  ];
+  window.features = AeSidenav.features;
+`;
+const sidenavMarkup = '<ae-sidenav label="Main" breakpoint="1px" no-hover></ae-sidenav>';
+
+test('the sidenav subpath alone carries no optional part of it', async (t) => {
+  const page = await consumer(
+    t,
+    `import { AeSidenav } from '@aetherui-kit/core/sidenav';${sidenavSetup}`,
+    1,
+    sidenavMarkup,
+  );
+  assert.deepEqual(await page.evaluate(() => window.features), []);
+  // Without a panel feature the children open in place, level by level.
+  await page.getByRole('button', { name: 'Catalog' }).click();
+  await page.getByRole('button', { name: 'Products' }).click();
+  await expect(page.getByRole('link', { name: 'All products' })).toBeVisible();
+  assert.equal(
+    await page.locator('ae-sidenav').evaluate((el) => el.shadowRoot.querySelector('[popover]')),
+    null,
+  );
+});
+
+test('each optional part of the sidenav registers from its own subpath', async (t) => {
+  const page = await consumer(
+    t,
+    `import { AeSidenav } from '@aetherui-kit/core/sidenav';
+     import '@aetherui-kit/core/sidenav/mega';
+     import '@aetherui-kit/core/sidenav/hover';
+     import '@aetherui-kit/core/sidenav/routing';
+     import '@aetherui-kit/core/sidenav/storage';${sidenavSetup}`,
+    1,
+    sidenavMarkup,
+  );
+  // The wide panel brings the flyout with it.
+  assert.deepEqual((await page.evaluate(() => window.features)).toSorted(), [
+    'flyout',
+    'hover',
+    'mega',
+    'routing',
+    'storage',
+  ]);
+  await page.getByRole('button', { name: 'Catalog' }).click();
+  await expect(page.getByRole('link', { name: 'All products' })).toBeVisible();
+  assert.equal(
+    await page
+      .locator('ae-sidenav')
+      .evaluate((el) => el.shadowRoot.querySelector('#mega')?.matches(':popover-open')),
+    true,
+  );
+});
+
 test('every core constructor reuses the registered class across independent bundles', async (t) => {
   const page = await consumer(
     t,

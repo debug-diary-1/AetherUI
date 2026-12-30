@@ -19993,5 +19993,192 @@
       ],
       "issueCount": 3
     }
+  },
+  {
+    "id": "sidenav-application-menu",
+    "prompt": "Render the main menu of an order management application: Home, Orders with Open and Returns under it and a count of 4 open orders, Customers, and Settings at the bottom. Report the chosen place as open-page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-sidenav",
+        "id": "main-menu",
+        "props": {
+          "label": "Main",
+          "current": "home",
+          "items": [
+            {
+              "id": "home",
+              "label": "Home",
+              "icon": "⌂",
+              "group": "Work"
+            },
+            {
+              "id": "orders",
+              "label": "Orders",
+              "icon": "▤",
+              "badge": 4,
+              "group": "Work",
+              "children": [
+                {
+                  "id": "open",
+                  "label": "Open",
+                  "badge": 4
+                },
+                {
+                  "id": "returns",
+                  "label": "Returns"
+                }
+              ]
+            },
+            {
+              "id": "customers",
+              "label": "Customers",
+              "icon": "☺",
+              "group": "People"
+            },
+            {
+              "id": "settings",
+              "label": "Settings",
+              "icon": "⚙",
+              "placement": "end"
+            }
+          ]
+        },
+        "actions": {
+          "ae-sidenav-select": "open-page"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-sidenav"],
+      "actions": ["open-page"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "sidenav-reject-link",
+    "prompt": "Make the Docs entry of a side menu open https://example.com in a new tab.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-sidenav",
+        "props": {
+          "label": "Main",
+          "items": [
+            {
+              "id": "docs",
+              "label": "Docs",
+              "href": "https://example.com",
+              "target": "_blank"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property", "unknown-property"],
+      "issuePaths": ["$.root.props.items[0].href", "$.root.props.items[0].target"]
+    }
+  },
+  {
+    "id": "sidenav-reject-fourth-level",
+    "prompt": "Nest a side menu four levels deep.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-sidenav",
+        "props": {
+          "label": "Main",
+          "items": [
+            {
+              "id": "a",
+              "label": "A",
+              "children": [
+                {
+                  "id": "b",
+                  "label": "B",
+                  "children": [
+                    {
+                      "id": "c",
+                      "label": "C",
+                      "children": [
+                        {
+                          "id": "d",
+                          "label": "D"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.items[0].children[0].children[0].children"]
+    }
+  },
+  {
+    "id": "sidenav-reject-wide-panel",
+    "prompt": "Give the Catalog entry of a side menu a wide panel with a filter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-sidenav",
+        "props": {
+          "label": "Main",
+          "items": [
+            {
+              "id": "catalog",
+              "label": "Catalog",
+              "display": "mega",
+              "filter": true,
+              "children": [
+                {
+                  "id": "all",
+                  "label": "All"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property", "unknown-property"]
+    }
+  },
+  {
+    "id": "sidenav-reject-page-settings",
+    "prompt": "Have a side menu remember its state under the key menu and follow the address of the page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-sidenav",
+        "props": {
+          "label": "Main",
+          "storageKey": "menu",
+          "match": "prefix",
+          "items": [
+            {
+              "id": "home",
+              "label": "Home"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property", "unknown-property"],
+      "issuePaths": ["$.root.props.storageKey", "$.root.props.match"]
+    }
   }
 ]
