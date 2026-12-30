@@ -2,6 +2,7 @@ import { html } from 'lit';
 import { expect, userEvent } from 'storybook/test';
 // Panels beside the menu are a feature a page loads by name.
 import '@aetherui-kit/core/sidenav/flyout';
+import '@aetherui-kit/core/sidenav/hover';
 
 const ITEMS = [
   { id: 'home', label: 'Home', href: '#home', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
@@ -41,6 +42,7 @@ const render = (args) => html`
     .icons="${args.icons}"
     current="${args.current}"
     ?collapsed="${args.collapsed}"
+    ?expand-on-hover="${args.expandOnHover}"
     breakpoint="${args.breakpoint}"
     label="${args.label}"
     @ae-sidenav-select="${(e) => e.preventDefault()}"
@@ -123,6 +125,21 @@ export const IconsOnlyWithPanels = {
     await nav.updateComplete;
     const panel = nav.shadowRoot.querySelector('[part="flyout"]');
     expect(panel.textContent).toContain('Returns');
+    expect(nav.collapsed).toBe(true);
+  },
+};
+
+/** With expand-on-hover the whole menu shows its names over the page while the pointer is in it. */
+export const NamesOnHover = {
+  args: { items: SECTIONS, current: 'returns', collapsed: true, expandOnHover: true },
+  render,
+  play: async ({ canvasElement }) => {
+    const nav = canvasElement.querySelector('ae-sidenav');
+    await nav.updateComplete;
+    await userEvent.hover(nav);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await nav.updateComplete;
+    expect(nav.hasAttribute('peek')).toBe(true);
     expect(nav.collapsed).toBe(true);
   },
 };
