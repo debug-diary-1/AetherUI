@@ -71,6 +71,8 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @property {'comfortable' | 'compact'} density - How tall the items are (default: comfortable)
  * @property {'plain' | 'floating'} variant - `floating` stands free of the edge, with rounding and a shadow (default: plain)
  * @property {boolean} wrapLabels - A name that does not fit goes on to a second line; without it the name is cut on one line
+ * @property {'none' | 'exact' | 'prefix'} match - How the menu finds the open item itself from the address of the page (default: none). Needs the routing feature
+ * @property {string} storageKey - With a key, `collapsed` and `expandedIds` are kept in `localStorage` under it and read again on the next visit. Needs the storage feature
  * @property {boolean} noHover - Panels open with a click or the keyboard only
  * @property {boolean} expandOnHover - With icons only, the names are shown over the page while the pointer or the focus is in the menu. Needs the hover feature
  * @property {Record<string, SidenavIcon>} icons - Icons by name, for items that say `icon: 'home'`
@@ -81,6 +83,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @property {string} label - Accessible name of the navigation
  *
  * @fires {CustomEvent<{id: string, item: SidenavItem}>} ae-sidenav-select - An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
+ * @fires {CustomEvent<{id: string, item: SidenavItem | undefined, path: string[]}>} ae-sidenav-current-change - The menu found another open item from the address of the page (routing feature). `path` holds the ids above it, for a breadcrumb
  * @fires {CustomEvent<{expanded: boolean, overlay: boolean, peek: boolean}>} ae-sidenav-toggle - The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint. `peek` says the names are shown only while the pointer or the focus is in the menu, which is not the user's choice to remember
  *
  * @fires {CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>} ae-sidenav-expand - The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`
@@ -227,6 +230,12 @@ export class AeSidenav extends LitElement implements SidenavHost {
   @property({ type: String })
   accessor label = 'Main';
 
+  @property({ type: String })
+  accessor match: 'none' | 'exact' | 'prefix' = 'none';
+
+  @property({ type: String, attribute: 'storage-key' })
+  accessor storageKey = '';
+
   @query('dialog')
   private accessor dialog!: HTMLDialogElement | null;
 
@@ -271,6 +280,21 @@ export class AeSidenav extends LitElement implements SidenavHost {
   /** Whether the names can be read: open over the page, or not collapsed beside it. */
   get expanded(): boolean {
     return this.overlay ? this.open : !this.collapsed || this.isPeeking;
+  }
+
+  /** Looks again at the address of the page, for a router the menu cannot see. Needs `match`. */
+  refreshCurrent(): void {
+    for (const part of this.parts) part.refresh?.();
+  }
+
+  /** @internal */
+  get menu(): SidenavItem[] {
+    return this.tree.items;
+  }
+
+  /** @internal */
+  pathOf(id: string): string[] {
+    return this.tree.parents.get(id) ?? [];
   }
 
   /** What the page's menu button does: opens or closes it, or switches to icons only and back. */

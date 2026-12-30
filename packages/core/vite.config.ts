@@ -31,7 +31,7 @@ components.forEach((component) => {
 
 // Optional parts of a component that a page loads by name. Nothing else imports them, so each
 // needs an entry of its own to be built.
-for (const feature of ['sidenav/flyout', 'sidenav/hover']) {
+for (const feature of ['sidenav/flyout', 'sidenav/hover', 'sidenav/routing', 'sidenav/storage']) {
   entries[`${feature}/index`] = resolve(import.meta.dirname, `src/${feature}/index.ts`);
 }
 

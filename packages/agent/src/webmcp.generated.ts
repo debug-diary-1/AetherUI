@@ -13450,6 +13450,11 @@ export const agentUiSchema = {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "ae-sidenav-current-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
         "ae-sidenav-expand": {
           "type": "string",
           "minLength": 1,
