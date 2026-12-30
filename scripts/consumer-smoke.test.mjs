@@ -10,7 +10,7 @@ import { chromium, expect } from '@playwright/test';
 import { build } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const packages = ['tokens', 'core', 'accordion', 'grid', 'agent', 'mcp'];
+const packages = ['tokens', 'core', 'accordion', 'grid', 'agent', 'mcp', 'router'];
 let directory;
 let browser;
 
@@ -47,6 +47,10 @@ before(async () => {
   const localPackages = { ...dependencies };
   dependencies.react = core.devDependencies.react;
   dependencies['react-dom'] = core.devDependencies['react-dom'];
+  // The router example imports Lit itself for its templates, in the version the packages use.
+  dependencies.lit = (await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8')).match(
+    /^ {2}lit: (\S+)$/m,
+  )[1];
   await writeFile(
     join(directory, 'package.json'),
     JSON.stringify({
@@ -707,4 +711,43 @@ test('grid sorts and filters 60,000 rows in its worker from a minified bundle', 
     // A worker that failed to start or run would have warned and fallen back.
     warnings: [],
   });
+});
+
+test('the router README example routes the first load, a link and Back from a packed tarball', async (t) => {
+  const page = await consumer(
+    t,
+    `
+    import { html, LitElement } from 'lit';
+    import { Router } from '@aetherui-kit/router';
+
+    class AppShell extends LitElement {
+      router = new Router(this, {
+        routes: [
+          { path: '/', render: () => html\`<h1>Home</h1>\` },
+          { path: '/users/:id', render: ({ params }) => html\`<h1>User \${params.id}</h1>\` },
+          { path: '*', render: () => html\`<h1>Not found</h1>\` },
+        ],
+      });
+
+      render() {
+        return html\`
+          <nav><a href="/">Home</a> <a href="/users/42">User 42</a></nav>
+          <main>\${this.router.outlet()}</main>
+        \`;
+      }
+    }
+    customElements.define('app-shell', AppShell);
+  `,
+    1,
+    '<app-shell></app-shell>',
+  );
+  const heading = page.getByRole('heading');
+  await expect(heading).toHaveText('Home');
+  await page.getByRole('link', { name: 'User 42' }).click();
+  await expect(heading).toHaveText('User 42');
+  assert.equal(new URL(page.url()).pathname, '/users/42');
+  await page.goBack();
+  await expect(heading).toHaveText('Home');
+  await page.goForward();
+  await expect(heading).toHaveText('User 42');
 });

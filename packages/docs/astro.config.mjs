@@ -102,6 +102,10 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Routing',
+          items: [{ label: 'Router', slug: 'routing/router' }],
+        },
+        {
           label: 'Agentic UI',
           items: [
             { label: 'Generate UI safely', slug: 'agentic-ui/generate-safely' },

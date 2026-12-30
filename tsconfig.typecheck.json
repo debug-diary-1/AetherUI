@@ -10,7 +10,8 @@
     "packages/accordion/src/**/*.ts",
     "packages/grid/src/**/*.ts",
     "packages/agent/src/**/*.ts",
-    "packages/mcp/src/**/*.ts"
+    "packages/mcp/src/**/*.ts",
+    "packages/router/src/**/*.ts"
   ],
   "exclude": ["**/__tests__/**", "**/*.test.ts", "**/*.spec.ts", "**/dist/**"]
 }
