@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `@aetherui-kit/core`: a section of `<ae-sidenav>` that opens slides into place, unless motion is reduced.
+- `@aetherui-kit/core/sidenav/flyout`: an item the pointer crosses on its way to the open panel waits for `hover-close-delay` before it takes the panel, so moving diagonally from an item to its panel no longer switches panels.
+- Docs for `<ae-sidenav>`: page layouts, a React Router example, and a table for people who build a side menu from `<ae-drawer>`, `<ae-menu>` and `<ae-treeview>` today.
+
 ## [0.6.0] - 2026-12-30
 
 Packages: `@aetherui-kit/core`, `@aetherui-kit/agent` and `@aetherui-kit/mcp` 0.6.0, `@aetherui-kit/tokens` 0.4.0, and `@aetherui-kit/router` 0.1.0, which is new in this changelog and already on npm. `@aetherui-kit/accordion` stays at 0.4.0 and `@aetherui-kit/grid` at 0.1.0.

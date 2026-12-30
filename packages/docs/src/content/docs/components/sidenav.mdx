@@ -209,6 +209,72 @@ The element is a block the page lays out, for example as a column of a grid or f
 
 A number above 99 as `badge` shows as 99+. A text is shown as it is.
 
+## Page Layouts
+
+### A top bar above the menu and the page
+
+The menu is one cell of a grid; the page beside it scrolls by itself. `min-height: 0` lets the two lower cells be shorter than their content, so each scrolls and the top bar stays.
+
+```html
+<div class="shell">
+  <header>
+    <button id="menu" aria-label="Menu" aria-expanded="true">☰</button>
+    <strong>Orders</strong>
+  </header>
+  <ae-sidenav label="Main"></ae-sidenav>
+  <main>…</main>
+</div>
+
+<style>
+  .shell {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+    height: 100dvh;
+  }
+  .shell > header {
+    grid-column: 1 / -1;
+  }
+  .shell > main {
+    overflow: auto;
+  }
+</style>
+```
+
+The first column is as wide as the menu, so it follows `collapsed` without a line of script. At `breakpoint` and below the menu leaves the row and the column is empty: the page takes the whole width.
+
+### The menu beside a grid of content
+
+```html
+<div style="display: flex; height: 100dvh">
+  <ae-sidenav label="Main" collapsed></ae-sidenav>
+  <main style="flex: 1; min-width: 0; overflow: auto; display: grid; gap: 1rem;
+               grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); align-content: start">
+    <section>…</section>
+    <section>…</section>
+  </main>
+</div>
+```
+
+`min-width: 0` on the page keeps a wide table or a long word in it from pushing the menu out of the window.
+
+### A menu button for a narrow window
+
+On a narrow window the menu is closed until something opens it, so the page needs a button; see [Menu Button](#menu-button). To show the button only when the menu is over the page, follow the same width as `breakpoint`:
+
+```html
+<ae-sidenav label="Main" breakpoint="48rem"></ae-sidenav>
+
+<style>
+  @media (min-width: 48.01rem) {
+    #menu {
+      display: none;
+    }
+  }
+</style>
+```
+
+Keep the button on a wide window as well if people should be able to switch to icons only.
+
 ## The Open Page
 
 `current` names the open item by its id, and that is all a page with its own router needs:
@@ -243,6 +309,46 @@ nav.addEventListener('ae-sidenav-current-change', ({ detail }) => {
   // { id: 'returns', item: {…}, path: ['orders'] }
 });
 ```
+
+### With React Router
+
+The menu shows links, so they work without script and open in a new tab. In an app with a router, cancel `ae-sidenav-select` and navigate yourself; `current` comes from the route. React 19 sets the properties and listens to the events of a custom element directly; for the types, add `@aetherui-kit/core/react` to `types` in your TypeScript configuration:
+
+```tsx
+import '@aetherui-kit/core/sidenav';
+import type { SidenavItem } from '@aetherui-kit/core/sidenav';
+import { useLocation, useNavigate } from 'react-router';
+
+const items: SidenavItem[] = [
+  { id: 'home', label: 'Home', href: '/' },
+  { id: 'orders', label: 'Orders', href: '/orders' },
+];
+
+export function MainMenu() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // The longest address at or above the page, by whole steps.
+  const current = items
+    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href!.replace(/\/$/, '')}/`))
+    .sort((a, b) => b.href!.length - a.href!.length)[0]?.id;
+
+  return (
+    <ae-sidenav
+      label="Main"
+      items={items}
+      current={current}
+      onae-sidenav-select={(event) => {
+        const { href } = event.detail.item;
+        if (!href) return;
+        event.preventDefault();
+        navigate(href);
+      }}
+    />
+  );
+}
+```
+
+A click with Ctrl, ⌘ or the middle button is the browser's and does not reach `ae-sidenav-select`, so "open in a new tab" keeps working. With `@aetherui-kit/core/sidenav/routing` and `match="prefix"` the menu finds `current` itself and the filter above is not needed.
 
 ## Remembering the Menu
 
@@ -377,6 +483,25 @@ Everything you see is a CSS custom property.
 | `--ae-sidenav-icon-size`, `-icon-color`, `-icon-stroke-width` | `1.5rem`, text color, `1.5` | Icons |
 | `--ae-sidenav-group-color` | theme | Group headings |
 | `--ae-sidenav-badge-bg`, `-badge-color` | theme | Badges |
+
+## Coming From Drawer, Menu and Treeview
+
+A side menu can be built from `<ae-drawer>`, `<ae-menu>` and `<ae-treeview>`. `<ae-sidenav>` replaces that assembly for navigation; the three stay the right choice for what they are for.
+
+| Built today with | In `<ae-sidenav>` |
+|------------------|-------------------|
+| `<ae-drawer placement="left">` around the menu on a narrow window, with `open` and `ae-drawer-close` | Nothing to add: at `breakpoint` and below the menu is a panel over the page. `toggle()` or the `open` property moves it, and `ae-sidenav-toggle` says so |
+| `<ae-drawer placement="right">` | `side="end"` |
+| `<ae-treeview .data>` with `{ id, label, children }` for sections | `items` with the same three fields. Add `href` to an entry that is a page |
+| `expanded` on the tree and `ae-treeview-expand` | `expandedIds` and `ae-sidenav-expand`, which can be canceled |
+| `selected` with `selection-mode="single"` and `ae-treeview-select` | `current` (one id, the open page) and `ae-sidenav-select`, which can be canceled |
+| `<ae-menu>` opened from an icon, for the pages of a section | `import '@aetherui-kit/core/sidenav/flyout'`: with icons only, a section opens a panel beside it |
+| A script that marks the item of the open page | `current`, or `match` from `sidenav/routing` |
+| A script that stores what is open | `storage-key` from `sidenav/storage` |
+
+What changes for people who use the page: the entries are links and buttons in a `<nav>`, not the `tree` and `menu` roles. A screen reader lists them with the other links of the page, and Tab moves through them as well as the arrow keys.
+
+Keep `<ae-treeview>` for a hierarchy that is data and not navigation, such as folders with selection of several, and `<ae-menu>` for actions on a thing. Keep `<ae-drawer>` for content that is not a menu.
 
 ## API Reference
 
