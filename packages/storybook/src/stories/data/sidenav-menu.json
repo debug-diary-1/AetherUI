@@ -1,0 +1,16 @@
+[
+  { "id": "home", "label": "Home", "href": "#home", "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z" },
+  {
+    "id": "orders",
+    "label": "Orders",
+    "icon": "M6 4h12v16l-3-2-3 2-3-2-3 2zM9 9h6M9 13h6",
+    "badge": 4,
+    "group": "Work",
+    "children": [
+      { "id": "open", "label": "Open", "href": "#open", "badge": 4 },
+      { "id": "returns", "label": "Returns", "href": "#returns" }
+    ]
+  },
+  { "id": "customers", "label": "Customers", "href": "#customers", "icon": "☺", "group": "Work" },
+  { "id": "settings", "label": "Settings", "href": "#settings", "icon": "⚙", "placement": "end" }
+]

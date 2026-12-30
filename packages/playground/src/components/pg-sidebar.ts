@@ -1,7 +1,12 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import { componentConfigs, categories, type ComponentConfig } from '../data/component-configs';
+import type { SidenavItem } from '@aetherui-kit/core/sidenav';
+import { componentConfigs, categories } from '../data/component-configs';
 
+/**
+ * The list of components, as an `<ae-sidenav>`: one group per category, the open component as
+ * `current`. Its colors are the playground's own, so it follows the theme switch.
+ */
 @customElement('pg-sidebar')
 export class PgSidebar extends LitElement {
   static styles = css`
@@ -10,57 +15,28 @@ export class PgSidebar extends LitElement {
       flex-direction: column;
       background: var(--pg-bg-secondary);
       border-right: 1px solid var(--pg-border);
-      overflow-y: auto;
-      padding: 1rem;
+      overflow: hidden;
       position: relative;
     }
 
-    .section {
-      margin-bottom: 1rem;
-    }
-
-    .section-title {
-      font-size: 0.6875rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--pg-text-muted);
-      margin-bottom: 0.5rem;
-      padding: 0 0.5rem;
-    }
-
-    .list {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .item {
-      padding: 0.5rem 0.75rem;
-      border-radius: 0.375rem;
-      cursor: pointer;
-      font-size: 0.8125rem;
-      transition: all 0.15s ease;
-      border: 1px solid transparent;
-    }
-
-    .item:hover {
-      background: var(--pg-bg-tertiary);
-    }
-
-    .item.active {
-      background: var(--pg-accent);
-      color: white;
-    }
-
-    .tag {
-      font-size: 0.6875rem;
-      color: var(--pg-text-muted);
-      font-family: var(--pg-font-mono);
-    }
-
-    .item.active .tag {
-      color: rgba(255, 255, 255, 0.7);
+    ae-sidenav {
+      flex: 1;
+      min-height: 0;
+      --ae-sidenav-width: 100%;
+      --ae-sidenav-bg: var(--pg-bg-secondary);
+      --ae-sidenav-border: transparent;
+      --ae-sidenav-item-color: var(--pg-text);
+      --ae-sidenav-item-color-hover: var(--pg-text);
+      --ae-sidenav-item-bg-hover: var(--pg-bg-tertiary);
+      --ae-sidenav-item-color-current: white;
+      --ae-sidenav-item-bg-current: var(--pg-accent);
+      --ae-sidenav-item-marker-color: transparent;
+      --ae-sidenav-group-color: var(--pg-text-muted);
+      --ae-sidenav-item-focus-ring: var(--pg-accent-hover);
+      --ae-sidenav-item-font: 0.8125rem var(--pg-font-sans);
+      --ae-sidenav-item-padding-compact: 0.75rem;
+      --ae-sidenav-item-border-radius: 0.375rem;
+      --ae-sidenav-padding: 0.5rem;
     }
 
     .empty {
@@ -74,63 +50,44 @@ export class PgSidebar extends LitElement {
   @property() selected = '';
   @property() searchQuery = '';
 
-  private _filteredByCategory(category: string): ComponentConfig[] {
-    const q = this.searchQuery.toLowerCase();
-    return componentConfigs.filter(
-      (c) =>
-        c.category === category &&
-        (!q ||
-          c.name.toLowerCase().includes(q) ||
-          c.tag.toLowerCase().includes(q) ||
-          c.description.toLowerCase().includes(q)),
+  private get items(): SidenavItem[] {
+    const query = this.searchQuery.toLowerCase();
+    return categories.flatMap((category) =>
+      componentConfigs
+        .filter(
+          (config) =>
+            config.category === category &&
+            (!query ||
+              config.name.toLowerCase().includes(query) ||
+              config.tag.toLowerCase().includes(query) ||
+              config.description.toLowerCase().includes(query)),
+        )
+        .map((config) => ({ id: config.name, label: config.name, group: category })),
     );
   }
 
-  private _onClick(e: Event) {
-    const target = (e.target as HTMLElement).closest<HTMLElement>('[data-component]');
-    if (!target) return;
-    const name = target.dataset.component!;
+  private onSelect(event: CustomEvent<{ id: string }>) {
     this.dispatchEvent(
       new CustomEvent('pg-component-select', {
         bubbles: true,
         composed: true,
-        detail: { name },
+        detail: { name: event.detail.id },
       }),
     );
   }
 
   render() {
-    const hasResults = categories.some((cat) => this._filteredByCategory(cat).length > 0);
-
-    if (!hasResults) {
+    const items = this.items;
+    if (items.length === 0) {
       return html`<div class="empty">No components match "${this.searchQuery}"</div>`;
     }
-
-    return html`
-      <div @click=${this._onClick}>
-        ${categories.map((category) => {
-          const components = this._filteredByCategory(category);
-          if (components.length === 0) return null;
-          return html`
-            <div class="section">
-              <div class="section-title">${category}</div>
-              <div class="list">
-                ${components.map(
-                  (c) => html`
-                    <div
-                      class="item ${c.name === this.selected ? 'active' : ''}"
-                      data-component="${c.name}"
-                    >
-                      ${c.name}
-                      <span class="tag">${c.tag}</span>
-                    </div>
-                  `,
-                )}
-              </div>
-            </div>
-          `;
-        })}
-      </div>
-    `;
+    return html`<ae-sidenav
+      label="Components"
+      density="compact"
+      breakpoint="1px"
+      .items=${items}
+      current=${this.selected}
+      @ae-sidenav-select=${this.onSelect}
+    ></ae-sidenav>`;
   }
 }

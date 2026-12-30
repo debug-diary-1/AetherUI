@@ -4,6 +4,8 @@ import { expect, userEvent } from 'storybook/test';
 import '@aetherui-kit/core/sidenav/flyout';
 import '@aetherui-kit/core/sidenav/hover';
 import '@aetherui-kit/core/sidenav/mega';
+// The address of a JSON file, as a server or a content system would give it.
+import menuUrl from './data/sidenav-menu.json?url';
 
 const ITEMS = [
   { id: 'home', label: 'Home', href: '#home', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
@@ -280,4 +282,69 @@ export const AtTheEnd = {
   args: { items: SECTIONS, current: 'returns', collapsed: true, side: 'end' },
   render: (args) =>
     html`<div style="display: flex; justify-content: flex-end">${render(args)}</div>`,
+};
+
+/** In a right-to-left page the menu is at the right edge and the arrow keys are mirrored. */
+export const RightToLeft = {
+  args: { items: SECTIONS, current: 'returns' },
+  render: (args) => html`<div dir="rtl">${render(args)}</div>`,
+  play: async ({ canvasElement }) => {
+    const nav = canvasElement.querySelector('ae-sidenav');
+    await nav.updateComplete;
+    const row = (label) =>
+      [...nav.shadowRoot.querySelectorAll('nav .item')].find((node) =>
+        node.textContent.includes(label),
+      );
+    // Toward the start of the line closes an open section: here that is the right arrow.
+    row('Orders').focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await nav.updateComplete;
+    expect(nav.expandedIds).toEqual([]);
+    await userEvent.keyboard('{ArrowLeft}');
+    await nav.updateComplete;
+    expect(nav.expandedIds).toEqual(['orders']);
+  },
+};
+
+/** The dark theme, whatever the toolbar says. */
+export const Dark = {
+  args: { items: SECTIONS, current: 'returns' },
+  globals: { theme: 'dark' },
+  render,
+};
+
+const MANY = Array.from({ length: 25 }, (_, section) => ({
+  id: `s${section}`,
+  label: `Section ${section + 1}`,
+  icon: String.fromCharCode(65 + section),
+  children: Array.from({ length: 19 }, (_, index) => ({
+    id: `s${section}-${index}`,
+    label: `Page ${section + 1}.${index + 1}`,
+    href: `#s${section}-${index}`,
+  })),
+}));
+
+/** 500 items. The menu scrolls by itself and brings the open page into view. */
+export const FiveHundredItems = {
+  args: { items: MANY, current: 's24-18' },
+  render,
+  play: async ({ canvasElement }) => {
+    const nav = canvasElement.querySelector('ae-sidenav');
+    await nav.updateComplete;
+    nav.expandedIds = MANY.map((section) => section.id);
+    await nav.updateComplete;
+    expect(nav.shadowRoot.querySelectorAll('nav .item').length).toBe(500);
+  },
+};
+
+/** The entries come from a JSON file the page fetches. */
+export const FromAJsonFile = {
+  loaders: [async () => ({ items: await (await fetch(menuUrl)).json() })],
+  render: (args, { loaded }) => render({ ...args, items: loaded.items, current: 'open' }),
+  play: async ({ canvasElement }) => {
+    const nav = canvasElement.querySelector('ae-sidenav');
+    await nav.updateComplete;
+    expect(nav.items.length).toBe(4);
+    expect(nav.expandedIds).toEqual(['orders']);
+  },
 };
