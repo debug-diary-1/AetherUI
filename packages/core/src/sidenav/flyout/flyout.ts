@@ -82,6 +82,16 @@ export class SidenavFlyout implements SidenavPart {
     return this.host.renderRoot.querySelector<HTMLElement>(`#${this.panelId}`);
   }
 
+  /** Whether a node is in the panel, counting what the page put into a slot of it. */
+  private holds(node: EventTarget | null): boolean {
+    const panel = this.panel;
+    for (let at = node instanceof Node ? node : null; panel && at;) {
+      if (at === panel) return true;
+      at = (at as Partial<Element>).assignedSlot ?? at.parentNode;
+    }
+    return false;
+  }
+
   /** The item of the menu a node belongs to, for the item itself and the button beside it. */
   private itemAt(node: EventTarget | null): SidenavItem | undefined {
     if (!(node instanceof Element) || !node.closest('nav')) return undefined;
@@ -92,7 +102,7 @@ export class SidenavFlyout implements SidenavPart {
   private readonly onOver = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || this.host.noHover) return;
     const target = event.composedPath()[0];
-    if (target instanceof Node && this.panel?.contains(target)) return clearTimeout(this.timer);
+    if (this.holds(target)) return clearTimeout(this.timer);
     const item = this.itemAt(target);
     if (item && this.takes(item)) {
       if (item.id === this.openId) clearTimeout(this.timer);
@@ -105,10 +115,7 @@ export class SidenavFlyout implements SidenavPart {
   private readonly onOut = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || this.host.noHover) return;
     const to = event.relatedTarget;
-    const inside =
-      to instanceof Node &&
-      (this.panel?.contains(to) || this.itemAt(to)?.id === (this.openId ?? ''));
-    if (inside) return;
+    if (this.holds(to) || this.itemAt(to)?.id === (this.openId ?? '')) return;
     // Leaving an item before its panel opened takes the opening back.
     if (this.openId === undefined) clearTimeout(this.timer);
     else this.later(undefined, this.host.hoverCloseDelay);
@@ -122,15 +129,17 @@ export class SidenavFlyout implements SidenavPart {
   }
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
-    if (this.openId === undefined || event.defaultPrevented) return;
+    // A key that picks a character from a list of candidates is for the text being written.
+    if (this.openId === undefined || event.defaultPrevented || event.isComposing) return;
     const panel = this.panel;
     const from = event.composedPath()[0];
     const inPanel = from instanceof HTMLElement && panel?.contains(from) === true;
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (this.escape()) return;
-      // The dialog of a narrow window is not open beside a panel, so nothing else wants the key.
+      // The dialog of a narrow window is not open beside a panel, so nothing else wants the
+      // key: a drawer the menu is in stays open.
       event.stopPropagation();
+      if (this.escape()) return;
       return this.close(true);
     }
     if (!inPanel || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -163,9 +172,7 @@ export class SidenavFlyout implements SidenavPart {
   private readonly onFocusOut = (event: FocusEvent): void => {
     if (this.openId === undefined) return;
     const to = event.relatedTarget;
-    if (to instanceof Node && (this.panel?.contains(to) || this.itemAt(to)?.id === this.openId)) {
-      return;
-    }
+    if (this.holds(to) || this.itemAt(to)?.id === this.openId) return;
     if (to !== null) this.close(false);
   };
 
@@ -177,9 +184,7 @@ export class SidenavFlyout implements SidenavPart {
   /** The menu or the page moved under the panel, which stays where it was put. */
   private readonly onScroll = (event: Event): void => {
     const from = event.target;
-    if (this.openId !== undefined && !(from instanceof Node && this.panel?.contains(from))) {
-      this.close(false);
-    }
+    if (this.openId !== undefined && !this.holds(from)) this.close(false);
   };
 
   hostConnected(): void {

@@ -111,11 +111,12 @@ export class SidenavMega extends SidenavFlyout {
     next?.[Math.min(columns[at]!.indexOf(from), next.length - 1)]?.focus();
   }
 
-  /** As wide as its columns ask, and no wider than the window beside the menu. */
+  /** As wide as its columns ask, and no wider than the wider side of the window beside the menu. */
   protected override fit(panel: HTMLElement): void {
     const menu = this.host.renderRoot.querySelector('nav');
     if (!menu) return;
-    const room = window.innerWidth - menu.getBoundingClientRect().width;
+    const { left, right } = menu.getBoundingClientRect();
+    const room = Math.max(left, window.innerWidth - right);
     // Set through the style object, which a strict content security policy allows.
     panel.style.setProperty('--_room', `${Math.max(0, Math.floor(room))}px`);
   }

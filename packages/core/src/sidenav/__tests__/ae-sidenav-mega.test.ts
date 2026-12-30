@@ -263,6 +263,91 @@ describe('ae-sidenav wide panel', () => {
     expect(slot.assignedElements()[0]!.textContent).to.equal('Everything in the catalog');
   });
 
+  it('stays open while the focus or the pointer is in what the page put under the columns', async () => {
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${ITEMS} breakpoint="1px" hover-close-delay="20">
+        <p slot="flyout-footer-catalog"><a href="#all">Everything in the catalog</a></p>
+      </ae-sidenav>`,
+    );
+    item(el, 'Catalog').click();
+    await el.updateComplete;
+    const link = mega(el)!.querySelector<HTMLElement>('.item')!;
+    const footer = el.querySelector('a')!;
+    link.focus();
+    footer.focus();
+    await el.updateComplete;
+    expect(mega(el)).to.not.equal(null);
+    const move = (node: Element, type: string, to: Element | null) =>
+      node.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          composed: true,
+          pointerType: 'mouse',
+          relatedTarget: to,
+        }),
+      );
+    move(link, 'pointerout', footer);
+    move(footer, 'pointerover', link);
+    await aTimeout(60);
+    expect(mega(el)).to.not.equal(null);
+    // Outside both, it closes as before.
+    move(footer, 'pointerout', document.body);
+    await aTimeout(60);
+    await el.updateComplete;
+    expect(mega(el)).to.equal(null);
+  });
+
+  it('keeps Escape to itself, also when it only empties the box', async () => {
+    const el = await opened();
+    let heard = 0;
+    const count = () => heard++;
+    document.addEventListener('keydown', count);
+    await type(el, 'tax');
+    press(box(el), 'Escape');
+    await el.updateComplete;
+    expect(box(el).value).to.equal('');
+    press(box(el), 'Escape');
+    document.removeEventListener('keydown', count);
+    expect(heard).to.equal(0);
+  });
+
+  it('leaves the keys of a text being composed to the box', async () => {
+    const el = await opened();
+    await type(el, 'tax');
+    box(el).focus();
+    for (const key of ['ArrowDown', 'Escape']) {
+      box(el).dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          isComposing: true,
+        }),
+      );
+    }
+    await el.updateComplete;
+    expect(root(el).activeElement).to.equal(box(el));
+    expect(box(el).value).to.equal('tax');
+  });
+
+  it('is no wider than the wider side of the window when the menu is not at its edge', async () => {
+    const wrap = await fixture<HTMLElement>(
+      html`<div style="padding-left: 45vw">
+        <ae-sidenav .items=${ITEMS} breakpoint="1px" no-hover></ae-sidenav>
+      </div>`,
+    );
+    const el = wrap.querySelector<AeSidenav>('ae-sidenav')!;
+    await el.updateComplete;
+    item(el, 'Catalog').click();
+    await el.updateComplete;
+    const nav = root(el).querySelector('nav')!.getBoundingClientRect();
+    const panel = mega(el)!.getBoundingClientRect();
+    expect(panel.width).to.be.at.most(Math.max(nav.left, window.innerWidth - nav.right));
+    // Beside the menu, not over it.
+    expect(panel.left >= nav.right - 1 || panel.right <= nav.left + 1).to.equal(true);
+  });
+
   it('opens the children in place on a narrow window', async () => {
     const el = await menu({ breakpoint: '100000px', open: true });
     await el.updateComplete;

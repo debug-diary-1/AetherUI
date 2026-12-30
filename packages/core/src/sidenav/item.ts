@@ -28,7 +28,7 @@ export interface SidenavItem {
    * Where the children of an item of the first level are shown: below it, or in a panel beside
    * it. A panel needs the flyout feature (`@aetherui-kit/core/sidenav/flyout`). `mega` is a wide
    * panel with a column for each child that has children; it needs
-   * `@aetherui-kit/core/sidenav/mega`, and is an ordinary panel without it.
+   * `@aetherui-kit/core/sidenav/mega`. With the flyout feature alone it is an ordinary panel.
    */
   display?: 'inline' | 'flyout' | 'mega';
   /** Columns of a `mega` panel, 1 to 4. Without it, one for each section, up to four. */
