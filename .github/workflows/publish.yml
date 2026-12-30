@@ -86,12 +86,13 @@ jobs:
 
       # tokens first (no workspace deps), then core, then the packages that
       # depend on core. The grid depends on neither; it goes before agent, whose
-      # optional peer it is. npm versions are immutable, so a tag publishes only the
-      # packages whose version is not yet on the registry; a rerun after a
-      # partial failure resumes with the missing ones.
+      # optional peer it is. The router depends on no workspace package. npm
+      # versions are immutable, so a tag publishes only the packages whose
+      # version is not yet on the registry; a rerun after a partial failure
+      # resumes with the missing ones.
       - name: Publish packages
         run: |
-          for pkg in tokens core accordion grid agent mcp; do
+          for pkg in tokens core accordion grid agent mcp router; do
             version="$(node -p "require('./packages/$pkg/package.json').version")"
             if [ "$(npm view "@aetherui-kit/$pkg@$version" version 2>/dev/null)" = "$version" ]; then
               echo "@aetherui-kit/$pkg@$version is already published; skipping"

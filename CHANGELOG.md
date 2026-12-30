@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `@aetherui-kit/router` 0.1.0, a new package: a small client-side router for Lit apps, built on the Navigation API and `URLPattern`. `new Router(host, { routes, guard })` is a reactive controller and `router.outlet()` is the current view. It has an explicit route table (first match wins), passes route parameters to the view and shows a fresh view when a parameter changes, runs a guard that can redirect before a view is shown, cancels an unfinished navigation when a newer one starts, and routes the first page load, links, `history.pushState()`, Back and Forward the same way. Nested layouts, data loaders, file-based routes and server rendering are not part of it.
+
 ### Removed
 - `@aetherui-kit/datatable` (`<ae-datatable>`) is removed from the repository. Its last version on npm, 0.1.0, is deprecated; use `@aetherui-kit/grid` (`<ae-grid>`). The grid's docs page has a table that maps the data table's properties and events to the grid's.
 

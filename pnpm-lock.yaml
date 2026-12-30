@@ -642,6 +642,36 @@ importers:
         specifier: 'catalog:'
         version: 8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(yaml@2.9.1)
 
+  packages/router:
+    devDependencies:
+      '@open-wc/testing':
+        specifier: 'catalog:'
+        version: 5.0.0(supports-color@11.0.0)
+      '@typescript/native':
+        specifier: 'catalog:'
+        version: typescript@7.0.2
+      '@web/dev-server-esbuild':
+        specifier: 'catalog:'
+        version: 2.0.1(supports-color@11.0.0)
+      '@web/test-runner':
+        specifier: 'catalog:'
+        version: 1.0.1(supports-color@11.0.0)
+      '@web/test-runner-playwright':
+        specifier: 'catalog:'
+        version: 1.0.2(supports-color@11.0.0)
+      lit:
+        specifier: 'catalog:'
+        version: 3.3.3
+      playwright:
+        specifier: 'catalog:'
+        version: 1.66.0
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.5
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+
   packages/storybook:
     dependencies:
       '@aetherui-kit/agent':

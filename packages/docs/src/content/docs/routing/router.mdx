@@ -1,0 +1,89 @@
+---
+title: Router
+description: A small client-side router for Lit apps, built on the Navigation API and URLPattern.
+---
+
+`@aetherui-kit/router` is a small client-side router for Lit apps. It is a package of its own and does not depend on the AetherUI components. It is built on the [Navigation API](https://developer.mozilla.org/docs/Web/API/Navigation_API) and [`URLPattern`](https://developer.mozilla.org/docs/Web/API/URL_Pattern_API), so links are plain `<a href>` and Back and Forward work without extra code.
+
+:::note
+The Navigation API and `URLPattern` are in Chrome and Edge 102+, Safari 26.2+ and Firefox 147+. The router has no fallback to the History API.
+:::
+
+## Minimal example
+
+```bash
+npm install @aetherui-kit/router lit
+```
+
+```ts
+import { html, LitElement } from 'lit';
+import { Router } from '@aetherui-kit/router';
+
+class AppShell extends LitElement {
+  router = new Router(this, {
+    routes: [
+      { path: '/', render: () => html`<h1>Home</h1>` },
+      { path: '/users/:id', render: ({ params }) => html`<h1>User ${params.id}</h1>` },
+      { path: '*', render: () => html`<h1>Not found</h1>` },
+    ],
+  });
+
+  render() {
+    return html`
+      <nav><a href="/">Home</a> <a href="/users/42">User 42</a></nav>
+      <main>${this.router.outlet()}</main>
+    `;
+  }
+}
+customElements.define('app-shell', AppShell);
+```
+
+`Router` is a [reactive controller](https://lit.dev/docs/composition/controllers/): create it in a field of a Lit element and put `router.outlet()` where the view goes. The server has to answer every routed path with the page of the app.
+
+## Route table
+
+Routes are tried in order and the first match wins. `path` is the pathname in `URLPattern` syntax; search and hash are not matched.
+
+| Pattern | Matches | `params` |
+| --- | --- | --- |
+| `/users/:id` | `/users/42` | `{ id: '42' }` |
+| `/posts/:slug?` | `/posts`, `/posts/hello` | `{ slug: undefined }`, `{ slug: 'hello' }` |
+| `/files/*` | `/files/a/b.txt` | `{ 0: 'a/b.txt' }` |
+| `*` | every path | `{ 0: '/…' }` |
+
+A navigation that matches no route is left to the browser, which loads the URL from the server. End the table with a `*` route to keep every same-origin path in the app.
+
+## Parameters and views
+
+`render` receives `{ url, params, route }`. Read the search from `url.searchParams`.
+
+When the route or one of its parameters changes, the outlet shows a fresh view: going from `/users/1` to `/users/2` removes the old element and creates a new one, so no state of user 1 is left over. When only the search changes, the same view is rendered again.
+
+## Guard
+
+A guard runs before every matched view is shown, on the first page load and on Back and Forward as well. Return a URL to redirect; return nothing to show the view.
+
+```ts
+new Router(this, {
+  routes,
+  guard: async (to, { from, signal }) => {
+    if (!to.url.pathname.startsWith('/account/')) return;
+    const session = await fetch('/api/session', { signal });
+    if (!session.ok) return `/sign-in?next=${encodeURIComponent(to.url.pathname)}`;
+  },
+});
+```
+
+The refused view is never rendered, and the redirect replaces its history entry. If the guard throws, the navigation fails and the current view stays.
+
+## Cancellation
+
+While a guard is pending, its navigation is unfinished. A newer navigation cancels it: `signal` aborts, and the older view is not shown even if its guard answers later. Pass `signal` to `fetch` so the request stops too.
+
+## Navigating from code
+
+Use the platform: `navigation.navigate('/users/42')`, or `navigation.navigate(url, { history: 'replace' })`. Its `finished` promise resolves once the view is rendered.
+
+## Not in 0.1
+
+Nested layouts, data loaders, file-based routes and server rendering. The [package README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/router/README.md) lists the whole interface and its error modes.
