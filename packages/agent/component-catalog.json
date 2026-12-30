@@ -14547,6 +14547,13 @@
           "description": "Id of the item that is open"
         },
         {
+          "name": "density",
+          "attribute": "density",
+          "type": "'comfortable' | 'compact'",
+          "default": "'comfortable'",
+          "description": "How tall the items are (default: comfortable)"
+        },
+        {
           "name": "expandedIds",
           "attribute": "expanded-ids",
           "type": "string[]",
@@ -14738,6 +14745,20 @@
           "type": "boolean",
           "default": "false",
           "description": "Opening an item closes the others on its level"
+        },
+        {
+          "name": "variant",
+          "attribute": "variant",
+          "type": "'plain' | 'floating'",
+          "default": "'plain'",
+          "description": "`floating` stands free of the edge, with rounding and a shadow (default: plain)"
+        },
+        {
+          "name": "wrapLabels",
+          "attribute": "wrap-labels",
+          "type": "boolean",
+          "default": "false",
+          "description": "A name that does not fit goes on to a second line; without it the name is cut on one line"
         }
       ],
       "events": [
@@ -14863,6 +14884,14 @@
           "description": "Width and height of the arrow (default: 1rem)"
         },
         {
+          "name": "--ae-sidenav-floating-border-radius",
+          "description": "Its rounding (default: 0.75rem)"
+        },
+        {
+          "name": "--ae-sidenav-floating-inset",
+          "description": "Space around a `floating` menu (default: 0.5rem)"
+        },
+        {
           "name": "--ae-sidenav-flyout-bg",
           "description": "Background of a panel"
         },
@@ -14955,6 +14984,10 @@
           "description": "Smallest height of an item (default: 3rem)"
         },
         {
+          "name": "--ae-sidenav-item-height-compact",
+          "description": "Height of an item with `density=\"compact\"` (default: 2.25rem)"
+        },
+        {
           "name": "--ae-sidenav-item-marker-color",
           "description": "Line beside the open item"
         },
@@ -14965,6 +14998,10 @@
         {
           "name": "--ae-sidenav-item-padding",
           "description": "Space left and right inside an item"
+        },
+        {
+          "name": "--ae-sidenav-item-padding-compact",
+          "description": "Space left and right of an item with `density=\"compact\"` (default: 1rem)"
         },
         {
           "name": "--ae-sidenav-padding",
@@ -15016,6 +15053,7 @@
         "hostOnly": {
           "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
           "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
+          "side": "The edge of the page the menu is at belongs to the layout of the page.",
           "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
           "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
           "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",

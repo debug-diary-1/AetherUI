@@ -13257,6 +13257,12 @@ export const agentUiSchema = {
           "type": "string",
           "maxLength": 20000
         },
+        "density": {
+          "enum": [
+            "comfortable",
+            "compact"
+          ]
+        },
         "expandedIds": {
           "type": "array",
           "maxItems": 200,
@@ -13423,6 +13429,15 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "singleExpand": {
+          "type": "boolean"
+        },
+        "variant": {
+          "enum": [
+            "plain",
+            "floating"
+          ]
+        },
+        "wrapLabels": {
           "type": "boolean"
         }
       }

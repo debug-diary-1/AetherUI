@@ -1424,11 +1424,14 @@ Package: `@aetherui-kit/core`
 Properties:
 - `collapsed` (boolean, default false): Show icons only (on a wide window)
 - `current` (string, default ''): Id of the item that is open
+- `density` ('comfortable' | 'compact', default 'comfortable'): How tall the items are (default: comfortable)
 - `expandedIds` (string[], default []): Ids of the items whose children are shown. The menu changes it when one is opened or closed
 - `items` (SidenavItem[], default []): The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`
 - `label` (string, default 'Main'): Accessible name of the navigation
 - `open` (boolean, default false): Whether the menu is shown over the page (on a narrow window)
 - `singleExpand` (boolean, default false): Opening an item closes the others on its level
+- `variant` ('plain' | 'floating', default 'plain'): `floating` stands free of the edge, with rounding and a shadow (default: plain)
+- `wrapLabels` (boolean, default false): A name that does not fit goes on to a second line; without it the name is cut on one line
 
 Events:
 - `ae-sidenav-expand` (CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>): The children of an item are about to be shown or hidden. Cancel it to keep them as they are

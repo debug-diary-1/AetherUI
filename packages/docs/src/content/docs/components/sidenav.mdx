@@ -139,6 +139,26 @@ Without the import, an item that asks for a panel opens in place and the console
 | `--ae-sidenav-flyout-padding` | Space around its items |
 | `--ae-sidenav-flyout-bg`, `-border`, `-border-radius`, `-shadow` | Its look |
 
+## In the Page
+
+The element is a block the page lays out, for example as a column of a grid or flex row. It is as tall as its container, and scrolls by itself when the items do not fit. When `current` changes, the menu scrolls that item into view; the page does not move.
+
+| Attribute | Does |
+|-----------|------|
+| `side="end"` | The menu is at the other edge: its line is toward the page, it slides in from that edge on a narrow window, and panels open toward the page. Follows `dir="rtl"` |
+| `density="compact"` | Lower items (`--ae-sidenav-item-height-compact`, default 2.25rem) |
+| `variant="floating"` | Free of the edge, with rounding and a shadow (`--ae-sidenav-floating-inset`, `--ae-sidenav-floating-border-radius`) |
+| `wrap-labels` | A name that does not fit takes a second line. Without it the name is cut on one line |
+
+```html
+<div style="display: flex; height: 100vh">
+  <main style="flex: 1">…</main>
+  <ae-sidenav side="end" density="compact" label="Main"></ae-sidenav>
+</div>
+```
+
+A number above 99 as `badge` shows as 99+. A text is shown as it is.
+
 ## Under the Pointer, With Icons Only
 
 ```js

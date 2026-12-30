@@ -23,6 +23,9 @@ export default {
     collapsed: { control: 'boolean', description: 'Icons only, on a wide window' },
     breakpoint: { control: 'text', description: 'Window width at which it moves over the page' },
     label: { control: 'text', description: 'Accessible name' },
+    side: { control: 'inline-radio', options: ['start', 'end'], description: 'Edge of the page' },
+    density: { control: 'inline-radio', options: ['comfortable', 'compact'] },
+    variant: { control: 'inline-radio', options: ['plain', 'floating'] },
   },
   args: {
     items: ITEMS,
@@ -43,6 +46,9 @@ const render = (args) => html`
     current="${args.current}"
     ?collapsed="${args.collapsed}"
     ?expand-on-hover="${args.expandOnHover}"
+    side="${args.side ?? 'start'}"
+    density="${args.density ?? 'comfortable'}"
+    variant="${args.variant ?? 'plain'}"
     breakpoint="${args.breakpoint}"
     label="${args.label}"
     @ae-sidenav-select="${(e) => e.preventDefault()}"
@@ -142,4 +148,17 @@ export const NamesOnHover = {
     expect(nav.hasAttribute('peek')).toBe(true);
     expect(nav.collapsed).toBe(true);
   },
+};
+
+/** Lower items, free of the edge. */
+export const CompactAndFloating = {
+  args: { items: SECTIONS, current: 'returns', density: 'compact', variant: 'floating' },
+  render,
+};
+
+/** At the other edge of the page, panels open toward the page. */
+export const AtTheEnd = {
+  args: { items: SECTIONS, current: 'returns', collapsed: true, side: 'end' },
+  render: (args) =>
+    html`<div style="display: flex; justify-content: flex-end">${render(args)}</div>`,
 };

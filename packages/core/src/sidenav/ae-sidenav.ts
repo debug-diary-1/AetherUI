@@ -67,6 +67,10 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @property {number} flyoutThreshold - With `submenu="auto"`, the number of children above which a panel is used (default: 8)
  * @property {number} hoverOpenDelay - Milliseconds the pointer rests on an item before its panel opens (default: 150)
  * @property {number} hoverCloseDelay - Milliseconds after the pointer has left before the panel closes (default: 300)
+ * @property {'start' | 'end'} side - The edge of the page the menu is at (default: start). The border, the panel over the page, panels and names beside items follow it
+ * @property {'comfortable' | 'compact'} density - How tall the items are (default: comfortable)
+ * @property {'plain' | 'floating'} variant - `floating` stands free of the edge, with rounding and a shadow (default: plain)
+ * @property {boolean} wrapLabels - A name that does not fit goes on to a second line; without it the name is cut on one line
  * @property {boolean} noHover - Panels open with a click or the keyboard only
  * @property {boolean} expandOnHover - With icons only, the names are shown over the page while the pointer or the focus is in the menu. Needs the hover feature
  * @property {Record<string, SidenavIcon>} icons - Icons by name, for items that say `icon: 'home'`
@@ -127,6 +131,10 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @cssproperty --ae-sidenav-item-focus-ring - Focus outline color
  * @cssproperty --ae-sidenav-indent - How far each level below the first is moved in (default: 1.5rem)
  * @cssproperty --ae-sidenav-chevron-size - Width and height of the arrow (default: 1rem)
+ * @cssproperty --ae-sidenav-item-height-compact - Height of an item with `density="compact"` (default: 2.25rem)
+ * @cssproperty --ae-sidenav-item-padding-compact - Space left and right of an item with `density="compact"` (default: 1rem)
+ * @cssproperty --ae-sidenav-floating-inset - Space around a `floating` menu (default: 0.5rem)
+ * @cssproperty --ae-sidenav-floating-border-radius - Its rounding (default: 0.75rem)
  * @cssproperty --ae-sidenav-tip-bg - Background of the name beside an item
  * @cssproperty --ae-sidenav-tip-color - Its text color
  * @cssproperty --ae-sidenav-tip-border-radius - Its rounding
@@ -203,6 +211,18 @@ export class AeSidenav extends LitElement implements SidenavHost {
 
   @property({ type: String })
   accessor breakpoint = '48rem';
+
+  @property({ type: String, reflect: true })
+  accessor side: 'start' | 'end' = 'start';
+
+  @property({ type: String, reflect: true })
+  accessor density: 'comfortable' | 'compact' = 'comfortable';
+
+  @property({ type: String, reflect: true })
+  accessor variant: 'plain' | 'floating' = 'plain';
+
+  @property({ type: Boolean, reflect: true, attribute: 'wrap-labels' })
+  accessor wrapLabels = false;
 
   @property({ type: String })
   accessor label = 'Main';
@@ -362,8 +382,9 @@ export class AeSidenav extends LitElement implements SidenavHost {
     if (added.length > 0) this.expandedIds = [...shown, ...added];
   }
 
-  protected updated(): void {
+  protected updated(changed: PropertyValues<this>): void {
     this.toggleAttribute('overlay', this.overlay);
+    if (changed.has('current') || changed.has('items')) this.showCurrent();
     this.toggleAttribute('peek', this.isPeeking);
     // The browser's dialog keeps the focus inside, handles Escape and returns the focus.
     if (this.dialog && this.isConnected && this.dialog.open !== this.open) {
@@ -382,6 +403,17 @@ export class AeSidenav extends LitElement implements SidenavHost {
       this.row(this.focusNext)?.focus();
       this.focusNext = undefined;
     }
+  }
+
+  /** Scrolls the menu, and nothing else, so far that the open item is seen. */
+  private showCurrent(): void {
+    const row = this.current ? this.row(this.current) : undefined;
+    const menu = this.renderRoot.querySelector('nav');
+    if (!row || !menu) return;
+    const item = row.getBoundingClientRect();
+    const view = menu.getBoundingClientRect();
+    if (item.top < view.top) menu.scrollTop -= view.top - item.top;
+    else if (item.bottom > view.bottom) menu.scrollTop += item.bottom - view.bottom;
   }
 
   /** @internal Icons only, beside the page. */
@@ -557,7 +589,13 @@ export class AeSidenav extends LitElement implements SidenavHost {
     const content = html`
       ${drawing}
       <span part="label" class="label">${label}</span>
-      ${hasBadge ? html`<span part="badge" class="badge">${badge}</span>` : nothing}
+      ${
+        hasBadge
+          ? html`<span part="badge" class="badge"
+              >${typeof badge === 'number' && badge > 99 ? '99+' : badge}</span
+            >`
+          : nothing
+      }
       ${opens ? chevron : nothing}
     `;
     const part = `item${isCurrent ? ' current' : ''}${holdsCurrent ? ' within' : ''}`;
