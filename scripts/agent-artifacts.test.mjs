@@ -186,6 +186,8 @@ test('core properties that take lists of entries or a pattern have a schema', as
     'ae-combo.items',
     'ae-input.pattern',
     'ae-select.options',
+    'ae-sidenav.expandedIds',
+    'ae-sidenav.items',
     'ae-treeview.data',
   ]);
   // No property of the catalog takes a list or an object of anything: a list either has a

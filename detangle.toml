@@ -65,3 +65,10 @@ severity = "error"
 comment = "The core entry must not reach a feature entry, or every app would ship that feature."
 from = { path = '^packages/grid/src/core\.ts$' }
 to = { path = '^packages/grid/src/features/', reachable = true }
+
+[[forbidden]]
+name = "sidenav-base-stays-small"
+severity = "error"
+comment = "The side menu and the package's main entries must not reach an optional part of it (sidenav/flyout), or every app would ship that part."
+from = { path = '^packages/core/src/(sidenav/[^/]+|index|define)\.ts$' }
+to = { path = '^packages/core/src/sidenav/[^/_]+/', reachable = true }

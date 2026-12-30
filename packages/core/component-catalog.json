@@ -498,6 +498,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -882,6 +886,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -1219,6 +1227,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -1717,6 +1729,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -2042,6 +2058,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -2464,6 +2484,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -2600,6 +2624,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -2746,6 +2774,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -3123,12 +3155,575 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
         ],
         "example": null
+      }
+    },
+    {
+      "tagName": "ae-sidenav",
+      "package": "@aetherui-kit/core",
+      "className": "AeSidenav",
+      "module": "src/sidenav/ae-sidenav.ts",
+      "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nAn item may hold other items (`children`, three levels in all). They open in place below it:\nan item without a link opens when it is used, and one with a link has a button of its own\nfor that. The items above `current` open by themselves. With icons only, using an item\nthat holds others shows the names again and opens it.\n\nOther ways of showing children are features a page loads by name, so a small menu does not\ncarry them: `import '@aetherui-kit/core/sidenav/flyout'` shows them in a panel beside the\nitem, with icons only, for an item with `display: 'flyout'`, or as `submenu` says.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys\nmove through what is shown, Home and End go to the first and last item, the arrow toward the\nend of the line opens an item or steps into it and the other one closes it or steps out, and\na letter goes to the next item that begins with it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
+      "properties": [
+        {
+          "name": "collapsed",
+          "attribute": "collapsed",
+          "type": "boolean",
+          "default": "false",
+          "description": "Show icons only (on a wide window)"
+        },
+        {
+          "name": "current",
+          "attribute": "current",
+          "type": "string",
+          "default": "''",
+          "description": "Id of the item that is open"
+        },
+        {
+          "name": "expandedIds",
+          "attribute": "expanded-ids",
+          "type": "string[]",
+          "default": "[]",
+          "description": "Ids of the items whose children are shown. The menu changes it when one is opened or closed",
+          "schema": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        {
+          "name": "items",
+          "attribute": "items",
+          "type": "SidenavItem[]",
+          "default": "[]",
+          "description": "The entries: `{ id, label, href?, target?, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`",
+          "schema": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "label"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-defines": "sidenav-item"
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "icon": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "badge": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "maxLength": 200
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "placement": {
+                  "type": "string",
+                  "enum": [
+                    "start",
+                    "end"
+                  ]
+                },
+                "defaultExpanded": {
+                  "type": "boolean"
+                },
+                "children": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-defines": "sidenav-item"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "icon": {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      "badge": {
+                        "type": [
+                          "string",
+                          "number"
+                        ],
+                        "maxLength": 200
+                      },
+                      "disabled": {
+                        "type": "boolean"
+                      },
+                      "defaultExpanded": {
+                        "type": "boolean"
+                      },
+                      "children": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "label"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-defines": "sidenav-item"
+                            },
+                            "label": {
+                              "type": "string",
+                              "maxLength": 2000
+                            },
+                            "icon": {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            "badge": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 200
+                            },
+                            "disabled": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "x-refusedKeys": {
+                            "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                            "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                            "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                            "group": "Only an item of the first level has a `group`.",
+                            "placement": "Only an item of the first level has a `placement`.",
+                            "children": "A menu has at most 3 levels; this item is on the last one.",
+                            "defaultExpanded": "An item of the last level has no children to show."
+                          }
+                        }
+                      }
+                    },
+                    "additionalProperties": false,
+                    "x-refusedKeys": {
+                      "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                      "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                      "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                      "group": "Only an item of the first level has a `group`.",
+                      "placement": "Only an item of the first level has a `placement`."
+                    }
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "x-refusedKeys": {
+                "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+              }
+            },
+            "x-maxObjects": 200
+          }
+        },
+        {
+          "name": "label",
+          "attribute": "label",
+          "type": "string",
+          "default": "'Main'",
+          "description": "Accessible name of the navigation"
+        },
+        {
+          "name": "open",
+          "attribute": "open",
+          "type": "boolean",
+          "default": "false",
+          "description": "Whether the menu is shown over the page (on a narrow window)"
+        },
+        {
+          "name": "singleExpand",
+          "attribute": "single-expand",
+          "type": "boolean",
+          "default": "false",
+          "description": "Opening an item closes the others on its level"
+        }
+      ],
+      "events": [
+        {
+          "name": "ae-sidenav-expand",
+          "type": "CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>",
+          "description": "The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`"
+        },
+        {
+          "name": "ae-sidenav-select",
+          "type": "CustomEvent<{id: string, item: SidenavItem}>",
+          "description": "An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router"
+        },
+        {
+          "name": "ae-sidenav-toggle",
+          "type": "CustomEvent<{expanded: boolean, overlay: boolean}>",
+          "description": "The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint"
+        }
+      ],
+      "slots": [
+        {
+          "name": "footer",
+          "description": "Content below the items"
+        },
+        {
+          "name": "header",
+          "description": "Content above the items"
+        },
+        {
+          "name": "icon-{id}",
+          "description": "Any element as the icon of the item with that id, in place of its `icon`"
+        }
+      ],
+      "cssParts": [
+        {
+          "name": "badge",
+          "description": "The badge of an item"
+        },
+        {
+          "name": "base",
+          "description": "The navigation"
+        },
+        {
+          "name": "chevron",
+          "description": "The arrow of an item that holds others"
+        },
+        {
+          "name": "current",
+          "description": "The item that is open (in addition to `item`)"
+        },
+        {
+          "name": "dialog",
+          "description": "The dialog that holds it on a narrow window"
+        },
+        {
+          "name": "flyout",
+          "description": "The panel beside an item (flyout feature)"
+        },
+        {
+          "name": "flyout-heading",
+          "description": "The name of the item at the top of its panel (flyout feature)"
+        },
+        {
+          "name": "group",
+          "description": "The heading of a group"
+        },
+        {
+          "name": "icon",
+          "description": "The box around an icon"
+        },
+        {
+          "name": "item",
+          "description": "A link or button"
+        },
+        {
+          "name": "label",
+          "description": "The name of an item"
+        },
+        {
+          "name": "list",
+          "description": "A list of items"
+        },
+        {
+          "name": "sublist",
+          "description": "The list of an item's children (in addition to `list`)"
+        },
+        {
+          "name": "toggle",
+          "description": "The button that shows the children of an item that is a link"
+        },
+        {
+          "name": "within",
+          "description": "A closed item that holds the open one (in addition to `item`)"
+        }
+      ],
+      "cssProperties": [
+        {
+          "name": "--ae-sidenav-backdrop-bg",
+          "description": "What covers the page behind it"
+        },
+        {
+          "name": "--ae-sidenav-badge-bg",
+          "description": "Background of a badge"
+        },
+        {
+          "name": "--ae-sidenav-badge-color",
+          "description": "Text color of a badge"
+        },
+        {
+          "name": "--ae-sidenav-bg",
+          "description": "Background"
+        },
+        {
+          "name": "--ae-sidenav-border",
+          "description": "Line at the edge"
+        },
+        {
+          "name": "--ae-sidenav-chevron-size",
+          "description": "Width and height of the arrow (default: 1rem)"
+        },
+        {
+          "name": "--ae-sidenav-flyout-bg",
+          "description": "Background of a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-border",
+          "description": "Line around a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-border-radius",
+          "description": "Rounding of a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-gap",
+          "description": "Space between the menu and a panel (default: 0.25rem)"
+        },
+        {
+          "name": "--ae-sidenav-flyout-padding",
+          "description": "Space around the items of a panel (default: 0.5rem 0)"
+        },
+        {
+          "name": "--ae-sidenav-flyout-shadow",
+          "description": "Shadow of a panel"
+        },
+        {
+          "name": "--ae-sidenav-flyout-width",
+          "description": "Width of a panel (default: 15rem)"
+        },
+        {
+          "name": "--ae-sidenav-gap",
+          "description": "Space between items"
+        },
+        {
+          "name": "--ae-sidenav-group-color",
+          "description": "Color of a group heading"
+        },
+        {
+          "name": "--ae-sidenav-icon-color",
+          "description": "Icon color, when it is not that of the text"
+        },
+        {
+          "name": "--ae-sidenav-icon-size",
+          "description": "Width and height of an icon (default: 1.5rem)"
+        },
+        {
+          "name": "--ae-sidenav-icon-stroke-width",
+          "description": "Line width of drawn icons (default: 1.5)"
+        },
+        {
+          "name": "--ae-sidenav-indent",
+          "description": "How far each level below the first is moved in (default: 1.5rem)"
+        },
+        {
+          "name": "--ae-sidenav-item-bg-current",
+          "description": "Background of the open item"
+        },
+        {
+          "name": "--ae-sidenav-item-bg-hover",
+          "description": "Background under the pointer"
+        },
+        {
+          "name": "--ae-sidenav-item-border-radius",
+          "description": "Rounding of an item"
+        },
+        {
+          "name": "--ae-sidenav-item-color",
+          "description": "Text and icon color"
+        },
+        {
+          "name": "--ae-sidenav-item-color-current",
+          "description": "Text and icon color of the open item"
+        },
+        {
+          "name": "--ae-sidenav-item-color-hover",
+          "description": "Text and icon color under the pointer"
+        },
+        {
+          "name": "--ae-sidenav-item-focus-ring",
+          "description": "Focus outline color"
+        },
+        {
+          "name": "--ae-sidenav-item-font",
+          "description": "Font of an item, as the CSS `font` shorthand"
+        },
+        {
+          "name": "--ae-sidenav-item-gap",
+          "description": "Space between icon and name"
+        },
+        {
+          "name": "--ae-sidenav-item-height",
+          "description": "Smallest height of an item (default: 3rem)"
+        },
+        {
+          "name": "--ae-sidenav-item-marker-color",
+          "description": "Line beside the open item"
+        },
+        {
+          "name": "--ae-sidenav-item-marker-width",
+          "description": "Width of that line (default: 3px)"
+        },
+        {
+          "name": "--ae-sidenav-item-padding",
+          "description": "Space left and right inside an item"
+        },
+        {
+          "name": "--ae-sidenav-padding",
+          "description": "Space around the items"
+        },
+        {
+          "name": "--ae-sidenav-shadow",
+          "description": "Shadow over the page"
+        },
+        {
+          "name": "--ae-sidenav-transition",
+          "description": "Duration of sliding in (default: 160ms)"
+        },
+        {
+          "name": "--ae-sidenav-width",
+          "description": "Width with names (default: 15rem)"
+        },
+        {
+          "name": "--ae-sidenav-width-collapsed",
+          "description": "Width with icons only (default: 4.5rem)"
+        },
+        {
+          "name": "--ae-sidenav-width-overlay",
+          "description": "Width over the page (default: 18rem, at most 85% of the window)"
+        }
+      ],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {
+          "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
+          "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
+          "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "hoverCloseDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+        },
+        "hostValues": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
+          "maxFileCount": 10000
+        },
+        "notes": [
+          "`items` is a list of at most 200 objects `{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`, counted on all levels together. `icon` is text: SVG path data for a 24 by 24 box (`M4 11l8-7 8 7`), an emoji or one or two characters. `placement` is `start` or `end` (the bottom of the menu). Neighbors with the same `group` stand under it as a heading.",
+          "`children` is a list of at most 50 items of the same shape, without `group` and `placement`; a menu has at most 3 levels. They open in place below their item. `defaultExpanded` shows them from the start, `expandedIds` lists the ids of the items that are open, and the items above `current` open by themselves. An item with children opens and closes when it is used and is not reported by `ae-sidenav-select`.",
+          "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+        ],
+        "example": {
+          "version": "1",
+          "root": {
+            "component": "ae-sidenav",
+            "id": "main-menu",
+            "props": {
+              "label": "Main",
+              "current": "home",
+              "items": [
+                {
+                  "id": "home",
+                  "label": "Home",
+                  "icon": "M4 11l8-7 8 7v9h-5v-6H9v6H4z"
+                },
+                {
+                  "id": "inbox",
+                  "label": "Inbox",
+                  "icon": "✉",
+                  "badge": 3,
+                  "children": [
+                    {
+                      "id": "unread",
+                      "label": "Unread",
+                      "badge": 3
+                    },
+                    {
+                      "id": "archive",
+                      "label": "Archive"
+                    }
+                  ]
+                },
+                {
+                  "id": "help",
+                  "label": "Help",
+                  "icon": "?",
+                  "placement": "end"
+                }
+              ]
+            },
+            "actions": {
+              "ae-sidenav-select": "open-page"
+            }
+          }
+        }
       }
     },
     {
@@ -3682,6 +4277,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -3826,6 +4425,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -3977,6 +4580,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [
@@ -4941,6 +5548,10 @@
           "maxNumber": 1000000000000000,
           "maxOffset": 10000,
           "maxIndentSize": 1000,
+          "maxSidenavItems": 200,
+          "maxSidenavDepth": 3,
+          "maxSidenavChildren": 50,
+          "maxIconLength": 4000,
           "maxFileCount": 10000
         },
         "notes": [

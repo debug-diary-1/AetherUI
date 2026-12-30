@@ -164,6 +164,7 @@ export const agentUiSchema = {
             "ae-radio",
             "ae-radio-group",
             "ae-select",
+            "ae-sidenav",
             "ae-spinner",
             "ae-switch",
             "ae-tab",
@@ -820,6 +821,28 @@ export const agentUiSchema = {
               },
               "actions": {
                 "$ref": "#/$defs/ae-select.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-sidenav"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-sidenav.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-sidenav.actions"
               }
             }
           }
@@ -13222,6 +13245,213 @@ export const agentUiSchema = {
         }
       }
     },
+    "ae-sidenav.props": {
+      "description": "Properties a document may set on <ae-sidenav>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collapsed": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "expandedIds": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-defines": "sidenav-item"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "badge": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "end"
+                ]
+              },
+              "defaultExpanded": {
+                "type": "boolean"
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-defines": "sidenav-item"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "icon": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "badge": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 200
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "defaultExpanded": {
+                      "type": "boolean"
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-defines": "sidenav-item"
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "icon": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "badge": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 200
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "x-refusedKeys": {
+                          "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                          "group": "Only an item of the first level has a `group`.",
+                          "placement": "Only an item of the first level has a `placement`.",
+                          "children": "A menu has at most 3 levels; this item is on the last one.",
+                          "defaultExpanded": "An item of the last level has no children to show."
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-refusedKeys": {
+                    "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                    "group": "Only an item of the first level has a `group`.",
+                    "placement": "Only an item of the first level has a `placement`."
+                  }
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-refusedKeys": {
+              "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+            }
+          },
+          "x-maxObjects": 200
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "singleExpand": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-sidenav.actions": {
+      "description": "Events of <ae-sidenav> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-sidenav-expand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-sidenav-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-sidenav-toggle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
     "ae-spinner.props": {
       "description": "Properties a document may set on <ae-spinner>.",
       "type": "object",
@@ -14917,6 +15147,29 @@ export const componentGuide = [
     ],
     "notes": [
       "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+    ]
+  },
+  {
+    "tagName": "ae-sidenav",
+    "description": "A side menu from JSON. On a wide window it is a column with icons and names, or with icons\nonly (`collapsed`). On a narrow one (`breakpoint`) it slides in over the page as a dialog.\n\nThe button that opens it belongs to the page: call `toggle()` from it, and copy `expanded`\nfrom `ae-sidenav-toggle` to its `aria-expanded`.\n\nAn item may hold other items (`children`, three levels in all). They open in place below it:\nan item without a link opens when it is used, and one with a link has a button of its own\nfor that. The items above `current` open by themselves. With icons only, using an item\nthat holds others shows the names again and opens it.\n\nOther ways of showing children are features a page loads by name, so a small menu does not\ncarry them: `import '@aetherui-kit/core/sidenav/flyout'` shows them in a panel beside the\nitem, with icons only, for an item with `display: 'flyout'`, or as `submenu` says.\n\nIt holds links, not tabs: every item is a tab stop, and Enter follows it. The arrow keys\nmove through what is shown, Home and End go to the first and last item, the arrow toward the\nend of the line opens an item or steps into it and the other one closes it or steps out, and\na letter goes to the next item that begins with it. As a dialog it\nkeeps the focus inside, closes with Escape, with a click beside it or when an item is\nchosen, and gives the focus back to the button that opened it.\n\nItems may come from a content system. They are text and never HTML; a link is followed only\nfor http, https, mailto, tel and the page's own protocol.",
+    "slots": [
+      {
+        "name": "footer",
+        "description": "Content below the items"
+      },
+      {
+        "name": "header",
+        "description": "Content above the items"
+      },
+      {
+        "name": "icon-{id}",
+        "description": "Any element as the icon of the item with that id, in place of its `icon`"
+      }
+    ],
+    "notes": [
+      "`items` is a list of at most 200 objects `{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`, counted on all levels together. `icon` is text: SVG path data for a 24 by 24 box (`M4 11l8-7 8 7`), an emoji or one or two characters. `placement` is `start` or `end` (the bottom of the menu). Neighbors with the same `group` stand under it as a heading.",
+      "`children` is a list of at most 50 items of the same shape, without `group` and `placement`; a menu has at most 3 levels. They open in place below their item. `defaultExpanded` shows them from the start, `expandedIds` lists the ids of the items that are open, and the items above `current` open by themselves. An item with children opens and closes when it is used and is not reported by `ae-sidenav-select`.",
+      "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
     ]
   },
   {

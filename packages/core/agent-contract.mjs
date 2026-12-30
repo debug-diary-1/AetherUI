@@ -56,6 +56,14 @@ export const limits = {
   maxOffset: 10_000,
   /** Pixels `ae-treeview` indents each level. */
   maxIndentSize: 1000,
+  /** Entries of `ae-sidenav` on all levels together: more than anyone reads in a menu. */
+  maxSidenavItems: 200,
+  /** Levels of `ae-sidenav` entries: an item, its children, and theirs. The element reads no more. */
+  maxSidenavDepth: 3,
+  /** Children of one `ae-sidenav` entry. */
+  maxSidenavChildren: 50,
+  /** Characters in the icon of an `ae-sidenav` entry: the path data of a detailed icon. */
+  maxIconLength: 4000,
   /** Files `ae-file-picker` may be told to hold (`maxFiles`). */
   maxFileCount: 10_000,
 };
@@ -135,6 +143,64 @@ const treeNodeAt = (level) =>
       ? { children: { type: 'array', maxItems: limits.maxOptions, items: treeNodeAt(level + 1) } }
       : {}),
   });
+
+/**
+ * An entry of `ae-sidenav`. The object is closed, because the element reads more than a document
+ * may set. An icon is text only: the element also takes an image address, and a page must not
+ * fetch an address a model wrote.
+ */
+const linkReason =
+  'A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.';
+/** Written out level by level: the schema has no recursion, and the last level has no children. */
+const panelReason =
+  'Panels beside the menu are a feature the page loads; in a document the children of an item open in place.';
+const sidenavItemAt = (level) => ({
+  type: 'object',
+  required: ['id', 'label'],
+  properties: {
+    // Text, as the element reads it, and used once in the whole menu.
+    id: {
+      type: 'string',
+      minLength: 1,
+      maxLength: limits.maxOptionIdLength,
+      'x-defines': 'sidenav-item',
+    },
+    label,
+    icon: { type: 'string', maxLength: limits.maxIconLength },
+    badge: { type: ['string', 'number'], maxLength: limits.maxOptionIdLength },
+    disabled: flag,
+    // The first level only: the element does not read them below it.
+    ...(level === 1 ? { group: label, placement: { type: 'string', enum: ['start', 'end'] } } : {}),
+    ...(level < limits.maxSidenavDepth
+      ? {
+          defaultExpanded: flag,
+          children: {
+            type: 'array',
+            maxItems: limits.maxSidenavChildren,
+            items: sidenavItemAt(level + 1),
+          },
+        }
+      : {}),
+  },
+  additionalProperties: false,
+  'x-refusedKeys': {
+    href: linkReason,
+    target: linkReason,
+    display: panelReason,
+    ...(level === 1
+      ? {}
+      : {
+          group: 'Only an item of the first level has a `group`.',
+          placement: 'Only an item of the first level has a `placement`.',
+        }),
+    ...(level < limits.maxSidenavDepth
+      ? {}
+      : {
+          children: `A menu has at most ${limits.maxSidenavDepth} levels; this item is on the last one.`,
+          defaultExpanded: 'An item of the last level has no children to show.',
+        }),
+  },
+});
 
 const listNotes = (name, shape) => [
   `\`${name}\` is a list of at most ${limits.maxOptions.toLocaleString('en-US')} entries: ${shape}. Text is text: a number, null, a list or an object where text is expected is rejected (\`invalid-property\`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.`,
@@ -311,6 +377,61 @@ export default [
           'ae-file-picker-change': 'receipts-chosen',
           'ae-file-picker-reject': 'receipts-rejected',
         },
+      },
+    },
+  },
+  {
+    tagName: 'ae-sidenav',
+    limits,
+    properties: {
+      items: {
+        type: 'array',
+        maxItems: limits.maxSidenavItems,
+        items: sidenavItemAt(1),
+        'x-maxObjects': limits.maxSidenavItems,
+      },
+      expandedIds: { type: 'array', maxItems: limits.maxSidenavItems, items: id },
+    },
+    hostOnly: {
+      icons:
+        'Named icons belong to the page; write path data or an emoji in the `icon` of an item.',
+      breakpoint:
+        'The width at which the menu moves over the page belongs to the layout of the page.',
+      submenu: panelReason,
+      flyoutThreshold: panelReason,
+      hoverOpenDelay: panelReason,
+      hoverCloseDelay: panelReason,
+      noHover: panelReason,
+    },
+    notes: [
+      `\`items\` is a list of at most ${limits.maxSidenavItems} objects \`{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }\`, counted on all levels together. \`icon\` is text: SVG path data for a 24 by 24 box (\`M4 11l8-7 8 7\`), an emoji or one or two characters. \`placement\` is \`start\` or \`end\` (the bottom of the menu). Neighbors with the same \`group\` stand under it as a heading.`,
+      `\`children\` is a list of at most ${limits.maxSidenavChildren} items of the same shape, without \`group\` and \`placement\`; a menu has at most ${limits.maxSidenavDepth} levels. They open in place below their item. \`defaultExpanded\` shows them from the start, \`expandedIds\` lists the ids of the items that are open, and the items above \`current\` open by themselves. An item with children opens and closes when it is used and is not reported by \`ae-sidenav-select\`.`,
+      linkReason,
+    ],
+    example: {
+      version: '1',
+      root: {
+        component: 'ae-sidenav',
+        id: 'main-menu',
+        props: {
+          label: 'Main',
+          current: 'home',
+          items: [
+            { id: 'home', label: 'Home', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
+            {
+              id: 'inbox',
+              label: 'Inbox',
+              icon: '✉',
+              badge: 3,
+              children: [
+                { id: 'unread', label: 'Unread', badge: 3 },
+                { id: 'archive', label: 'Archive' },
+              ],
+            },
+            { id: 'help', label: 'Help', icon: '?', placement: 'end' },
+          ],
+        },
+        actions: { 'ae-sidenav-select': 'open-page' },
       },
     },
   },

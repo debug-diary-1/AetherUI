@@ -162,6 +162,7 @@
             "ae-radio",
             "ae-radio-group",
             "ae-select",
+            "ae-sidenav",
             "ae-spinner",
             "ae-switch",
             "ae-tab",
@@ -818,6 +819,28 @@
               },
               "actions": {
                 "$ref": "#/$defs/ae-select.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-sidenav"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-sidenav.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-sidenav.actions"
               }
             }
           }
@@ -13214,6 +13237,213 @@
       "additionalProperties": false,
       "properties": {
         "ae-select-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-sidenav.props": {
+      "description": "Properties a document may set on <ae-sidenav>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "collapsed": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "expandedIds": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-defines": "sidenav-item"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "badge": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "end"
+                ]
+              },
+              "defaultExpanded": {
+                "type": "boolean"
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-defines": "sidenav-item"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "icon": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "badge": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 200
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "defaultExpanded": {
+                      "type": "boolean"
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-defines": "sidenav-item"
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "icon": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "badge": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 200
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "x-refusedKeys": {
+                          "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                          "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                          "group": "Only an item of the first level has a `group`.",
+                          "placement": "Only an item of the first level has a `placement`.",
+                          "children": "A menu has at most 3 levels; this item is on the last one.",
+                          "defaultExpanded": "An item of the last level has no children to show."
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-refusedKeys": {
+                    "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+                    "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                    "group": "Only an item of the first level has a `group`.",
+                    "placement": "Only an item of the first level has a `placement`."
+                  }
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-refusedKeys": {
+              "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+              "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+            }
+          },
+          "x-maxObjects": 200
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "singleExpand": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-sidenav.actions": {
+      "description": "Events of <ae-sidenav> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-sidenav-expand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-sidenav-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-sidenav-toggle": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200

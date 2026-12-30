@@ -124,6 +124,16 @@
       "import": "./dist/file-picker/index.js",
       "require": "./dist/file-picker/index.js"
     },
+    "./sidenav": {
+      "types": "./dist/sidenav/index.d.ts",
+      "import": "./dist/sidenav/index.js",
+      "require": "./dist/sidenav/index.js"
+    },
+    "./sidenav/flyout": {
+      "types": "./dist/sidenav/flyout/index.d.ts",
+      "import": "./dist/sidenav/flyout/index.js",
+      "require": "./dist/sidenav/flyout/index.js"
+    },
     "./badge": {
       "types": "./dist/badge/index.d.ts",
       "import": "./dist/badge/index.js",
