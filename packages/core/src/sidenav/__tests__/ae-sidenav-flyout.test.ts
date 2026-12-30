@@ -368,4 +368,72 @@ describe('ae-sidenav flyout', () => {
     await el.updateComplete;
     expect(panel(el)).not.to.equal(null);
   });
+
+  describe('on the way to the open panel', () => {
+    const moveTo = (el: AeSidenav, node: Element, x: number, y: number, type = 'pointermove') =>
+      node.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          composed: true,
+          pointerType: 'mouse',
+          clientX: x,
+          clientY: y,
+        }),
+      );
+    const opened = async () => {
+      const el = await menu({ collapsed: true });
+      point(item(el, 'Orders'), 'pointerover');
+      await aTimeout(40);
+      await el.updateComplete;
+      expect(panelLabels(el)).to.include('All orders');
+      return el;
+    };
+
+    it('an item the pointer crosses does not take the panel at once', async () => {
+      const el = await opened();
+      const from = item(el, 'Orders').getBoundingClientRect();
+      const to = panel(el)!.getBoundingClientRect();
+      const over = item(el, 'Reports');
+      const target = over.getBoundingClientRect();
+      // From the middle of the item toward the lower part of its panel, across the next item.
+      const start: [number, number] = [from.left + from.width / 2, from.top + from.height / 2];
+      const end: [number, number] = [to.left + 4, to.bottom - 2];
+      const at = (part: number): [number, number] => [
+        start[0] + (end[0] - start[0]) * part,
+        start[1] + (end[1] - start[1]) * part,
+      ];
+      moveTo(el, item(el, 'Orders'), ...start);
+      moveTo(el, item(el, 'Orders'), ...at(0.3));
+      const [x, y] = at(0.6);
+      moveTo(el, over, x, Math.max(y, target.top + 1), 'pointerover');
+      await aTimeout(30);
+      await el.updateComplete;
+      expect(panelLabels(el), 'after the opening delay').to.include('All orders');
+      // The pointer stayed on the item, so after the longer delay it gets its panel.
+      await aTimeout(40);
+      await el.updateComplete;
+      expect(panelLabels(el), 'after the closing delay').to.deep.equal(['Reports', 'Sales']);
+    });
+
+    it('an item the pointer moves to along the menu takes the panel after the opening delay', async () => {
+      const el = await opened();
+      const from = item(el, 'Orders').getBoundingClientRect();
+      const over = item(el, 'Reports');
+      const target = over.getBoundingClientRect();
+      const x = from.left + from.width / 2;
+      moveTo(el, item(el, 'Orders'), x, from.top + 2);
+      moveTo(el, item(el, 'Orders'), x, from.bottom - 2);
+      moveTo(el, over, x, target.top + target.height / 2, 'pointerover');
+      await aTimeout(30);
+      await el.updateComplete;
+      expect(panelLabels(el)).to.deep.equal(['Reports', 'Sales']);
+    });
+  });
+
+  it('a section that opens moves into place unless motion is reduced', async () => {
+    const el = await menu({ expandedIds: ['orders'] });
+    const list = root(el).querySelector('.sub')!;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    expect(getComputedStyle(list).animationName).to.equal(reduced ? 'none' : 'open');
+  });
 });

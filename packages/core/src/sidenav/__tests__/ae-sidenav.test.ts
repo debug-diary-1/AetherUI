@@ -729,4 +729,64 @@ describe('ae-sidenav layout', () => {
     expect(inView('i2')).to.equal(true);
     expect(window.scrollY).to.equal(0);
   });
+
+  describe('with 500 items', () => {
+    // 25 sections of 19 items each, all open: 500 rows on the page.
+    const sections: SidenavItem[] = Array.from({ length: 25 }, (_, section) => ({
+      id: `s${section}`,
+      label: `Section ${section}`,
+      children: Array.from({ length: 19 }, (_, index) => ({
+        id: `s${section}-${index}`,
+        label: `Page ${section}.${index}`,
+        href: `#s${section}-${index}`,
+      })),
+    }));
+
+    it('shows them all, in one frame of work', async () => {
+      const el = document.createElement('ae-sidenav') as AeSidenav;
+      el.breakpoint = '1px';
+      el.items = sections;
+      el.expandedIds = sections.map((section) => section.id);
+      // The best of five runs: one slow run on a busy machine says nothing about the element.
+      let best = Infinity;
+      for (let run = 0; run < 5; run += 1) {
+        const started = performance.now();
+        document.body.append(el);
+        await el.updateComplete;
+        void el.offsetHeight;
+        best = Math.min(best, performance.now() - started);
+        if (run < 4) el.remove();
+      }
+      expect(el.shadowRoot!.querySelectorAll('nav .item').length).to.equal(500);
+      console.log(`[sidenav perf] first render of 500 items: ${best.toFixed(1)} ms`);
+      expect(best).to.be.below(50);
+      el.remove();
+    });
+
+    it('moves through them with the keyboard and marks the open page', async () => {
+      const el = await fixture<AeSidenav>(
+        html`<ae-sidenav
+          .items=${sections}
+          .expandedIds=${['s24']}
+          current="s24-18"
+          breakpoint="1px"
+        ></ae-sidenav>`,
+      );
+      const rows = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>('nav .item')];
+      expect(rows().length).to.equal(25 + 19);
+      rows()[0]!.focus();
+      rows()[0]!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'End',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      await el.updateComplete;
+      const last = el.shadowRoot!.activeElement as HTMLElement;
+      expect(last.dataset.id).to.equal('s24-18');
+      expect(last.getAttribute('aria-current')).to.equal('page');
+    });
+  });
 });

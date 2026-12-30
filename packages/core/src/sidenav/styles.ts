@@ -357,6 +357,11 @@ export const sidenavStyles = css`
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    /* A section that opens moves into place; one that closes leaves at once. */
+    .sub {
+      animation: open var(--ae-sidenav-transition, 160ms) ease-out;
+    }
+
     dialog[open] {
       animation: slide-in var(--ae-sidenav-transition, 160ms) ease-out;
     }
@@ -368,6 +373,13 @@ export const sidenavStyles = css`
 
     :host([side='end']) dialog[open]:dir(rtl) {
       animation-name: slide-in;
+    }
+  }
+
+  /* No fade: text that is half shown fails a contrast check while it moves. */
+  @keyframes open {
+    from {
+      transform: translateY(-0.5rem);
     }
   }
 
