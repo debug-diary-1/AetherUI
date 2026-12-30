@@ -11232,7 +11232,7 @@ export const componentCatalog = [
       },
       {
         "name": "ae-sidenav-toggle",
-        "type": "CustomEvent<{expanded: boolean, overlay: boolean}>"
+        "type": "CustomEvent<{expanded: boolean, overlay: boolean, peek: boolean}>"
       }
     ],
     "hostOnly": {
@@ -11242,7 +11242,8 @@ export const componentCatalog = [
       "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
       "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
       "hoverCloseDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
-      "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+      "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+      "expandOnHover": "Showing the names while the pointer is in the menu is a feature the page loads."
     }
   },
   {

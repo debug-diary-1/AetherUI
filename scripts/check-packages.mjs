@@ -87,7 +87,7 @@ for (const directory of packageDirectories) {
     }
     return seen;
   };
-  const parts = ['flyout'];
+  const parts = ['flyout', 'hover'];
   for (const part of parts) {
     if (!existsSync(resolve(dist, 'sidenav', part, 'index.js')))
       failures.push(`@aetherui-kit/core: missing dist/sidenav/${part}/index.js`);
@@ -103,8 +103,10 @@ for (const directory of packageDirectories) {
   const size = (files) =>
     gzipSync(Buffer.concat([...files].sort().map((file) => readFileSync(file)))).length;
   const base = reach('sidenav/index.js');
+  const added = (part) =>
+    new Set([...reach(`sidenav/${part}/index.js`)].filter((file) => !base.has(file)));
   const budgets = [
-    ['sidenav', base, 8_500],
+    ['sidenav', base, 9_300],
     [
       'sidenav/flyout',
       new Set([...reach('sidenav/flyout/index.js')].filter((f) => !base.has(f))),

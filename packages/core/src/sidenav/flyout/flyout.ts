@@ -2,10 +2,9 @@ import { html, nothing } from 'lit';
 import type { SidenavHost, SidenavPart } from '../features';
 import type { SidenavItem } from '../item';
 import { timerDelay } from '../../internal/timer-delay';
+import { placeBeside, showOnTop } from '../_shared/place';
 
 const PANEL = 'flyout';
-/** Space kept between a panel and the edge of the window, in pixels. */
-const EDGE = 8;
 
 /**
  * Shows the children of an item of the first level in a panel beside it: always with icons
@@ -185,42 +184,13 @@ export class SidenavFlyout implements SidenavPart {
   hostUpdated(): void {
     const panel = this.panel;
     if (!panel || this.openId === undefined) return;
-    // The top layer: above the page and not cut off by a parent that hides what overflows.
-    if (typeof panel.showPopover === 'function' && !panel.matches(':popover-open')) {
-      panel.showPopover();
-    }
-    this.place(panel);
+    const row = this.host.rowOf(this.openId);
+    showOnTop(panel);
+    if (row) placeBeside(panel, this.host, row);
     if (this.focusInside) {
       this.focusInside = false;
       panel.querySelector<HTMLElement>('.item:not(:disabled)')?.focus();
     }
-  }
-
-  /** Beside the menu on the side away from it, at the height of the item, inside the window. */
-  private place(panel: HTMLElement): void {
-    const row = this.host.rowOf(this.openId!);
-    const menu = this.host.renderRoot.querySelector('nav');
-    if (!row || !menu) return;
-    const item = row.getBoundingClientRect();
-    const beside = menu.getBoundingClientRect();
-    // The space beside the panel is its margin, so the browser resolves the length.
-    const gap = parseFloat(getComputedStyle(panel).marginInlineStart) || 0;
-    const { offsetWidth: width, offsetHeight: height } = panel;
-    const after = beside.right;
-    const before = beside.left - width - 2 * gap;
-    const fitsAfter = after + width + gap <= window.innerWidth - EDGE;
-    const fitsBefore = before >= EDGE;
-    const preferAfter = !this.host.matches(':dir(rtl)');
-    const left = preferAfter
-      ? fitsAfter || !fitsBefore
-        ? after
-        : before
-      : fitsBefore || !fitsAfter
-        ? before
-        : after;
-    const top = Math.max(EDGE, Math.min(item.top, window.innerHeight - height - EDGE));
-    // Set through the style object, which a strict content security policy allows.
-    panel.style.setProperty('inset', `${Math.round(top)}px auto auto ${Math.round(left)}px`);
   }
 
   render(): unknown {
