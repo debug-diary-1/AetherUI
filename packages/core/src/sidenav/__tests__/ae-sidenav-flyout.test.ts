@@ -283,6 +283,18 @@ describe('ae-sidenav flyout', () => {
     expect(focused(el)).to.equal('Orders');
   });
 
+  it('shows an item that asks for a wide panel in an ordinary one, without that feature', async () => {
+    const el = await menu({
+      items: [
+        { id: 'catalog', label: 'Catalog', display: 'mega', children: [{ id: 'a', label: 'A' }] },
+      ],
+    });
+    item(el, 'Catalog').click();
+    await el.updateComplete;
+    expect(panel(el)!.matches(':popover-open')).to.equal(true);
+    expect(panelLabels(el)).to.deep.equal(['A']);
+  });
+
   it('does not open for an item that is disabled, or when hover was turned off meanwhile', async () => {
     const items = ITEMS.map((entry) =>
       entry.id === 'orders' ? { ...entry, disabled: true } : entry,

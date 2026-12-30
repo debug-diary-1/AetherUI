@@ -11184,6 +11184,9 @@ export const componentCatalog = [
                           "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                           "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                           "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                          "columns": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                          "filter": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                          "filterTexts": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                           "group": "Only an item of the first level has a `group`.",
                           "placement": "Only an item of the first level has a `placement`.",
                           "children": "A menu has at most 3 levels; this item is on the last one.",
@@ -11197,6 +11200,9 @@ export const componentCatalog = [
                     "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                     "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                     "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                    "columns": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                    "filter": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                    "filterTexts": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                     "group": "Only an item of the first level has a `group`.",
                     "placement": "Only an item of the first level has a `placement`."
                   }
@@ -11207,7 +11213,10 @@ export const componentCatalog = [
             "x-refusedKeys": {
               "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
               "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
-              "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+              "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+              "columns": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+              "filter": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+              "filterTexts": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
             }
           },
           "x-maxObjects": 200

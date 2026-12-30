@@ -139,6 +139,11 @@
       "import": "./dist/sidenav/hover/index.js",
       "require": "./dist/sidenav/hover/index.js"
     },
+    "./sidenav/mega": {
+      "types": "./dist/sidenav/mega/index.d.ts",
+      "import": "./dist/sidenav/mega/index.js",
+      "require": "./dist/sidenav/mega/index.js"
+    },
     "./sidenav/routing": {
       "types": "./dist/sidenav/routing/index.d.ts",
       "import": "./dist/sidenav/routing/index.js",

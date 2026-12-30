@@ -26,9 +26,20 @@ export interface SidenavItem {
   defaultExpanded?: boolean;
   /**
    * Where the children of an item of the first level are shown: below it, or in a panel beside
-   * it. A panel needs the flyout feature (`@aetherui-kit/core/sidenav/flyout`).
+   * it. A panel needs the flyout feature (`@aetherui-kit/core/sidenav/flyout`). `mega` is a wide
+   * panel with a column for each child that has children; it needs
+   * `@aetherui-kit/core/sidenav/mega`, and is an ordinary panel without it.
    */
-  display?: 'inline' | 'flyout';
+  display?: 'inline' | 'flyout' | 'mega';
+  /** Columns of a `mega` panel, 1 to 4. Without it, one for each section, up to four. */
+  columns?: 1 | 2 | 3 | 4;
+  /** Shows a box in a `mega` panel that narrows its links as the user types. */
+  filter?: boolean;
+  /**
+   * Texts of that box: its name, what is shown when nothing matches, and what a screen reader
+   * hears after typing, where `{count}` stands for the number of links left.
+   */
+  filterTexts?: { label?: string; empty?: string; count?: string };
 }
 
 /** Levels of entries: an item, its children, and theirs. */

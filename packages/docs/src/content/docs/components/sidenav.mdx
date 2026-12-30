@@ -142,6 +142,53 @@ Without the import, an item that asks for a panel opens in place and the console
 | `--ae-sidenav-flyout-padding` | Space around its items |
 | `--ae-sidenav-flyout-bg`, `-border`, `-border-radius`, `-shadow` | Its look |
 
+## A Wide Panel for a Big Menu
+
+A section with dozens of links reads better in columns than in one long list. That is a second feature, which brings the panel feature with it:
+
+```js
+import '@aetherui-kit/core/sidenav';
+import '@aetherui-kit/core/sidenav/mega'; // under 3 KB gzip on top of the panel feature
+```
+
+An item of the first level with `"display": "mega"` then opens a wide panel, with names shown or with icons only:
+
+```json
+{
+  "id": "catalog",
+  "label": "Catalog",
+  "display": "mega",
+  "filter": true,
+  "children": [
+    { "id": "overview", "label": "Overview", "href": "/catalog" },
+    {
+      "id": "products",
+      "label": "Products",
+      "children": [
+        { "id": "all", "label": "All products", "href": "/products" },
+        { "id": "bundles", "label": "Bundles", "href": "/bundles" }
+      ]
+    },
+    { "id": "prices", "label": "Prices", "children": [{ "id": "lists", "label": "Price lists", "href": "/prices" }] }
+  ]
+}
+```
+
+- **Columns:** each child that has children is a column under its name. Children without children stand in a first column without a name. A column that is a link itself has that link as its first entry.
+- **How many:** one for each column, up to four, or the number in `"columns"` (1 to 4). Where the window beside the menu has room for fewer, the rest wrap below, and the panel scrolls when it is taller than the window.
+- **Filter:** `"filter": true` shows a box at the top. Typing keeps the links whose name holds the text, and all of a column whose own name holds it. A screen reader hears how many are left. `"filterTexts": { "label", "empty", "count" }` replaces the three texts; `{count}` in `count` stands for the number.
+- **Keyboard:** the arrow key toward the panel opens it, on the box where there is one. Down from the box goes to the first link and up from the first link goes back. Up and down step through the links, left and right go to the column beside at the same height, and left from the first column closes the panel. Escape empties the box first and closes the panel the next time.
+- **Under the columns:** an element with `slot="flyout-footer-{id}"` is shown below them, for a link such as "Everything in the catalog".
+
+It opens and closes as a panel does, and only one panel is open at a time. On a narrow window the children open in place. Without the import, such an item gets an ordinary panel.
+
+| Property | Sets |
+|----------|------|
+| `--ae-sidenav-mega-column-width` | Width of a column (default 13rem) |
+| `--ae-sidenav-mega-gap` | Space between columns (default 1.5rem) |
+| `--ae-sidenav-mega-padding` | Space around the content (default 1rem) |
+| `--ae-sidenav-mega-filter-border`, `-border-radius` | The box |
+
 ## In the Page
 
 The element is a block the page lays out, for example as a column of a grid or flex row. It is as tall as its container, and scrolls by itself when the items do not fit. When `current` changes, the menu scrolls that item into view; the page does not move.
@@ -366,6 +413,7 @@ Everything you see is a CSS custom property.
 |------|-------------|
 | `header`, `footer` | Content above and below the items |
 | `icon-{id}` | Any element as the icon of that item |
+| `flyout-footer-{id}` | Content under the columns of the wide panel of that item |
 
 ### CSS Parts
 

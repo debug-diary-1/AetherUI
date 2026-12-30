@@ -3341,6 +3341,9 @@
                             "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                             "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                             "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                            "columns": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                            "filter": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                            "filterTexts": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                             "group": "Only an item of the first level has a `group`.",
                             "placement": "Only an item of the first level has a `placement`.",
                             "children": "A menu has at most 3 levels; this item is on the last one.",
@@ -3354,6 +3357,9 @@
                       "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                       "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                       "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                      "columns": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                      "filter": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                      "filterTexts": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
                       "group": "Only an item of the first level has a `group`.",
                       "placement": "Only an item of the first level has a `placement`."
                     }
@@ -3364,7 +3370,10 @@
               "x-refusedKeys": {
                 "href": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
                 "target": "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
-                "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+                "display": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                "columns": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                "filter": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+                "filterTexts": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
               }
             },
             "x-maxObjects": 200
@@ -3430,6 +3439,10 @@
       ],
       "slots": [
         {
+          "name": "flyout-footer-{id}",
+          "description": "Content under the columns of the wide panel of that item (mega feature)"
+        },
+        {
           "name": "footer",
           "description": "Content below the items"
         },
@@ -3490,6 +3503,30 @@
         {
           "name": "list",
           "description": "A list of items"
+        },
+        {
+          "name": "mega",
+          "description": "A wide panel (in addition to `flyout`; mega feature)"
+        },
+        {
+          "name": "mega-body",
+          "description": "The columns of a wide panel (mega feature)"
+        },
+        {
+          "name": "mega-column",
+          "description": "One column (mega feature)"
+        },
+        {
+          "name": "mega-empty",
+          "description": "What a wide panel says when no link matches (mega feature)"
+        },
+        {
+          "name": "mega-filter",
+          "description": "The box that narrows the links of a wide panel (mega feature)"
+        },
+        {
+          "name": "mega-heading",
+          "description": "The name above a column (mega feature)"
         },
         {
           "name": "sublist",
@@ -3652,6 +3689,26 @@
         {
           "name": "--ae-sidenav-item-padding-compact",
           "description": "Space left and right of an item with `density=\"compact\"` (default: 1rem)"
+        },
+        {
+          "name": "--ae-sidenav-mega-column-width",
+          "description": "Width of a column of a wide panel (default: 13rem)"
+        },
+        {
+          "name": "--ae-sidenav-mega-filter-border",
+          "description": "Line around its box"
+        },
+        {
+          "name": "--ae-sidenav-mega-filter-border-radius",
+          "description": "Rounding of its box"
+        },
+        {
+          "name": "--ae-sidenav-mega-gap",
+          "description": "Space between its columns (default: 1.5rem)"
+        },
+        {
+          "name": "--ae-sidenav-mega-padding",
+          "description": "Space around its content (default: 1rem)"
         },
         {
           "name": "--ae-sidenav-padding",

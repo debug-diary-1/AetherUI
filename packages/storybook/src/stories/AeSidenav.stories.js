@@ -3,6 +3,7 @@ import { expect, userEvent } from 'storybook/test';
 // Panels beside the menu are a feature a page loads by name.
 import '@aetherui-kit/core/sidenav/flyout';
 import '@aetherui-kit/core/sidenav/hover';
+import '@aetherui-kit/core/sidenav/mega';
 
 const ITEMS = [
   { id: 'home', label: 'Home', href: '#home', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
@@ -134,6 +135,122 @@ export const IconsOnlyWithPanels = {
     const panel = nav.shadowRoot.querySelector('[part="flyout"]');
     expect(panel.textContent).toContain('Returns');
     expect(nav.collapsed).toBe(true);
+  },
+};
+
+const column = (id, label, names) => ({
+  id,
+  label,
+  children: names.map((name, index) => ({
+    id: `${id}-${index}`,
+    label: name,
+    href: `#${id}-${index}`,
+  })),
+});
+
+const BIG = [
+  { id: 'home', label: 'Home', href: '#home', icon: 'bars' },
+  {
+    id: 'catalog',
+    label: 'Catalog',
+    icon: 'bars',
+    display: 'mega',
+    filter: true,
+    children: [
+      column('products', 'Products', [
+        'All products',
+        'Bundles',
+        'Gift cards',
+        'Collections',
+        'Variants',
+        'Reviews',
+        'Drafts',
+        'Archived',
+        'Imports',
+        'Tags',
+        'Vendors',
+        'Types',
+      ]),
+      column('stock', 'Stock', [
+        'Levels',
+        'Transfers',
+        'Locations',
+        'Counts',
+        'Adjustments',
+        'Purchase orders',
+        'Suppliers',
+        'Receiving',
+        'Returns to supplier',
+        'Low stock',
+        'Reservations',
+        'History',
+      ]),
+      column('prices', 'Prices', [
+        'Price lists',
+        'Discounts',
+        'Taxes',
+        'Currencies',
+        'Rounding',
+        'Customer groups',
+        'Volume prices',
+        'Schedules',
+        'Coupons',
+        'Automatic discounts',
+        'Duties',
+        'Margins',
+      ]),
+      column('media', 'Media', [
+        'Images',
+        'Videos',
+        '3D models',
+        'Documents',
+        'Alt texts',
+        'Folders',
+        'Unused',
+        'Uploads',
+        'Sources',
+        'Rights',
+        'Presets',
+        'Watermarks',
+      ]),
+      column('settings', 'Settings', [
+        'Attributes',
+        'Units',
+        'Barcodes',
+        'Channels',
+        'Markets',
+        'Languages',
+        'Feeds',
+        'Rules',
+        'Approvals',
+        'Exports',
+        'Webhooks',
+        'Logs',
+      ]),
+    ],
+  },
+  { id: 'orders', label: 'Orders', href: '#orders', icon: 'bars' },
+];
+
+/** Sixty links in five columns, with a box that narrows them. */
+export const BigMenu = {
+  args: { items: BIG, current: 'home' },
+  render,
+  play: async ({ canvasElement }) => {
+    const nav = canvasElement.querySelector('ae-sidenav');
+    await nav.updateComplete;
+    const catalog = [...nav.shadowRoot.querySelectorAll('nav .item')].find((node) =>
+      node.textContent.includes('Catalog'),
+    );
+    await userEvent.click(catalog);
+    await nav.updateComplete;
+    const panel = nav.shadowRoot.querySelector('#mega');
+    expect(panel.querySelectorAll('.mega-column').length).toBe(5);
+    await userEvent.type(panel.querySelector('.mega-filter'), 'tax');
+    await nav.updateComplete;
+    expect([...panel.querySelectorAll('.item')].map((node) => node.textContent.trim())).toEqual([
+      'Taxes',
+    ]);
   },
 };
 
