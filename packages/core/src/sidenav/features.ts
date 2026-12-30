@@ -12,6 +12,10 @@ export interface SidenavHost extends ReactiveControllerHost, HTMLElement {
   hoverOpenDelay: number;
   hoverCloseDelay: number;
   noHover: boolean;
+  expandOnHover: boolean;
+  /** Whether the names are shown over the page for now, because the pointer or the focus is in the menu. */
+  peeking: boolean;
+  collapsed: boolean;
   readonly renderRoot: HTMLElement | DocumentFragment;
   /** The entry with this id, as the menu read it. */
   itemOf(id: string | undefined): SidenavItem | undefined;

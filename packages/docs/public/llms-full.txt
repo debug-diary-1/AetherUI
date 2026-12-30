@@ -1433,7 +1433,7 @@ Properties:
 Events:
 - `ae-sidenav-expand` (CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>): The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`
 - `ae-sidenav-select` (CustomEvent<{id: string, item: SidenavItem}>): An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
-- `ae-sidenav-toggle` (CustomEvent<{expanded: boolean, overlay: boolean}>): The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint
+- `ae-sidenav-toggle` (CustomEvent<{expanded: boolean, overlay: boolean, peek: boolean}>): The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint. `peek` says the names are shown only while the pointer or the focus is in the menu, which is not the user's choice to remember
 
 Slots:
 - `footer`: Content below the items
@@ -1454,6 +1454,7 @@ CSS parts:
 - `label`: The name of an item
 - `list`: A list of items
 - `sublist`: The list of an item's children (in addition to `list`)
+- `tip`: The name of an item beside it, with icons only (hover feature)
 - `toggle`: The button that shows the children of an item that is a link
 - `within`: A closed item that holds the open one (in addition to `item`)
 

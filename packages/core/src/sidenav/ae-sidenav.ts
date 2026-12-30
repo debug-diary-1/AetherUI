@@ -68,6 +68,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @property {number} hoverOpenDelay - Milliseconds the pointer rests on an item before its panel opens (default: 150)
  * @property {number} hoverCloseDelay - Milliseconds after the pointer has left before the panel closes (default: 300)
  * @property {boolean} noHover - Panels open with a click or the keyboard only
+ * @property {boolean} expandOnHover - With icons only, the names are shown over the page while the pointer or the focus is in the menu. Needs the hover feature
  * @property {Record<string, SidenavIcon>} icons - Icons by name, for items that say `icon: 'home'`
  * @property {string} current - Id of the item that is open
  * @property {boolean} collapsed - Show icons only (on a wide window)
@@ -76,7 +77,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @property {string} label - Accessible name of the navigation
  *
  * @fires {CustomEvent<{id: string, item: SidenavItem}>} ae-sidenav-select - An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
- * @fires {CustomEvent<{expanded: boolean, overlay: boolean}>} ae-sidenav-toggle - The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint
+ * @fires {CustomEvent<{expanded: boolean, overlay: boolean, peek: boolean}>} ae-sidenav-toggle - The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint. `peek` says the names are shown only while the pointer or the focus is in the menu, which is not the user's choice to remember
  *
  * @fires {CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>} ae-sidenav-expand - The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`
  *
@@ -94,6 +95,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @csspart sublist - The list of an item's children (in addition to `list`)
  * @csspart toggle - The button that shows the children of an item that is a link
  * @csspart chevron - The arrow of an item that holds others
+ * @csspart tip - The name of an item beside it, with icons only (hover feature)
  * @csspart flyout - The panel beside an item (flyout feature)
  * @csspart flyout-heading - The name of the item at the top of its panel (flyout feature)
  * @csspart icon - The box around an icon
@@ -125,6 +127,10 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @cssproperty --ae-sidenav-item-focus-ring - Focus outline color
  * @cssproperty --ae-sidenav-indent - How far each level below the first is moved in (default: 1.5rem)
  * @cssproperty --ae-sidenav-chevron-size - Width and height of the arrow (default: 1rem)
+ * @cssproperty --ae-sidenav-tip-bg - Background of the name beside an item
+ * @cssproperty --ae-sidenav-tip-color - Its text color
+ * @cssproperty --ae-sidenav-tip-border-radius - Its rounding
+ * @cssproperty --ae-sidenav-peek-z-index - Stacking of the menu while its names are shown over the page (default: 10)
  * @cssproperty --ae-sidenav-flyout-width - Width of a panel (default: 15rem)
  * @cssproperty --ae-sidenav-flyout-gap - Space between the menu and a panel (default: 0.25rem)
  * @cssproperty --ae-sidenav-flyout-padding - Space around the items of a panel (default: 0.5rem 0)
@@ -186,6 +192,9 @@ export class AeSidenav extends LitElement implements SidenavHost {
   @property({ type: Boolean, attribute: 'no-hover' })
   accessor noHover = false;
 
+  @property({ type: Boolean, attribute: 'expand-on-hover' })
+  accessor expandOnHover = false;
+
   @property({ type: Boolean, reflect: true })
   accessor collapsed = false;
 
@@ -221,6 +230,19 @@ export class AeSidenav extends LitElement implements SidenavHost {
   /** The item to give the focus once it is drawn. */
   private focusNext?: string;
 
+  private isPeeking = false;
+
+  /** @internal Set by the hover feature while the pointer or the focus is in the menu. */
+  get peeking(): boolean {
+    return this.isPeeking;
+  }
+
+  set peeking(value: boolean) {
+    if (this.isPeeking === value) return;
+    this.isPeeking = value;
+    this.requestUpdate();
+  }
+
   /** Whether the menu is shown over the page, because the window is narrow. */
   get overlay(): boolean {
     return this.media?.matches ?? false;
@@ -228,7 +250,7 @@ export class AeSidenav extends LitElement implements SidenavHost {
 
   /** Whether the names can be read: open over the page, or not collapsed beside it. */
   get expanded(): boolean {
-    return this.overlay ? this.open : !this.collapsed;
+    return this.overlay ? this.open : !this.collapsed || this.isPeeking;
   }
 
   /** What the page's menu button does: opens or closes it, or switches to icons only and back. */
@@ -355,12 +377,13 @@ export class AeSidenav extends LitElement implements SidenavHost {
 
   protected updated(): void {
     this.toggleAttribute('overlay', this.overlay);
+    this.toggleAttribute('peek', this.isPeeking);
     // The browser's dialog keeps the focus inside, handles Escape and returns the focus.
     if (this.dialog && this.isConnected && this.dialog.open !== this.open) {
       if (this.open) this.dialog.showModal();
       else this.dialog.close();
     }
-    const detail = { expanded: this.expanded, overlay: this.overlay };
+    const detail = { expanded: this.expanded, overlay: this.overlay, peek: this.isPeeking };
     const state = JSON.stringify(detail);
     if (this.told !== undefined && this.told !== state) {
       this.dispatchEvent(
@@ -376,12 +399,16 @@ export class AeSidenav extends LitElement implements SidenavHost {
 
   /** @internal Icons only, beside the page. */
   get compact(): boolean {
-    return !this.overlay && this.collapsed;
+    return !this.overlay && this.collapsed && !this.isPeeking;
   }
 
   /** The feature that shows the children of this item itself, if one does. */
   private taker(item: SidenavItem): SidenavPart | undefined {
-    return item.children ? this.parts.find((part) => part.takes?.(item)) : undefined;
+    // With names on hover, the names take the place of panels while icons only are shown.
+    if (!item.children || (this.compact && this.expandOnHover && this.attached.has('hover'))) {
+      return undefined;
+    }
+    return this.parts.find((part) => part.takes?.(item));
   }
 
   /** @internal */
@@ -572,7 +599,7 @@ export class AeSidenav extends LitElement implements SidenavHost {
     `;
     const part = `item${isCurrent ? ' current' : ''}${holdsCurrent ? ' within' : ''}`;
     const classes = `item${holdsCurrent ? ' within' : ''}`;
-    const title = this.compact && level === 1 ? label : nothing;
+    const title = this.compact && level === 1 && !this.attached.has('hover') ? label : nothing;
     const isNewTab = item.target === '_blank';
     // With icons only there is no room for a second button: the item opens its children, and
     // the link is followed from the panel, or once the names are back.

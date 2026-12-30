@@ -1,5 +1,8 @@
 // Import and register all AetherUI components
 import { defineAll } from '@aetherui-kit/core';
+// The optional parts of the side menu, which the examples of its page show.
+import '@aetherui-kit/core/sidenav/flyout';
+import '@aetherui-kit/core/sidenav/hover';
 
 // Only run in browser context
 if (typeof window !== 'undefined') {

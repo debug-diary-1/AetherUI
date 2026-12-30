@@ -3398,8 +3398,8 @@
         },
         {
           "name": "ae-sidenav-toggle",
-          "type": "CustomEvent<{expanded: boolean, overlay: boolean}>",
-          "description": "The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint"
+          "type": "CustomEvent<{expanded: boolean, overlay: boolean, peek: boolean}>",
+          "description": "The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint. `peek` says the names are shown only while the pointer or the focus is in the menu, which is not the user's choice to remember"
         }
       ],
       "slots": [
@@ -3468,6 +3468,10 @@
         {
           "name": "sublist",
           "description": "The list of an item's children (in addition to `list`)"
+        },
+        {
+          "name": "tip",
+          "description": "The name of an item beside it, with icons only (hover feature)"
         },
         {
           "name": "toggle",
@@ -3612,8 +3616,24 @@
           "description": "Space around the items"
         },
         {
+          "name": "--ae-sidenav-peek-z-index",
+          "description": "Stacking of the menu while its names are shown over the page (default: 10)"
+        },
+        {
           "name": "--ae-sidenav-shadow",
           "description": "Shadow over the page"
+        },
+        {
+          "name": "--ae-sidenav-tip-bg",
+          "description": "Background of the name beside an item"
+        },
+        {
+          "name": "--ae-sidenav-tip-border-radius",
+          "description": "Its rounding"
+        },
+        {
+          "name": "--ae-sidenav-tip-color",
+          "description": "Its text color"
         },
         {
           "name": "--ae-sidenav-transition",
@@ -3645,7 +3665,8 @@
           "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
           "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
           "hoverCloseDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
-          "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place."
+          "noHover": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
+          "expandOnHover": "Showing the names while the pointer is in the menu is a feature the page loads."
         },
         "hostValues": {},
         "notProperties": {},

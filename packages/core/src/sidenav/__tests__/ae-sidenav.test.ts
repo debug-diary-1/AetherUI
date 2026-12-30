@@ -177,7 +177,7 @@ describe('ae-sidenav', () => {
 
     setTimeout(() => el.toggle());
     const event = await oneEvent(el, 'ae-sidenav-toggle');
-    expect(event.detail).to.deep.equal({ expanded: false, overlay: false });
+    expect(event.detail).to.deep.equal({ expanded: false, overlay: false, peek: false });
     expect(event.bubbles && event.composed).to.equal(true);
     expect(el.hasAttribute('collapsed')).to.equal(true);
     expect(parts(el, 'base')[0].offsetWidth).to.equal(50);
@@ -260,7 +260,7 @@ describe('ae-sidenav', () => {
     expect(dialog(el)).to.equal(null);
     setTimeout(() => (el.breakpoint = NARROW));
     const event = await oneEvent(el, 'ae-sidenav-toggle');
-    expect(event.detail).to.deep.equal({ expanded: false, overlay: true });
+    expect(event.detail).to.deep.equal({ expanded: false, overlay: true, peek: false });
     expect(dialog(el)).to.not.equal(null);
     el.breakpoint = WIDE;
     await el.updateComplete;
