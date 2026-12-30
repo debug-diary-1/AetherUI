@@ -588,13 +588,145 @@ describe('ae-sidenav, what a review found', () => {
     await el.updateComplete;
     const dialog = el.shadowRoot!.querySelector('dialog')!;
     expect(dialog.open).to.equal(true);
-    let closed = false;
-    dialog.addEventListener('close', () => (closed = true));
+    // The browser sends `close` in a task of its own, which a busy machine may run late.
+    const closed = new Promise((done) => dialog.addEventListener('close', done, { once: true }));
     el.breakpoint = '1px';
     await el.updateComplete;
-    await aTimeout(0);
+    await closed;
     expect(el.open).to.equal(false);
-    expect(closed).to.equal(true);
     expect(el.shadowRoot!.querySelector('dialog')).to.equal(null);
+  });
+});
+
+describe('ae-sidenav layout', () => {
+  const many = Array.from({ length: 40 }, (_, index) => ({
+    id: `i${index}`,
+    label: `Item ${index}`,
+  }));
+  const nav = (el: AeSidenav) => el.shadowRoot!.querySelector<HTMLElement>('nav')!;
+  const rowOf = (el: AeSidenav, id: string) =>
+    el.shadowRoot!.querySelector<HTMLElement>(`.item[data-id="${id}"]`)!;
+
+  it('draws its line toward the page at either edge', async () => {
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav
+        .items=${many}
+        breakpoint="1px"
+        style="--ae-sidenav-border: 2px solid"
+      ></ae-sidenav>`,
+    );
+    expect(el.getAttribute('side')).to.equal('start');
+    expect(getComputedStyle(nav(el)).borderRightWidth).to.equal('2px');
+    expect(getComputedStyle(nav(el)).borderLeftWidth).to.equal('0px');
+    el.side = 'end';
+    await el.updateComplete;
+    expect(getComputedStyle(nav(el)).borderRightWidth).to.equal('0px');
+    expect(getComputedStyle(nav(el)).borderLeftWidth).to.equal('2px');
+    el.dir = 'rtl';
+    await el.updateComplete;
+    expect(getComputedStyle(nav(el)).borderRightWidth).to.equal('2px');
+  });
+
+  it('opens over the page from the edge it is at', async () => {
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${many} breakpoint="100000px" side="end"></ae-sidenav>`,
+    );
+    el.open = true;
+    await el.updateComplete;
+    const dialog = el.shadowRoot!.querySelector('dialog')!;
+    // It slides in from that edge: measured once it has arrived.
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    const box = dialog.getBoundingClientRect();
+    expect(Math.round(box.right)).to.equal(document.documentElement.clientWidth);
+    expect(box.left).to.be.above(0);
+    el.open = false;
+    await el.updateComplete;
+  });
+
+  it('has lower items with density compact, and a page can still set the height', async () => {
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${many} breakpoint="1px"></ae-sidenav>`,
+    );
+    const comfortable = rowOf(el, 'i0').getBoundingClientRect().height;
+    el.density = 'compact';
+    await el.updateComplete;
+    const compact = rowOf(el, 'i0').getBoundingClientRect().height;
+    expect(compact).to.be.below(comfortable);
+    el.style.setProperty('--ae-sidenav-item-height-compact', '20px');
+    expect(rowOf(el, 'i0').getBoundingClientRect().height).to.be.below(compact);
+  });
+
+  it('stands free of the edge as floating, but not as a panel over the page', async () => {
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav
+        .items=${many}
+        breakpoint="1px"
+        variant="floating"
+        style="height: 300px"
+      ></ae-sidenav>`,
+    );
+    const outer = el.getBoundingClientRect();
+    const inner = nav(el).getBoundingClientRect();
+    expect(inner.left - outer.left).to.be.above(4);
+    expect(inner.top - outer.top).to.be.above(4);
+    expect(getComputedStyle(nav(el)).borderTopLeftRadius).not.to.equal('0px');
+    el.breakpoint = '100000px';
+    await el.updateComplete;
+    await el.updateComplete;
+    expect(getComputedStyle(el).paddingLeft).to.equal('0px');
+  });
+
+  it('cuts a long name on one line, or lets it take two with wrap-labels', async () => {
+    const long = [
+      { id: 'a', label: 'A name that is much too long for the width of the menu, by far' },
+    ];
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${long} breakpoint="1px"></ae-sidenav>`,
+    );
+    const label = rowOf(el, 'a').querySelector<HTMLElement>('.label')!;
+    const one = label.getBoundingClientRect().height;
+    expect(label.scrollWidth).to.be.above(label.clientWidth);
+    el.wrapLabels = true;
+    await el.updateComplete;
+    const two = label.getBoundingClientRect().height;
+    expect(two).to.be.above(one * 1.5);
+    expect(two).to.be.below(one * 2.5);
+  });
+
+  it('shows a count above 99 as 99+, and a text as it is', async () => {
+    const items = [
+      { id: 'a', label: 'A', badge: 120 },
+      { id: 'b', label: 'B', badge: 99 },
+      { id: 'c', label: 'C', badge: '120' },
+    ];
+    const el = await fixture<AeSidenav>(html`<ae-sidenav .items=${items}></ae-sidenav>`);
+    const badges = [...el.shadowRoot!.querySelectorAll('.badge')].map((node) => node.textContent);
+    expect(badges).to.deep.equal(['99+', '99', '120']);
+  });
+
+  it('scrolls the menu, and not the page, to the open item', async () => {
+    const page = await fixture<HTMLElement>(html`
+      <div style="height: 3000px">
+        <ae-sidenav
+          .items=${many}
+          breakpoint="1px"
+          current="i35"
+          style="height: 200px"
+        ></ae-sidenav>
+      </div>
+    `);
+    const el = page.querySelector<AeSidenav>('ae-sidenav')!;
+    await el.updateComplete;
+    const inView = (id: string) => {
+      const row = rowOf(el, id).getBoundingClientRect();
+      const view = nav(el).getBoundingClientRect();
+      return row.top >= view.top - 1 && row.bottom <= view.bottom + 1;
+    };
+    expect(inView('i35')).to.equal(true);
+    expect(window.scrollY).to.equal(0);
+    el.current = 'i2';
+    await el.updateComplete;
+    expect(inView('i2')).to.equal(true);
+    expect(window.scrollY).to.equal(0);
   });
 });

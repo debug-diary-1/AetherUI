@@ -37,6 +37,40 @@ export const sidenavStyles = css`
     margin-top: auto;
   }
 
+  /* At the other edge of the page: the line and the panel over the page change sides. */
+  :host([side='end']) .base {
+    border-inline-start: var(--ae-sidenav-border, 1px solid currentColor);
+    border-inline-end: 0;
+  }
+
+  :host([side='end']) dialog {
+    inset-inline: auto 0;
+  }
+
+  /* Lower items, through the same properties a page sets. */
+  :host([density='compact']) {
+    --ae-sidenav-item-height: var(--ae-sidenav-item-height-compact, 2.25rem);
+    --ae-sidenav-subitem-height: var(--ae-sidenav-item-height-compact, 2.25rem);
+    --ae-sidenav-item-padding: var(--ae-sidenav-item-padding-compact, 1rem);
+    --ae-sidenav-item-gap: 0.75rem;
+  }
+
+  :host([density='compact']) .item {
+    padding-block: 0.25rem;
+  }
+
+  /* Free of the edge. Not on a narrow window, where the menu is a panel over the page. */
+  :host([variant='floating']:not([overlay])) {
+    box-sizing: border-box;
+    padding: var(--ae-sidenav-floating-inset, 0.5rem);
+  }
+
+  :host([variant='floating']:not([overlay])) .base {
+    border: var(--ae-sidenav-border, 1px solid currentColor);
+    border-radius: var(--ae-sidenav-floating-border-radius, 0.75rem);
+    box-shadow: var(--ae-sidenav-shadow, none);
+  }
+
   ul {
     display: flex;
     flex-direction: column;
@@ -242,7 +276,18 @@ export const sidenavStyles = css`
   .label {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :host([wrap-labels]) .base:not(.compact) .label {
+    display: -webkit-box;
     overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .badge {
@@ -316,8 +361,13 @@ export const sidenavStyles = css`
       animation: slide-in var(--ae-sidenav-transition, 160ms) ease-out;
     }
 
-    dialog[open]:dir(rtl) {
+    dialog[open]:dir(rtl),
+    :host([side='end']) dialog[open]:dir(ltr) {
       animation-name: slide-in-rtl;
+    }
+
+    :host([side='end']) dialog[open]:dir(rtl) {
+      animation-name: slide-in;
     }
   }
 

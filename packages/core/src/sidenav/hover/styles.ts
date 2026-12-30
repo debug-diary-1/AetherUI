@@ -35,4 +35,8 @@ export const hoverStyles = css`
     background: var(--ae-sidenav-bg, Canvas);
     box-shadow: var(--ae-sidenav-shadow, none);
   }
+
+  :host([peek][side='end']) .base {
+    inset-inline: auto 0;
+  }
 `;

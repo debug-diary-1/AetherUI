@@ -397,6 +397,7 @@ export default [
         'Named icons belong to the page; write path data or an emoji in the `icon` of an item.',
       breakpoint:
         'The width at which the menu moves over the page belongs to the layout of the page.',
+      side: 'The edge of the page the menu is at belongs to the layout of the page.',
       submenu: panelReason,
       flyoutThreshold: panelReason,
       hoverOpenDelay: panelReason,
