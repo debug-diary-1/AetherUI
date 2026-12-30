@@ -26,13 +26,15 @@ export function placeBeside(
   // or the menu is at the end of the page, and not both.
   const toLeft = host.matches(':dir(rtl)') !== (host.getAttribute('side') === 'end');
   const useAfter = toLeft ? !fitsBefore && fitsAfter : fitsAfter || !fitsBefore;
+  // With room on neither side it lies over the menu rather than outside the window.
+  const left = Math.max(
+    0,
+    Math.min(useAfter ? after : before, window.innerWidth - width - 2 * gap),
+  );
   const wanted = centered ? item.top + (item.height - height) / 2 : item.top;
   const top = Math.max(EDGE, Math.min(wanted, window.innerHeight - height - EDGE));
   // Set through the style object, which a strict content security policy allows.
-  panel.style.setProperty(
-    'inset',
-    `${Math.round(top)}px auto auto ${Math.round(useAfter ? after : before)}px`,
-  );
+  panel.style.setProperty('inset', `${Math.round(top)}px auto auto ${Math.round(left)}px`);
 }
 
 /** Shows a panel in the top layer: above the page, and not cut off by a parent. */

@@ -45,7 +45,7 @@ A side menu whose content is JSON, so it can come from a file, an API or a conte
 The button belongs to your page, so it can stand anywhere. Call `toggle()` from it. On a wide window that switches between names and icons only; on a narrow one it opens and closes the panel.
 
 ```html
-<button id="menu" aria-label="Menu" aria-expanded="true">☰</button>
+<button id="menu" aria-label="Menu">☰</button>
 <ae-sidenav></ae-sidenav>
 
 <script type="module">
@@ -54,6 +54,9 @@ The button belongs to your page, so it can stand anywhere. Call `toggle()` from 
 
   nav.items = await (await fetch('/menu.json')).json();
   button.addEventListener('click', () => nav.toggle());
+  // The menu starts closed on a narrow window and open on a wide one.
+  await nav.updateComplete;
+  button.setAttribute('aria-expanded', nav.expanded);
   nav.addEventListener('ae-sidenav-toggle', (event) => {
     button.setAttribute('aria-expanded', event.detail.expanded);
     if (!event.detail.overlay && !event.detail.peek) localStorage.setItem('menu', event.detail.expanded);
@@ -103,7 +106,7 @@ An item with `children` opens in place. One without an `href` opens when it is u
 ></ae-sidenav>`}
 />
 
-`expandedIds` holds the ids of the open items; the menu changes it when one is opened or closed, and says so with `ae-sidenav-expand` (`{ id, expanded, expandedIds }`), which can be canceled. With `single-expand`, opening an item closes the others on its level. A closed item that holds the current one is marked.
+`expandedIds` holds the ids of the open items; the menu changes it when one is opened or closed, and says so with `ae-sidenav-expand` (`{ id, expanded, expandedIds }`), which can be canceled. The event is for what the user opens or closes in place: the menu sends none for the items it opens above `current` or for `defaultExpanded`, nor for a panel beside the menu. With `single-expand`, opening an item closes the others on its level. A closed item that holds the current one is marked.
 
 With icons only there is no room for children: using an item that has some shows the names again and opens it.
 

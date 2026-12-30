@@ -181,15 +181,23 @@ describe('ae-sidenav flyout', () => {
     expect(panel(el)).to.equal(null);
   });
 
-  it('gives an item that is a link a button for its panel, and opens children in the panel in place', async () => {
+  it('opens the panel of an item that is a link, which is its first entry, and opens children in the panel in place', async () => {
     const el = await menu({ collapsed: true });
     const reports = item(el, 'Reports');
     expect(reports.tagName).to.equal('A');
-    const toggle = reports.parentElement!.querySelector<HTMLElement>('[part="toggle"]')!;
-    toggle.click();
+    // No second button beside an icon: no tab stop that cannot be seen.
+    expect(reports.parentElement!.querySelector('[part="toggle"]')).to.equal(null);
+    expect(reports.getAttribute('aria-expanded')).to.equal('false');
+    const click = new MouseEvent('click', { bubbles: true, composed: true, cancelable: true });
+    reports.dispatchEvent(click);
+    // The link is not followed: it opens its panel, and is followed from there.
+    expect(click.defaultPrevented).to.equal(true);
     await el.updateComplete;
-    expect(panelLabels(el)).to.deep.equal(['Sales']);
-    toggle.click();
+    expect(panelLabels(el)).to.deep.equal(['Reports', 'Sales']);
+    expect(panel(el)!.querySelector('a.item')!.getAttribute('href')).to.equal('#reports');
+    expect(item(el, 'Reports').getAttribute('aria-expanded')).to.equal('true');
+    await expect(el).to.be.accessible();
+    item(el, 'Reports').click();
     await el.updateComplete;
     item(el, 'Orders').click();
     await el.updateComplete;
@@ -222,6 +230,7 @@ describe('ae-sidenav flyout', () => {
     el.submenu = 'auto';
     el.flyoutThreshold = 2;
     await el.updateComplete;
+    // With names shown, an item that is a link has a button for its children beside it.
     item(el, 'Reports').parentElement!.querySelector<HTMLElement>('[part="toggle"]')!.click();
     await el.updateComplete;
     // One child is not above the threshold, three are.
@@ -245,6 +254,76 @@ describe('ae-sidenav flyout', () => {
     expect(box.left).to.be.at.least(0);
     expect(box.right).to.be.at.most(window.innerWidth);
     expect(box.bottom).to.be.at.most(window.innerHeight);
+  });
+
+  it('works with the keyboard inside the panel as the menu does', async () => {
+    const el = await menu({ collapsed: true });
+    item(el, 'Orders').focus();
+    press(item(el, 'Orders'), 'ArrowRight');
+    await el.updateComplete;
+    const at = () => root(el).activeElement!;
+    // A letter goes to the next item that begins with it.
+    press(at(), 'm');
+    expect(focused(el)).to.equal('More');
+    press(at(), 'ArrowRight');
+    await el.updateComplete;
+    expect(panelLabels(el)).to.include('Old orders');
+    press(at(), 'ArrowRight');
+    expect(focused(el)).to.equal('Old orders');
+    // Back to the item above, then its children close, and only then the panel.
+    press(at(), 'ArrowLeft');
+    expect(focused(el)).to.equal('More');
+    press(at(), 'ArrowLeft');
+    await el.updateComplete;
+    expect(panelLabels(el)).not.to.include('Old orders');
+    expect(panel(el)).not.to.equal(null);
+    press(at(), 'ArrowLeft');
+    await el.updateComplete;
+    expect(panel(el)).to.equal(null);
+    expect(focused(el)).to.equal('Orders');
+  });
+
+  it('does not open for an item that is disabled, or when hover was turned off meanwhile', async () => {
+    const items = ITEMS.map((entry) =>
+      entry.id === 'orders' ? { ...entry, disabled: true } : entry,
+    );
+    const el = await menu({ collapsed: true, items });
+    point(item(el, 'Orders'), 'pointerover');
+    await aTimeout(50);
+    expect(panel(el)).to.equal(null);
+    point(item(el, 'Apps'), 'pointerover');
+    el.noHover = true;
+    await aTimeout(50);
+    expect(panel(el)).to.equal(null);
+  });
+
+  it('closes when the page scrolls under it', async () => {
+    const el = await menu({ collapsed: true });
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    document.dispatchEvent(new Event('scroll'));
+    await el.updateComplete;
+    expect(panel(el)).to.equal(null);
+  });
+
+  it('stays inside the window with room on neither side', async () => {
+    const page = await fixture<HTMLElement>(html`
+      <div style="display: flex; justify-content: center">
+        <ae-sidenav
+          .items=${ITEMS}
+          breakpoint="1px"
+          collapsed
+          style="--ae-sidenav-flyout-width: ${Math.round(window.innerWidth * 0.6)}px"
+        ></ae-sidenav>
+      </div>
+    `);
+    const el = page.querySelector<AeSidenav>('ae-sidenav')!;
+    await el.updateComplete;
+    item(el, 'Orders').click();
+    await el.updateComplete;
+    const box = panel(el)!.getBoundingClientRect();
+    expect(box.left).to.be.at.least(0);
+    expect(box.right).to.be.at.most(window.innerWidth);
   });
 
   it('opens toward the page when the menu is at the end of it', async () => {

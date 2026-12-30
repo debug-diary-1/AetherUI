@@ -158,7 +158,13 @@ const sidenavItemAt = (level) => ({
   type: 'object',
   required: ['id', 'label'],
   properties: {
-    id: { ...id, minLength: 1 },
+    // Text, as the element reads it, and used once in the whole menu.
+    id: {
+      type: 'string',
+      minLength: 1,
+      maxLength: limits.maxOptionIdLength,
+      'x-defines': 'sidenav-item',
+    },
     label,
     icon: { type: 'string', maxLength: limits.maxIconLength },
     badge: { type: ['string', 'number'], maxLength: limits.maxOptionIdLength },

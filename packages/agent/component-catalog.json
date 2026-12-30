@@ -14586,8 +14586,9 @@
               "properties": {
                 "id": {
                   "type": "string",
+                  "minLength": 1,
                   "maxLength": 200,
-                  "minLength": 1
+                  "x-defines": "sidenav-item"
                 },
                 "label": {
                   "type": "string",
@@ -14633,8 +14634,9 @@
                     "properties": {
                       "id": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 200,
-                        "minLength": 1
+                        "x-defines": "sidenav-item"
                       },
                       "label": {
                         "type": "string",
@@ -14669,8 +14671,9 @@
                           "properties": {
                             "id": {
                               "type": "string",
+                              "minLength": 1,
                               "maxLength": 200,
-                              "minLength": 1
+                              "x-defines": "sidenav-item"
                             },
                             "label": {
                               "type": "string",
@@ -14765,7 +14768,7 @@
         {
           "name": "ae-sidenav-expand",
           "type": "CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>",
-          "description": "The children of an item are about to be shown or hidden. Cancel it to keep them as they are"
+          "description": "The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`"
         },
         {
           "name": "ae-sidenav-select",

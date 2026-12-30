@@ -509,6 +509,96 @@ describe('ae-sidenav features', () => {
   });
 });
 
+describe('ae-sidenav, what a review found', () => {
+  const rowOf = (el: AeSidenav, id: string) =>
+    el.shadowRoot!.querySelector<HTMLElement>(`nav .item[data-id="${id}"]`)!;
+
+  it('draws entries whose children are not a list of entries, and uses them as entries', async () => {
+    const items = [
+      { id: 'a', label: 'A', children: 5 },
+      { id: 'b', label: 'B', children: null },
+      { id: 'c', label: 'C', children: [] },
+      { id: 'd', label: 'D', children: [{ nothing: true }] },
+    ] as unknown as SidenavItem[];
+    const el = await fixture<AeSidenav>(html`<ae-sidenav .items=${items}></ae-sidenav>`);
+    expect(el.shadowRoot!.querySelectorAll('nav .item').length).to.equal(4);
+    for (const id of ['a', 'b', 'c', 'd']) {
+      expect(rowOf(el, id).hasAttribute('aria-expanded')).to.equal(false);
+    }
+    setTimeout(() => rowOf(el, 'c').click());
+    const event = await oneEvent(el, 'ae-sidenav-select');
+    // The page gets its own entry back.
+    expect(event.detail.item).to.equal(items[2]);
+  });
+
+  it('keeps one item open per level when the open page is in another one', async () => {
+    const items: SidenavItem[] = [
+      { id: 'a', label: 'A', children: [{ id: 'a1', label: 'A1' }] },
+      { id: 'b', label: 'B', children: [{ id: 'b1', label: 'B1' }] },
+    ];
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${items} single-expand .expandedIds=${['a']}></ae-sidenav>`,
+    );
+    el.current = 'b1';
+    await el.updateComplete;
+    expect(el.expandedIds).to.deep.equal(['b']);
+  });
+
+  it('takes a feature that was loaded while the menu was not in a page', async () => {
+    const el = document.createElement('ae-sidenav') as AeSidenav;
+    let made = 0;
+    registerSidenavFeature({ name: 'late-feature', controller: () => (made++, {}) });
+    expect(made).to.equal(0);
+    document.body.append(el);
+    await el.updateComplete;
+    expect(made).to.equal(1);
+    // Once: taking it again does nothing.
+    el.remove();
+    document.body.append(el);
+    expect(made).to.equal(1);
+    el.remove();
+  });
+
+  it('opens the children of a link with icons only, and follows it once the names are back', async () => {
+    const items: SidenavItem[] = [
+      { id: 'r', label: 'Reports', href: '#r', children: [{ id: 's', label: 'Sales' }] },
+    ];
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${items} breakpoint="1px" collapsed></ae-sidenav>`,
+    );
+    expect(rowOf(el, 'r').getAttribute('aria-expanded')).to.equal('false');
+    const click = new MouseEvent('click', { bubbles: true, composed: true, cancelable: true });
+    rowOf(el, 'r').dispatchEvent(click);
+    expect(click.defaultPrevented).to.equal(true);
+    await el.updateComplete;
+    expect(el.collapsed).to.equal(false);
+    expect(el.expandedIds).to.deep.equal(['r']);
+    expect(rowOf(el, 's')).not.to.equal(null);
+    // With names it is a link again, with a button for its children beside it.
+    expect(rowOf(el, 'r').hasAttribute('aria-expanded')).to.equal(false);
+    expect(rowOf(el, 'r').parentElement!.querySelector('[part="toggle"]')).not.to.equal(null);
+    await expect(el).to.be.accessible();
+  });
+
+  it('closes the panel over the page when the window becomes wide', async () => {
+    const el = await fixture<AeSidenav>(
+      html`<ae-sidenav .items=${ITEMS} breakpoint="100000px"></ae-sidenav>`,
+    );
+    el.open = true;
+    await el.updateComplete;
+    const dialog = el.shadowRoot!.querySelector('dialog')!;
+    expect(dialog.open).to.equal(true);
+    let closed = false;
+    dialog.addEventListener('close', () => (closed = true));
+    el.breakpoint = '1px';
+    await el.updateComplete;
+    await aTimeout(0);
+    expect(el.open).to.equal(false);
+    expect(closed).to.equal(true);
+    expect(el.shadowRoot!.querySelector('dialog')).to.equal(null);
+  });
+});
+
 describe('ae-sidenav layout', () => {
   const many = Array.from({ length: 40 }, (_, index) => ({
     id: `i${index}`,
