@@ -22,6 +22,8 @@ export class SidenavFlyout implements SidenavPart {
   private byHover = false;
   private focusInside = false;
   private timer?: ReturnType<typeof setTimeout>;
+  /** Where the pointer was a few pixels ago and where it is, to tell where it is heading. */
+  private trail: [number, number][] = [];
 
   constructor(protected readonly host: SidenavHost) {}
 
@@ -106,11 +108,40 @@ export class SidenavFlyout implements SidenavPart {
     const item = this.itemAt(target);
     if (item && this.takes(item)) {
       if (item.id === this.openId) clearTimeout(this.timer);
-      else this.later(item.id, this.host.hoverOpenDelay);
+      // On the way to the open panel the pointer crosses other items: those wait longer.
+      else
+        this.later(
+          item.id,
+          this.aims(event) ? this.host.hoverCloseDelay : this.host.hoverOpenDelay,
+        );
     } else if (item && this.openId !== undefined) {
       this.later(undefined, this.host.hoverCloseDelay);
     }
   };
+
+  private readonly onMove = (event: PointerEvent): void => {
+    const last = this.trail[1];
+    const now: [number, number] = [event.clientX, event.clientY];
+    if (!last) this.trail = [now, now];
+    else if (Math.hypot(now[0] - last[0], now[1] - last[1]) > 6) this.trail = [last, now];
+  };
+
+  /**
+   * Whether the pointer is heading for the open panel: it is inside the triangle between where
+   * it was a moment ago and the two corners of the panel on its side.
+   */
+  private aims(event: PointerEvent): boolean {
+    const from = this.trail[0];
+    const box = this.openId === undefined ? undefined : this.panel?.getBoundingClientRect();
+    if (!from || !box) return false;
+    const x = Math.abs(box.left - from[0]) < Math.abs(box.right - from[0]) ? box.left : box.right;
+    const corners = [from, [x, box.top - 8], [x, box.bottom + 8]];
+    const sides = corners.map(([ax, ay], index) => {
+      const [bx, by] = corners[(index + 1) % 3]!;
+      return (bx! - ax!) * (event.clientY - ay!) - (by! - ay!) * (event.clientX - ax!);
+    });
+    return x !== from[0] && (sides.every((side) => side >= 0) || sides.every((side) => side <= 0));
+  }
 
   private readonly onOut = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || this.host.noHover) return;
@@ -191,6 +222,7 @@ export class SidenavFlyout implements SidenavPart {
     const root = this.host.renderRoot;
     root.addEventListener('pointerover', this.onOver as EventListener);
     root.addEventListener('pointerout', this.onOut as EventListener);
+    root.addEventListener('pointermove', this.onMove as EventListener);
     root.addEventListener('keydown', this.onKeydown as EventListener);
     root.addEventListener('focusout', this.onFocusOut as EventListener);
     root.addEventListener('scroll', this.onScroll, true);
@@ -204,6 +236,7 @@ export class SidenavFlyout implements SidenavPart {
     const root = this.host.renderRoot;
     root.removeEventListener('pointerover', this.onOver as EventListener);
     root.removeEventListener('pointerout', this.onOut as EventListener);
+    root.removeEventListener('pointermove', this.onMove as EventListener);
     root.removeEventListener('keydown', this.onKeydown as EventListener);
     root.removeEventListener('focusout', this.onFocusOut as EventListener);
     root.removeEventListener('scroll', this.onScroll, true);
