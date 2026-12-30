@@ -23,6 +23,9 @@ export interface SidenavHost extends ReactiveControllerHost, HTMLElement {
   levelOf(id: string): number;
   /** The link or button of the entry in the menu itself. */
   rowOf(id: string): HTMLElement | undefined;
+  /** Arrow keys, Home, End and letters among the items inside an element. Whether it acted. */
+  navigate(event: KeyboardEvent, within: Element): boolean;
+  expandedIds: string[];
   /** List entries for these items, drawn as the menu draws its own. */
   renderItems(items: SidenavItem[], level: number): unknown;
 }

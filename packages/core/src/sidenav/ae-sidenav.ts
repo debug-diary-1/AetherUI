@@ -79,7 +79,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @fires {CustomEvent<{id: string, item: SidenavItem}>} ae-sidenav-select - An item was chosen. Cancel it to keep a link from being followed, for example in an app with its own router
  * @fires {CustomEvent<{expanded: boolean, overlay: boolean, peek: boolean}>} ae-sidenav-toggle - The menu was opened, closed, collapsed or expanded, or the window crossed the breakpoint. `peek` says the names are shown only while the pointer or the focus is in the menu, which is not the user's choice to remember
  *
- * @fires {CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>} ae-sidenav-expand - The children of an item are about to be shown or hidden. Cancel it to keep them as they are
+ * @fires {CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>} ae-sidenav-expand - The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`
  *
  * @slot header - Content above the items
  * @slot footer - Content below the items
@@ -283,6 +283,8 @@ export class AeSidenav extends LitElement implements SidenavHost {
   connectedCallback() {
     super.connectedCallback();
     this.watch();
+    // A feature may have been loaded while the element was not in a page.
+    for (const feature of sidenavFeatures()) this.attach(feature);
     this.adopt();
     // A feature the page loads later joins the menus that are already there.
     this.stopFeatures = onSidenavFeature((feature) => {
@@ -315,7 +317,11 @@ export class AeSidenav extends LitElement implements SidenavHost {
 
   protected willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('breakpoint') && this.isConnected) this.watch();
-    if (!this.overlay) this.open = false;
+    if (!this.overlay && this.open) {
+      // Closed while it is still there, so the browser hands the focus back to the page.
+      this.dialog?.close();
+      this.open = false;
+    }
     if (changed.has('items')) this.readTree();
     if (changed.has('items') || changed.has('submenu')) this.warnOfPanels();
     if (changed.has('items') || changed.has('current')) this.reveal(this.current);
@@ -357,9 +363,16 @@ export class AeSidenav extends LitElement implements SidenavHost {
   }
 
   private show(ids: string[]): void {
-    const shown = this.shown;
+    let shown = this.shown;
     const added = ids.filter((id) => !shown.includes(id));
-    if (added.length > 0) this.expandedIds = [...shown, ...added];
+    if (added.length === 0) return;
+    if (this.singleExpand) {
+      // One open item per level here too: what is newly open closes its neighbors.
+      const level = (id: string) => (this.tree.parents.get(id) ?? []).join('\n');
+      const levels = new Set(added.map(level));
+      shown = shown.filter((id) => !levels.has(level(id)));
+    }
+    this.expandedIds = [...shown, ...added];
   }
 
   protected updated(): void {
@@ -413,6 +426,11 @@ export class AeSidenav extends LitElement implements SidenavHost {
     return this.row(id);
   }
 
+  /** @internal Arrow keys, Home, End and letters among the items inside an element. */
+  navigate(event: KeyboardEvent, within: Element): boolean {
+    return this.move(event, within);
+  }
+
   /** @internal */
   renderItems(items: SidenavItem[], level: number): unknown {
     let lists = 0;
@@ -457,6 +475,14 @@ export class AeSidenav extends LitElement implements SidenavHost {
     this.setExpanded(item, !this.shown.includes(item.id));
   }
 
+  /** A link that stands for its children while icons only are shown opens them. */
+  private follow(item: SidenavItem, event: MouseEvent, opensFirst: boolean): void {
+    const inNewTab = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+    if (!opensFirst || inNewTab) return this.choose(item, event);
+    event.preventDefault();
+    this.flip(item);
+  }
+
   private choose(item: SidenavItem, event: MouseEvent): void {
     // Opening a link in a new tab or window leaves this page as it is.
     if (item.href && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
@@ -497,14 +523,20 @@ export class AeSidenav extends LitElement implements SidenavHost {
   }
 
   private onKeydown(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    this.move(event, event.currentTarget as Element);
+  }
+
+  /** Whether the key moved the focus or opened or closed an item. */
+  private move(event: KeyboardEvent, within: Element): boolean {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return false;
     const from = event.composedPath()[0];
-    if (!(from instanceof HTMLElement) || !from.classList.contains('item')) return;
-    const rows = this.rows();
+    if (!(from instanceof HTMLElement) || !from.classList.contains('item')) return false;
+    const rows = [...within.querySelectorAll<HTMLElement>('.item:not(:disabled)')];
     const at = rows.indexOf(from);
     const item = this.find(from.dataset.id);
     const taker = item && this.taker(item);
-    const isOpen = item !== undefined && !taker && this.shown.includes(item.id) && !this.compact;
+    const hasRoom = !this.compact || (item !== undefined && this.levelOf(item.id) > 1);
+    const isOpen = item !== undefined && !taker && this.shown.includes(item.id) && hasRoom;
     const towardEnd = this.matches(':dir(rtl)') ? 'ArrowLeft' : 'ArrowRight';
     const towardStart = towardEnd === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
     let to: HTMLElement | undefined;
@@ -517,16 +549,21 @@ export class AeSidenav extends LitElement implements SidenavHost {
       else this.flip(item, 'keys');
     } else if (event.key === towardStart && item) {
       if (isOpen && item.children) this.setExpanded(item, false);
-      else to = this.row(this.tree.parents.get(item.id)?.at(-1) ?? '');
+      else {
+        const above = this.tree.parents.get(item.id)?.at(-1);
+        to = rows.find((node) => node.dataset.id === above);
+        if (!to) return false;
+      }
     } else if ([...event.key].length === 1 && event.key !== ' ') {
       const letter = event.key.toLowerCase();
       const begins = (node: HTMLElement) =>
         (node.querySelector('.label')?.textContent ?? '').trim().toLowerCase().startsWith(letter);
       to = [...rows.slice(at + 1), ...rows.slice(0, at)].find(begins);
-      if (!to) return;
-    } else return;
+      if (!to) return false;
+    } else return false;
     event.preventDefault();
     to?.focus();
+    return true;
   }
 
   private renderItem(item: SidenavItem, level: number, subId: () => string): unknown {
@@ -564,6 +601,9 @@ export class AeSidenav extends LitElement implements SidenavHost {
     const classes = `item${holdsCurrent ? ' within' : ''}`;
     const title = this.compact && level === 1 && !this.attached.has('hover') ? label : nothing;
     const isNewTab = item.target === '_blank';
+    // With icons only there is no room for a second button: the item opens its children, and
+    // the link is followed from the panel, or once the names are back.
+    const opensFirst = children !== undefined && !hasRoom;
     let row: unknown;
     if (href === undefined) {
       // A link that may not be followed is shown and does nothing.
@@ -595,12 +635,14 @@ export class AeSidenav extends LitElement implements SidenavHost {
           target=${ifDefined(isNewTab ? '_blank' : undefined)}
           rel=${ifDefined(isNewTab ? 'noopener noreferrer' : undefined)}
           aria-current=${isCurrent ? 'page' : nothing}
-          @click=${(event: MouseEvent) => this.choose(item, event)}
+          aria-expanded=${opensFirst ? String(isShown) : nothing}
+          aria-controls=${opensFirst && isShown ? list! : nothing}
+          @click=${(event: MouseEvent) => this.follow(item, event, opensFirst)}
         >
           ${content}
         </a>
         ${
-          children && (hasRoom || taker)
+          children && hasRoom
             ? html`<button
                 type="button"
                 part="toggle"

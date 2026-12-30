@@ -26,14 +26,4 @@ export const flyoutStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  /* With icons only the button that opens a panel has no room beside the icon. */
-  .compact .toggle {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-width: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 `;

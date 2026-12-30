@@ -35,7 +35,7 @@ export default {
 };
 
 const render = (args) => html`
-  <button @click="${(e) => e.target.nextElementSibling.toggle()}">Menu</button>
+  <button aria-expanded="true" @click="${(e) => e.target.nextElementSibling.toggle()}">Menu</button>
   <ae-sidenav
     style="height: 26rem"
     .items="${args.items}"
@@ -46,6 +46,8 @@ const render = (args) => html`
     breakpoint="${args.breakpoint}"
     label="${args.label}"
     @ae-sidenav-select="${(e) => e.preventDefault()}"
+    @ae-sidenav-toggle="${(e) =>
+      e.target.previousElementSibling.setAttribute('aria-expanded', e.detail.expanded)}"
   ></ae-sidenav>
 `;
 
