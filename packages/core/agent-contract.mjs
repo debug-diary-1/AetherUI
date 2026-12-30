@@ -416,6 +416,7 @@ export default [
       `\`items\` is a list of at most ${limits.maxSidenavItems} objects \`{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }\`, counted on all levels together. \`icon\` is text: SVG path data for a 24 by 24 box (\`M4 11l8-7 8 7\`), an emoji or one or two characters. \`placement\` is \`start\` or \`end\` (the bottom of the menu). Neighbors with the same \`group\` stand under it as a heading.`,
       `\`children\` is a list of at most ${limits.maxSidenavChildren} items of the same shape, without \`group\` and \`placement\`; a menu has at most ${limits.maxSidenavDepth} levels. They open in place below their item. \`defaultExpanded\` shows them from the start, \`expandedIds\` lists the ids of the items that are open, and the items above \`current\` open by themselves. An item with children opens and closes when it is used and is not reported by \`ae-sidenav-select\`.`,
       linkReason,
+      'Use a side menu for the main places of an application, where there are more than a handful or they nest. For a few views of one page use `ae-tabs`; to show where the open page is in a hierarchy use `ae-breadcrumb`.',
     ],
     example: {
       version: '1',
@@ -426,17 +427,19 @@ export default [
           label: 'Main',
           current: 'home',
           items: [
-            { id: 'home', label: 'Home', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
+            { id: 'home', label: 'Home', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', group: 'Work' },
             {
               id: 'inbox',
               label: 'Inbox',
               icon: '✉',
               badge: 3,
+              group: 'Work',
               children: [
                 { id: 'unread', label: 'Unread', badge: 3 },
                 { id: 'archive', label: 'Archive' },
               ],
             },
+            { id: 'reports', label: 'Reports', icon: '▤', group: 'Insight' },
             { id: 'help', label: 'Help', icon: '?', placement: 'end' },
           ],
         },

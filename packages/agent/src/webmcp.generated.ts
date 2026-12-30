@@ -15202,7 +15202,8 @@ export const componentGuide = [
     "notes": [
       "`items` is a list of at most 200 objects `{ id, label, icon?, badge?, disabled?, group?, placement?, children?, defaultExpanded? }`, counted on all levels together. `icon` is text: SVG path data for a 24 by 24 box (`M4 11l8-7 8 7`), an emoji or one or two characters. `placement` is `start` or `end` (the bottom of the menu). Neighbors with the same `group` stand under it as a heading.",
       "`children` is a list of at most 50 items of the same shape, without `group` and `placement`; a menu has at most 3 levels. They open in place below their item. `defaultExpanded` shows them from the start, `expandedIds` lists the ids of the items that are open, and the items above `current` open by themselves. An item with children opens and closes when it is used and is not reported by `ae-sidenav-select`.",
-      "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item."
+      "A menu in a document does not lead anywhere by itself; map `ae-sidenav-select` to an action, whose detail has the `id` of the chosen item.",
+      "Use a side menu for the main places of an application, where there are more than a handful or they nest. For a few views of one page use `ae-tabs`; to show where the open page is in a hierarchy use `ae-breadcrumb`."
     ]
   },
   {
