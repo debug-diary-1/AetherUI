@@ -69,7 +69,7 @@ for (const directory of packageDirectories) {
 }
 
 // The side menu: its own entry and the package's main entries carry the base only, and an
-// optional part (`sidenav/flyout`, `sidenav/hover`, `sidenav/routing`, `sidenav/storage`) reaches a page through its own entry. The base has a size
+// optional part (`sidenav/flyout`, `sidenav/hover`, `sidenav/mega`, `sidenav/routing`, `sidenav/storage`) reaches a page through its own entry. The base has a size
 // budget, so that it grows by a decision and not by accident.
 {
   const dist = resolve(root, 'packages', 'core', 'dist');
@@ -87,7 +87,7 @@ for (const directory of packageDirectories) {
     }
     return seen;
   };
-  const parts = ['flyout', 'hover', 'routing', 'storage'];
+  const parts = ['flyout', 'hover', 'mega', 'routing', 'storage'];
   for (const part of parts) {
     if (!existsSync(resolve(dist, 'sidenav', part, 'index.js')))
       failures.push(`@aetherui-kit/core: missing dist/sidenav/${part}/index.js`);
@@ -103,12 +103,14 @@ for (const directory of packageDirectories) {
   const size = (files) =>
     gzipSync(Buffer.concat([...files].sort().map((file) => readFileSync(file)))).length;
   const base = reach('sidenav/index.js');
-  const added = (part) =>
-    new Set([...reach(`sidenav/${part}/index.js`)].filter((file) => !base.has(file)));
+  const added = (part, has = base) =>
+    new Set([...reach(`sidenav/${part}/index.js`)].filter((file) => !has.has(file)));
   const budgets = [
     ['sidenav', base, 9_300],
     ['sidenav/flyout', added('flyout'), 3_500],
     ['sidenav/hover', added('hover'), 3_000],
+    // The wide panel brings the flyout; this is what it adds to a page that has the flyout.
+    ['sidenav/mega', added('mega', reach('sidenav/flyout/index.js')), 3_000],
     ['sidenav/routing', added('routing'), 2_000],
     ['sidenav/storage', added('storage'), 1_500],
   ];

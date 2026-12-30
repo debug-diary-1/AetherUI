@@ -1,10 +1,11 @@
 import { html, nothing } from 'lit';
-import type { SidenavHost, SidenavPart } from '../features';
+import { sidenavFeatures, type SidenavHost, type SidenavPart } from '../features';
 import type { SidenavItem } from '../item';
 import { timerDelay } from '../../internal/timer-delay';
 import { placeBeside, showOnTop } from '../_shared/place';
 
-const PANEL = 'flyout';
+/** The panel that is open in each menu, so that a second kind of panel closes the first. */
+const open = new WeakMap<SidenavHost, SidenavFlyout>();
 
 /**
  * Shows the children of an item of the first level in a panel beside it: always with icons
@@ -12,26 +13,40 @@ const PANEL = 'flyout';
  * window, where children open in place.
  */
 export class SidenavFlyout implements SidenavPart {
-  private openId?: string;
+  /** The id of the panel element; `aria-controls` of the item names it. */
+  protected readonly panelId: string = 'flyout';
+  /** Class and part names of the panel. */
+  protected readonly names: string = 'flyout';
+  protected openId?: string;
   /** Opened by the pointer resting on the item: a click then keeps it, and does not close it. */
   private byHover = false;
   private focusInside = false;
   private timer?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly host: SidenavHost) {}
+  constructor(protected readonly host: SidenavHost) {}
 
   takes(item: SidenavItem): boolean {
     const { host } = this;
     if (!item.children || item.disabled === true) return false;
     if (host.overlay || host.levelOf(item.id) !== 1) return false;
-    if (host.compact || item.display === 'flyout') return true;
+    return this.wants(item);
+  }
+
+  /** Whether an item that could have a panel gets this one. */
+  protected wants(item: SidenavItem): boolean {
+    const { host } = this;
+    // A wide panel is drawn by its own feature, where the page loaded it.
+    if (item.display === 'mega' && sidenavFeatures().some(({ name }) => name === 'mega')) {
+      return false;
+    }
+    if (host.compact || item.display === 'flyout' || item.display === 'mega') return true;
     if (item.display === 'inline') return false;
     if (host.submenu === 'flyout') return true;
-    return host.submenu === 'auto' && item.children.length > Number(host.flyoutThreshold);
+    return host.submenu === 'auto' && (item.children?.length ?? 0) > Number(host.flyoutThreshold);
   }
 
   shown(item: SidenavItem): string | undefined {
-    return item.id === this.openId ? PANEL : undefined;
+    return item.id === this.openId ? this.panelId : undefined;
   }
 
   open(item: SidenavItem, from: 'pointer' | 'keys'): void {
@@ -42,10 +57,11 @@ export class SidenavFlyout implements SidenavPart {
     this.set(item.id);
   }
 
-  private set(id: string | undefined): void {
-    if (this.openId === id) {
-      this.host.requestUpdate();
-      return;
+  protected set(id: string | undefined): void {
+    if (id !== undefined) {
+      const other = open.get(this.host);
+      if (other !== this) other?.set(undefined);
+      open.set(this.host, this);
     }
     this.openId = id;
     this.host.requestUpdate();
@@ -62,8 +78,18 @@ export class SidenavFlyout implements SidenavPart {
     }, timerDelay(delay));
   }
 
-  private get panel(): HTMLElement | null {
-    return this.host.renderRoot.querySelector<HTMLElement>(`#${PANEL}`);
+  protected get panel(): HTMLElement | null {
+    return this.host.renderRoot.querySelector<HTMLElement>(`#${this.panelId}`);
+  }
+
+  /** Whether a node is in the panel, counting what the page put into a slot of it. */
+  private holds(node: EventTarget | null): boolean {
+    const panel = this.panel;
+    for (let at = node instanceof Node ? node : null; panel && at;) {
+      if (at === panel) return true;
+      at = (at as Partial<Element>).assignedSlot ?? at.parentNode;
+    }
+    return false;
   }
 
   /** The item of the menu a node belongs to, for the item itself and the button beside it. */
@@ -76,7 +102,7 @@ export class SidenavFlyout implements SidenavPart {
   private readonly onOver = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || this.host.noHover) return;
     const target = event.composedPath()[0];
-    if (target instanceof Node && this.panel?.contains(target)) return clearTimeout(this.timer);
+    if (this.holds(target)) return clearTimeout(this.timer);
     const item = this.itemAt(target);
     if (item && this.takes(item)) {
       if (item.id === this.openId) clearTimeout(this.timer);
@@ -89,16 +115,13 @@ export class SidenavFlyout implements SidenavPart {
   private readonly onOut = (event: PointerEvent): void => {
     if (event.pointerType === 'touch' || this.host.noHover) return;
     const to = event.relatedTarget;
-    const inside =
-      to instanceof Node &&
-      (this.panel?.contains(to) || this.itemAt(to)?.id === (this.openId ?? ''));
-    if (inside) return;
+    if (this.holds(to) || this.itemAt(to)?.id === (this.openId ?? '')) return;
     // Leaving an item before its panel opened takes the opening back.
     if (this.openId === undefined) clearTimeout(this.timer);
     else this.later(undefined, this.host.hoverCloseDelay);
   };
 
-  private close(returnFocus: boolean): void {
+  protected close(returnFocus: boolean): void {
     clearTimeout(this.timer);
     const id = this.openId;
     this.set(undefined);
@@ -106,17 +129,30 @@ export class SidenavFlyout implements SidenavPart {
   }
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
-    if (this.openId === undefined || event.defaultPrevented) return;
+    // A key that picks a character from a list of candidates is for the text being written.
+    if (this.openId === undefined || event.defaultPrevented || event.isComposing) return;
     const panel = this.panel;
     const from = event.composedPath()[0];
     const inPanel = from instanceof HTMLElement && panel?.contains(from) === true;
     if (event.key === 'Escape') {
       event.preventDefault();
-      // The dialog of a narrow window is not open beside a panel, so nothing else wants the key.
+      // The dialog of a narrow window is not open beside a panel, so nothing else wants the
+      // key: a drawer the menu is in stays open.
       event.stopPropagation();
+      if (this.escape()) return;
       return this.close(true);
     }
     if (!inPanel || event.ctrlKey || event.metaKey || event.altKey) return;
+    this.keys(event, from, panel!);
+  };
+
+  /** Escape was pressed. Whether something other than closing the panel was done with it. */
+  protected escape(): boolean {
+    return false;
+  }
+
+  /** A key was pressed inside the panel. */
+  protected keys(event: KeyboardEvent, from: HTMLElement, panel: HTMLElement): void {
     // Stepping out of the first level of the panel closes it; below that, and for every other
     // key, the panel works as the menu does.
     const item = this.host.itemOf(from.closest<HTMLElement>('.item')?.dataset.id);
@@ -129,16 +165,14 @@ export class SidenavFlyout implements SidenavPart {
       event.preventDefault();
       return this.close(true);
     }
-    this.host.navigate(event, panel!);
-  };
+    this.host.navigate(event, panel);
+  }
 
   /** The focus left the panel and its item: with the keyboard, that closes it. */
   private readonly onFocusOut = (event: FocusEvent): void => {
     if (this.openId === undefined) return;
     const to = event.relatedTarget;
-    if (to instanceof Node && (this.panel?.contains(to) || this.itemAt(to)?.id === this.openId)) {
-      return;
-    }
+    if (this.holds(to) || this.itemAt(to)?.id === this.openId) return;
     if (to !== null) this.close(false);
   };
 
@@ -150,9 +184,7 @@ export class SidenavFlyout implements SidenavPart {
   /** The menu or the page moved under the panel, which stays where it was put. */
   private readonly onScroll = (event: Event): void => {
     const from = event.target;
-    if (this.openId !== undefined && !(from instanceof Node && this.panel?.contains(from))) {
-      this.close(false);
-    }
+    if (this.openId !== undefined && !this.holds(from)) this.close(false);
   };
 
   hostConnected(): void {
@@ -193,40 +225,54 @@ export class SidenavFlyout implements SidenavPart {
     if (!panel || this.openId === undefined) return;
     const row = this.host.rowOf(this.openId);
     showOnTop(panel);
+    this.fit(panel);
     if (row) placeBeside(panel, this.host, row);
     if (this.focusInside) {
       this.focusInside = false;
-      panel.querySelector<HTMLElement>('.item:not(:disabled)')?.focus();
+      panel.querySelector<HTMLElement>(this.first)?.focus();
     }
   }
+
+  /** What the keyboard lands on when it opens the panel. */
+  protected readonly first: string = '.item:not(:disabled)';
+
+  /** Called before the panel is put in its place, for a panel that sizes itself to the room. */
+  protected fit(_panel: HTMLElement): void {}
 
   render(): unknown {
     const item = this.host.itemOf(this.openId);
     if (!item?.children || !this.takes(item)) return nothing;
     return html`
       <div
-        id=${PANEL}
-        part="flyout"
-        class="flyout"
+        id=${this.panelId}
+        part=${this.names}
+        class=${this.names}
         role="group"
         aria-label=${item.label}
         popover="manual"
       >
-        ${
-          item.href
-            ? nothing
-            : html`<div part="flyout-heading" class="flyout-heading" aria-hidden="true">
-                ${item.label}
-              </div>`
-        }
-        <ul part="list" role="list">
-          ${
-            // An item that is a link itself is the first entry of its panel.
-            item.href ? this.host.renderItems([{ ...item, children: undefined }], 2) : nothing
-          }
-          ${this.host.renderItems(item.children, 2)}
-        </ul>
+        ${this.body(item)}
       </div>
+    `;
+  }
+
+  /** What the panel holds. */
+  protected body(item: SidenavItem): unknown {
+    return html`
+      ${
+        item.href
+          ? nothing
+          : html`<div part="flyout-heading" class="flyout-heading" aria-hidden="true">
+              ${item.label}
+            </div>`
+      }
+      <ul part="list" role="list">
+        ${
+          // An item that is a link itself is the first entry of its panel.
+          item.href ? this.host.renderItems([{ ...item, children: undefined }], 2) : nothing
+        }
+        ${this.host.renderItems(item.children ?? [], 2)}
+      </ul>
     `;
   }
 }

@@ -187,6 +187,9 @@ const sidenavItemAt = (level) => ({
     href: linkReason,
     target: linkReason,
     display: panelReason,
+    columns: panelReason,
+    filter: panelReason,
+    filterTexts: panelReason,
     ...(level === 1
       ? {}
       : {

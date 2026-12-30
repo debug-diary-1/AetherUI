@@ -91,6 +91,7 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @slot header - Content above the items
  * @slot footer - Content below the items
  * @slot icon-{id} - Any element as the icon of the item with that id, in place of its `icon`
+ * @slot flyout-footer-{id} - Content under the columns of the wide panel of that item (mega feature)
  *
  * @csspart base - The navigation
  * @csspart dialog - The dialog that holds it on a narrow window
@@ -105,6 +106,12 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @csspart tip - The name of an item beside it, with icons only (hover feature)
  * @csspart flyout - The panel beside an item (flyout feature)
  * @csspart flyout-heading - The name of the item at the top of its panel (flyout feature)
+ * @csspart mega - A wide panel (in addition to `flyout`; mega feature)
+ * @csspart mega-filter - The box that narrows the links of a wide panel (mega feature)
+ * @csspart mega-body - The columns of a wide panel (mega feature)
+ * @csspart mega-column - One column (mega feature)
+ * @csspart mega-heading - The name above a column (mega feature)
+ * @csspart mega-empty - What a wide panel says when no link matches (mega feature)
  * @csspart icon - The box around an icon
  * @csspart label - The name of an item
  * @csspart badge - The badge of an item
@@ -149,6 +156,11 @@ const jsonAttribute = (fallback: () => unknown) => ({
  * @cssproperty --ae-sidenav-flyout-border - Line around a panel
  * @cssproperty --ae-sidenav-flyout-border-radius - Rounding of a panel
  * @cssproperty --ae-sidenav-flyout-shadow - Shadow of a panel
+ * @cssproperty --ae-sidenav-mega-column-width - Width of a column of a wide panel (default: 13rem)
+ * @cssproperty --ae-sidenav-mega-gap - Space between its columns (default: 1.5rem)
+ * @cssproperty --ae-sidenav-mega-padding - Space around its content (default: 1rem)
+ * @cssproperty --ae-sidenav-mega-filter-border - Line around its box
+ * @cssproperty --ae-sidenav-mega-filter-border-radius - Rounding of its box
  * @cssproperty --ae-sidenav-icon-size - Width and height of an icon (default: 1.5rem)
  * @cssproperty --ae-sidenav-icon-color - Icon color, when it is not that of the text
  * @cssproperty --ae-sidenav-icon-stroke-width - Line width of drawn icons (default: 1.5)
