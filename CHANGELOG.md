@@ -322,7 +322,9 @@ Releases `@aetherui-kit/tokens@0.1.1` only; the other packages are unchanged at 
 - `Security` in case of vulnerabilities
 
 ### Version History Links
-[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.1...HEAD
+[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.5.1...v0.6.0
+[0.5.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.2.0...v0.3.0
