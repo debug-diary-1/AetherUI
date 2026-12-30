@@ -3408,6 +3408,11 @@
       ],
       "events": [
         {
+          "name": "ae-sidenav-current-change",
+          "type": "CustomEvent<{id: string, item: SidenavItem | undefined, path: string[]}>",
+          "description": "The menu found another open item from the address of the page (routing feature). `path` holds the ids above it, for a breadcrumb"
+        },
+        {
           "name": "ae-sidenav-expand",
           "type": "CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>",
           "description": "The user is about to show or hide the children of an item in place. Cancel it to keep them as they are. Not sent for what the menu opens by itself (the items above `current`, `defaultExpanded`), nor for a panel beside the menu, which is not part of `expandedIds`"
@@ -3699,6 +3704,8 @@
           "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
           "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
           "side": "The edge of the page the menu is at belongs to the layout of the page.",
+          "match": "Finding the open item from the address of the page is a feature the page loads; a document names it with `current`.",
+          "storageKey": "What a page keeps in the browser of its user is the page's decision.",
           "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
           "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
           "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",

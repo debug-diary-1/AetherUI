@@ -162,6 +162,53 @@ The element is a block the page lays out, for example as a column of a grid or f
 
 A number above 99 as `badge` shows as 99+. A text is shown as it is.
 
+## The Open Page
+
+`current` names the open item by its id, and that is all a page with its own router needs:
+
+```js
+router.afterEach((to) => (nav.current = to.name));
+```
+
+The menu can also find it from the address of the page:
+
+```js
+import '@aetherui-kit/core/sidenav/routing'; // under 1 KB gzip
+```
+
+```html
+<ae-sidenav match="prefix"></ae-sidenav>
+```
+
+| `match` | The open item is the one whose `href` |
+|---------|----------------------------------------|
+| `exact` | Is the path of the page |
+| `prefix` | Is the path of the page or above it, by whole steps: `/orders` is above `/orders/7` and not above `/orders-archive`. The longest wins |
+
+A slash at the end makes no difference. A query or a hash counts only when the `href` has one, and then it must be the page's. Links to other sites and disabled items are never the open one.
+
+The menu looks again after back and forward, after a change of the hash, and, where the browser has the Navigation API, after every navigation of a router. For a router in a browser without it, call `nav.refreshCurrent()` after a navigation. Setting `current` yourself still works; it stays until the address changes.
+
+`ae-sidenav-current-change` says what the menu found, with the ids above the item for a breadcrumb:
+
+```js
+nav.addEventListener('ae-sidenav-current-change', ({ detail }) => {
+  // { id: 'returns', item: {…}, path: ['orders'] }
+});
+```
+
+## Remembering the Menu
+
+```js
+import '@aetherui-kit/core/sidenav/storage'; // under 1 KB gzip
+```
+
+```html
+<ae-sidenav storage-key="main-menu"></ae-sidenav>
+```
+
+With a key, `collapsed` and `expandedIds` are kept in `localStorage` under it and read before the menu is first drawn, so it does not start wide and then shrink. Ids of items that are gone are let go. Without a key nothing is stored, and a browser that refuses storage is one where nothing is kept. To keep the state elsewhere, such as a user profile, leave the key out and use `ae-sidenav-toggle` and `ae-sidenav-expand`.
+
 ## Under the Pointer, With Icons Only
 
 ```js

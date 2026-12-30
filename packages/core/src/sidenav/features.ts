@@ -16,6 +16,13 @@ export interface SidenavHost extends ReactiveControllerHost, HTMLElement {
   /** Whether the names are shown over the page for now, because the pointer or the focus is in the menu. */
   peeking: boolean;
   collapsed: boolean;
+  current: string;
+  match: 'none' | 'exact' | 'prefix';
+  storageKey: string;
+  /** The entries of the first level, as the menu read them. */
+  readonly menu: SidenavItem[];
+  /** For an entry, the ids above it, from the first level down. */
+  pathOf(id: string): string[];
   readonly renderRoot: HTMLElement | DocumentFragment;
   /** The entry with this id, as the menu read it. */
   itemOf(id: string | undefined): SidenavItem | undefined;
@@ -40,6 +47,8 @@ export interface SidenavPart extends ReactiveController {
   open?(item: SidenavItem, from: 'pointer' | 'keys'): void;
   /** What it adds beside the menu. */
   render?(): unknown;
+  /** The page asked the menu to look again at where it is (`refreshCurrent()`). */
+  refresh?(): void;
 }
 
 /**

@@ -11241,6 +11241,10 @@ export const componentCatalog = [
     ],
     "events": [
       {
+        "name": "ae-sidenav-current-change",
+        "type": "CustomEvent<{id: string, item: SidenavItem | undefined, path: string[]}>"
+      },
+      {
         "name": "ae-sidenav-expand",
         "type": "CustomEvent<{id: string, expanded: boolean, expandedIds: string[]}>"
       },
@@ -11257,6 +11261,8 @@ export const componentCatalog = [
       "icons": "Named icons belong to the page; write path data or an emoji in the `icon` of an item.",
       "breakpoint": "The width at which the menu moves over the page belongs to the layout of the page.",
       "side": "The edge of the page the menu is at belongs to the layout of the page.",
+      "match": "Finding the open item from the address of the page is a feature the page loads; a document names it with `current`.",
+      "storageKey": "What a page keeps in the browser of its user is the page's decision.",
       "submenu": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
       "flyoutThreshold": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",
       "hoverOpenDelay": "Panels beside the menu are a feature the page loads; in a document the children of an item open in place.",

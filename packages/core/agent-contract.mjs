@@ -398,6 +398,9 @@ export default [
       breakpoint:
         'The width at which the menu moves over the page belongs to the layout of the page.',
       side: 'The edge of the page the menu is at belongs to the layout of the page.',
+      match:
+        'Finding the open item from the address of the page is a feature the page loads; a document names it with `current`.',
+      storageKey: "What a page keeps in the browser of its user is the page's decision.",
       submenu: panelReason,
       flyoutThreshold: panelReason,
       hoverOpenDelay: panelReason,

@@ -139,6 +139,16 @@
       "import": "./dist/sidenav/hover/index.js",
       "require": "./dist/sidenav/hover/index.js"
     },
+    "./sidenav/routing": {
+      "types": "./dist/sidenav/routing/index.d.ts",
+      "import": "./dist/sidenav/routing/index.js",
+      "require": "./dist/sidenav/routing/index.js"
+    },
+    "./sidenav/storage": {
+      "types": "./dist/sidenav/storage/index.d.ts",
+      "import": "./dist/sidenav/storage/index.js",
+      "require": "./dist/sidenav/storage/index.js"
+    },
     "./badge": {
       "types": "./dist/badge/index.d.ts",
       "import": "./dist/badge/index.js",
