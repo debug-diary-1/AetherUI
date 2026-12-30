@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-30
+
+Packages: `@aetherui-kit/core` 0.6.1. The other packages keep their versions.
+
 ### Added
 - `@aetherui-kit/core`: a section of `<ae-sidenav>` that opens slides into place, unless motion is reduced.
 - `@aetherui-kit/core/sidenav/flyout`: an item the pointer crosses on its way to the open panel waits for `hover-close-delay` before it takes the panel, so moving diagonally from an item to its panel no longer switches panels.
@@ -327,7 +331,8 @@ Releases `@aetherui-kit/tokens@0.1.1` only; the other packages are unchanged at 
 - `Security` in case of vulnerabilities
 
 ### Version History Links
-[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.6.0...HEAD
+[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.5.1...v0.6.0
 [0.5.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.0...v0.4.1
