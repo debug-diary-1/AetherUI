@@ -47,18 +47,17 @@
     "lint": "oxlint src test",
     "test": "web-test-runner --config web-test-runner.config.mjs"
   },
+  "dependencies": {
+    "lit": "catalog:"
+  },
   "devDependencies": {
     "@open-wc/testing": "catalog:",
     "@typescript/native": "catalog:",
     "@web/dev-server-esbuild": "catalog:",
     "@web/test-runner": "catalog:",
     "@web/test-runner-playwright": "catalog:",
-    "lit": "catalog:",
     "playwright": "catalog:",
     "rimraf": "catalog:",
     "typescript": "catalog:"
-  },
-  "peerDependencies": {
-    "lit": "^3.0.0"
   }
 }

@@ -47,7 +47,7 @@ before(async () => {
   const localPackages = { ...dependencies };
   dependencies.react = core.devDependencies.react;
   dependencies['react-dom'] = core.devDependencies['react-dom'];
-  // The router's views are the application's own Lit templates, so the application installs Lit.
+  // The router example imports Lit itself for its templates, in the version the packages use.
   dependencies.lit = (await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8')).match(
     /^ {2}lit: (\S+)$/m,
   )[1];

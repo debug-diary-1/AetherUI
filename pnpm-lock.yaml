@@ -643,6 +643,10 @@ importers:
         version: 8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(yaml@2.9.1)
 
   packages/router:
+    dependencies:
+      lit:
+        specifier: 'catalog:'
+        version: 3.3.3
     devDependencies:
       '@open-wc/testing':
         specifier: 'catalog:'
@@ -659,9 +663,6 @@ importers:
       '@web/test-runner-playwright':
         specifier: 'catalog:'
         version: 1.0.2(supports-color@11.0.0)
-      lit:
-        specifier: 'catalog:'
-        version: 3.3.3
       playwright:
         specifier: 'catalog:'
         version: 1.66.0
