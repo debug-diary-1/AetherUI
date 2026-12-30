@@ -68,4 +68,13 @@ overrides:
 minimumReleaseAgeExclude:
   - '@astrojs/markdown-satteri@0.4.1'
   - '@astrojs/mdx@8.0.1'
+  - detangle@0.5.0
+  - detangle-darwin-arm64@0.5.0
+  - detangle-darwin-x64@0.5.0
+  - detangle-linux-arm64-gnu@0.5.0
+  - detangle-linux-arm64-musl@0.5.0
+  - detangle-linux-x64-gnu@0.5.0
+  - detangle-linux-x64-musl@0.5.0
+  - detangle-windows-arm64@0.5.0
+  - detangle-windows-x64@0.5.0
   - electron-to-chromium@1.5.425

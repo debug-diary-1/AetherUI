@@ -27,9 +27,7 @@ to = { could_not_resolve = true }
 name = "no-undeclared-deps"
 severity = "error"
 comment = "Package is imported but not declared in any package.json, so it only works through hoisting."
-# `typescript` is declared through the pnpm catalog as an alias of another package, which detangle 0.4.0
-# reports as undeclared. Drop `specifier_not` once it reads catalog aliases.
-to = { dependency_types = ["npm-undeclared"], specifier_not = '^typescript$' }
+to = { dependency_types = ["npm-undeclared"] }
 
 [[forbidden]]
 name = "not-to-dev-dep"

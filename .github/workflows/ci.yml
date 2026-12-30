@@ -167,7 +167,7 @@ jobs:
       - name: Check dependency rules
         uses: debug-diary-1/detangle-action@e66ca3c5836921de45f655870c5475e5b55badc4 # v1.0.3
         with:
-          version: 0.4.0
+          version: 0.5.0
         timeout-minutes: 5
 
       - name: Typecheck generated React declarations
