@@ -588,13 +588,12 @@ describe('ae-sidenav, what a review found', () => {
     await el.updateComplete;
     const dialog = el.shadowRoot!.querySelector('dialog')!;
     expect(dialog.open).to.equal(true);
-    let closed = false;
-    dialog.addEventListener('close', () => (closed = true));
+    // The browser sends `close` in a task of its own, which a busy machine may run late.
+    const closed = new Promise((done) => dialog.addEventListener('close', done, { once: true }));
     el.breakpoint = '1px';
     await el.updateComplete;
-    await aTimeout(0);
+    await closed;
     expect(el.open).to.equal(false);
-    expect(closed).to.equal(true);
     expect(el.shadowRoot!.querySelector('dialog')).to.equal(null);
   });
 });
