@@ -41,7 +41,7 @@ catalog:
   lit-element: 4.2.2
   lit-html: 3.3.3
   oxfmt: 0.83.0
-  oxlint: 1.97.0
+  oxlint: 1.99.0
   playwright: 1.66.0
   prismjs: 1.30.0
   rimraf: 6.1.5
