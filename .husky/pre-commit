@@ -46,8 +46,9 @@ if [ -d "node_modules" ]; then
   # Check the import rules in detangle.toml. Imports between workspace packages resolve
   # through `exports`, to built files, so the check is skipped when the packages are not built.
   echo "Checking dependency rules..."
-  DEPS_OUTPUT=$(pnpm --silent deps:check 2>&1)
-  DEPS_STATUS=$?
+  # Husky runs this file with `sh -e`, so a failing command must not end the hook here.
+  DEPS_STATUS=0
+  DEPS_OUTPUT=$(pnpm --silent deps:check 2>&1) || DEPS_STATUS=$?
   if [ "$DEPS_STATUS" -eq 0 ]; then
     echo "$DEPS_OUTPUT"
   elif echo "$DEPS_OUTPUT" | grep -q "build output that isn't there"; then
