@@ -42,8 +42,25 @@ echo "Theme validation passed!"
 if [ -d "node_modules" ]; then
   echo "Running lint..."
   pnpm lint || exit 1
+
+  # Check the import rules in detangle.toml. Imports between workspace packages resolve
+  # through `exports`, to built files, so the check is skipped when the packages are not built.
+  echo "Checking dependency rules..."
+  # Husky runs this file with `sh -e`, so a failing command must not end the hook here.
+  DEPS_STATUS=0
+  DEPS_OUTPUT=$(pnpm --silent deps:check 2>&1) || DEPS_STATUS=$?
+  if [ "$DEPS_STATUS" -eq 0 ]; then
+    echo "$DEPS_OUTPUT"
+  elif echo "$DEPS_OUTPUT" | grep -q "build output that isn't there"; then
+    echo "Skipping dependency rules (packages are not built: run pnpm build, then pnpm deps:check)"
+  else
+    echo "$DEPS_OUTPUT"
+    echo ""
+    echo "If an import of a workspace package is reported as unresolvable, run pnpm build and try again."
+    exit 1
+  fi
 else
-  echo "Skipping lint (node_modules not installed)"
+  echo "Skipping lint and dependency rules (node_modules not installed)"
 fi
 
 echo "Pre-commit checks passed!"
